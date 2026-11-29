@@ -648,6 +648,8 @@ function applyPresetToLaunchForm(p) {
     if (!['auto', 'none', 'mmap', 'mlock', 'mmap+mlock', 'dio'].includes(lm)) lm = 'auto';
     lmEl.value = lm;
   }
+  const loopEl = document.getElementById('f-loop-count');
+  if (loopEl) loopEl.value = p.loop_count || '';
   // Anti-Loop: DRY sampler + output loop detection. Both shared behavior
   // knobs; a preset saved before this feature has no keys, so we fall
   // back to disabled + llama.cpp/detector defaults exactly.
@@ -697,6 +699,7 @@ async function selectModel(model, el) {
   selectedModelPath = model.path;
   clearPrefilledMmproj();
   populateMmprojModelOptions();
+  document.getElementById('f-loop-count').value = '';  // per model; a preset refills it
   document.getElementById('f-model-path').value = model.path;
   document.getElementById('f-note').value = getModelNote(model.path);
   const prettyField = document.getElementById('f-pretty-name');
@@ -1180,6 +1183,7 @@ async function updateGpuLayersTotal(modelPath) {
   label.textContent = '';
   currentModelMeta = null;
   showDecisionModel(null);
+  showLoopCount(null);
   if (suggEl) {
     suggEl.textContent = '';
     suggEl.classList.remove('text-success');
@@ -1193,8 +1197,17 @@ async function updateGpuLayersTotal(modelPath) {
     }
     currentModelMeta = data;
     showDecisionModel(data);
+    showLoopCount(data);
     await updateGpuLayersSuggestion();
   } catch (e) { /* ignore */ }
+}
+
+// Loop Count only exists for looped models (core/loop_count.py).
+function showLoopCount(meta) {
+  const group = document.getElementById('loop-count-group');
+  if (!group) return;
+  group.hidden = !(meta && meta.loop_key);
+  document.getElementById('f-loop-count').placeholder = group.hidden ? '' : `(model default ${meta.loop_count})`;
 }
 
 // A decision model (GGUF <arch>.decision.type) answers typed questions on

@@ -36,6 +36,7 @@ LLAMACPP_ONLY_FIELDS = {
     "flash_attn": ("auto",),
     "reasoning_format": ("auto",),
     "load_mode": ("auto",),
+    "loop_count": (),
     "cache_type_k": ("f16",),
     "cache_type_v": ("f16",),
     "dry_enabled": (),

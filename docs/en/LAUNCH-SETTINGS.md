@@ -103,6 +103,8 @@ When **Max Concurrent** > 0, llamaMan places a FIFO gate in front of the instanc
 
 **Across nodes:** **Queue sharing** pools instances under one name. Routing order, waking and errors are in [Queue groups](CLUSTERING.md#queue-groups).
 
+**Loop Count** appears for looped models (llama.cpp only). Blank keeps the model's own value; a number adds `--override-kv <arch>.loop.count=int:N` or `<arch>.num_loops`, whichever the file has. An override of the same key in **Extra Args** wins. Some models are built for a fixed number of loops, so changing it can reduce quality or stop the model loading.
+
 ## Image & PDF Input
 
 Enable the **Image & PDF Input** toggle to load a vision model's multimodal projector (`--mmproj`) alongside its main GGUF. The **MMPROJ Model** field takes the projector GGUF (typical filename: `mmproj-<model>-<precision>.gguf`).

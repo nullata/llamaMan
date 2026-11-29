@@ -107,6 +107,8 @@
 **ノードをまたぐ場合:** **Queue sharing** は1つの名前の下にインスタンスをまとめます。ルーティング順序、ウェイク、エラーについては [キューグループ](CLUSTERING.md#queue-groups) を参照してください。
 
 <a id="image--pdf-input"></a>
+**Loop Count** はループ型モデルで表示されます（llama.cpp のみ）。空欄ならモデルの値のままです。数値を入れると、ファイルにあるキーに応じて `--override-kv <arch>.loop.count=int:N` または `<arch>.num_loops` が追加されます。**Extra Args** で同じキーを上書きしている場合はそちらが優先されます。ループ回数が固定前提のモデルもあるため、変更すると品質が下がったり読み込めなくなることがあります。
+
 ## 画像と PDF の入力
 
 **Image & PDF Input** トグルを有効にすると、ビジョンモデルのマルチモーダルプロジェクター（`--mmproj`）がメイン GGUF と一緒にロードされます。**MMPROJ Model** フィールドにはプロジェクター GGUF（一般的なファイル名: `mmproj-<model>-<precision>.gguf`）を指定します。

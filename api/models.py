@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR
 from core.helpers import format_size
+from core.loop_count import loop_info
 from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
 from core.state import instances, instances_lock
@@ -318,6 +319,7 @@ def get_gguf_metadata(filepath: str) -> dict:
         "vocab_size": _intish(full.get(f"{arch}.vocab_size") if arch else None),
         "context_length": _intish(full.get(f"{arch}.context_length") if arch else None),
         **decision_info(full),
+        **loop_info(full),
     }
 
 

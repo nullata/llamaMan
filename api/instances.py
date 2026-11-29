@@ -37,6 +37,7 @@ from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.perf import phase
 from core.proxy_sampling import parse_proxy_sampling_config
 from core.spec_decoding import DEFAULT_SPEC_TYPE, parse_spec_config
+from core.loop_count import parse_loop_count
 from core.multimodal import parse_mmproj_config
 from core.state import (
     instances, instances_lock, save_state,
@@ -141,6 +142,7 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             "flash_attn",
             "reasoning_format",
             "load_mode",
+            "loop_count",
             "cache_type_k",
             "cache_type_v",
             "spec_enabled",
@@ -658,6 +660,7 @@ def launch_kwargs_from_config(config: dict, model_path: str, default_ctx_size: i
         flash_attn=config.get("flash_attn", "auto"),
         reasoning_format=config.get("reasoning_format", "auto"),
         load_mode=config.get("load_mode", "auto"),
+        loop_count=config.get("loop_count"),
         cache_type_k=config.get("cache_type_k", ""),
         cache_type_v=config.get("cache_type_v", ""),
         idle_timeout_min=config.get("idle_timeout_min", 0),
@@ -706,7 +709,7 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     pdf_dpi=200, pdf_max_pages=20,
                     gpu_devices=None, split_mode="", tensor_split="",
                     flash_attn="auto", reasoning_format="auto",
-                    load_mode="auto",
+                    load_mode="auto", loop_count=None,
                     cache_type_k="", cache_type_v="",
                     idle_timeout_min=0,
                     max_concurrent=0, max_queue_depth=200,
@@ -1347,6 +1350,9 @@ def api_instances_create():
         body, get_engine(body, model_path).image_input_enabled(body))
     if mmproj_err:
         return jsonify({"error": mmproj_err}), 400
+    loop_count_config, loop_count_err = parse_loop_count(body)
+    if loop_count_err:
+        return jsonify({"error": loop_count_err}), 400
     dry_config, dry_err = parse_dry_config(body)
     if dry_err:
         return jsonify({"error": dry_err}), 400
@@ -1388,6 +1394,7 @@ def api_instances_create():
         flash_attn=body.get("flash_attn", "auto"),
         reasoning_format=body.get("reasoning_format", "auto"),
         load_mode=body.get("load_mode", "auto"),
+        **loop_count_config,
         cache_type_k=body.get("cache_type_k", "").strip(),
         cache_type_v=body.get("cache_type_v", "").strip(),
         idle_timeout_min=int(body.get("idle_timeout_min", 0)),

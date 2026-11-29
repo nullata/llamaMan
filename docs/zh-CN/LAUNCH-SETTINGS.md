@@ -107,6 +107,8 @@
 **跨节点：** **Queue sharing** 将多个实例归入一个名称之下。路由顺序、唤醒和错误见[队列分组](CLUSTERING.md#queue-groups)。
 
 <a id="image--pdf-input"></a>
+**Loop Count** 仅对循环模型显示（仅 llama.cpp）。留空则使用模型自带的值；填写数字会按文件中存在的键添加 `--override-kv <arch>.loop.count=int:N` 或 `<arch>.num_loops`。若 **Extra Args** 中已覆盖同一键，则以其为准。部分模型按固定循环次数设计，修改后可能降低质量或无法加载。
+
 ## 图像与 PDF 输入
 
 开启 **Image & PDF Input** 开关可在主 GGUF 旁加载视觉模型的多模态投影器（`--mmproj`）。**MMPROJ Model** 字段指定投影器 GGUF（典型文件名：`mmproj-<model>-<precision>.gguf`）。

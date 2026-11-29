@@ -110,6 +110,8 @@ Quand **Max Concurrent** > 0, llamaMan place une gate FIFO devant l'instance. Le
 **Entre nodes :** **Le partage de files (Queue sharing)** regroupe les instances sous un même nom. L'ordre de routage, le réveil et les erreurs sont détaillés dans [Groupes de files d'attente](CLUSTERING.md#queue-groups).
 
 <a id="image--pdf-input"></a>
+**Loop Count** apparaît pour les modèles en boucle (llama.cpp uniquement). Vide, la valeur du modèle est conservée ; un nombre ajoute `--override-kv <arch>.loop.count=int:N` ou `<arch>.num_loops`, selon la clé présente dans le fichier. Un override de la même clé dans **Extra Args** l'emporte. Certains modèles sont conçus pour un nombre fixe de boucles : le changer peut dégrader la qualité ou empêcher le chargement.
+
 ## Entrée image et PDF
 
 Activez l'interrupteur **Image & PDF Input** pour charger le projecteur multimodal d'un modèle de vision (`--mmproj`) à côté de son GGUF principal. Le champ **MMPROJ Model** prend le GGUF du projecteur (nom de fichier typique : `mmproj-<model>-<precision>.gguf`).

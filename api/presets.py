@@ -14,6 +14,7 @@ from core.model_alias import _normalize as _normalize_alias
 from core.proxy_sampling import parse_proxy_sampling_config
 from core.spec_decoding import parse_spec_config
 from core.mmproj_pairing import PAIR_KEY
+from core.loop_count import parse_loop_count
 from core.multimodal import parse_mmproj_config
 from core.state import instances, instances_lock, save_state
 from storage import get_storage
@@ -155,6 +156,9 @@ def api_preset_save(model_path):
         body, get_engine(body, model_path).image_input_enabled(body))
     if mmproj_err:
         return jsonify({"error": mmproj_err}), 400
+    loop_count_config, loop_count_err = parse_loop_count(body)
+    if loop_count_err:
+        return jsonify({"error": loop_count_err}), 400
     dry_config, dry_err = parse_dry_config(body)
     if dry_err:
         return jsonify({"error": dry_err}), 400
@@ -237,6 +241,7 @@ def api_preset_save(model_path):
         **({PAIR_KEY: existing[PAIR_KEY]} if existing.get(PAIR_KEY) else {}),
         **spec_config,
         **mmproj_config,
+        **loop_count_config,
         **proxy_sampling_config,
         # DRY sampler is a shared behavior knob (not per-node hardware) - same
         # tier as flash_attn / cache types / reasoning_format. Values are

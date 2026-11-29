@@ -440,6 +440,8 @@ def build_llama_cmd(model_path: str, port: int, config: dict) -> list[str]:
             # device set => emit --mmproj-device and skip this line.
             if config.get("mmproj_offload", True) is False:
                 cmd += ["--no-mmproj-offload"]
+    from core.loop_count import loop_count_flags
+    cmd += loop_count_flags(model_path, config)
     if config.get("extra_args"):
         cmd += shlex.split(config["extra_args"])
     return cmd

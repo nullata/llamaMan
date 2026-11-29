@@ -110,6 +110,8 @@ Wenn **Max Concurrent** > 0, setzt llamaMan ein FIFO-Gate vor die Instanz. Über
 **Über Nodes hinweg:** **Queue-Sharing** fasst Instanzen unter einem Namen zusammen. Routing-Reihenfolge, Aufwecken und Fehler sind unter [Queue-Gruppen](CLUSTERING.md#queue-groups) beschrieben.
 
 <a id="image--pdf-input"></a>
+**Loop Count** erscheint bei Looped-Modellen (nur llama.cpp). Leer bleibt der Wert des Modells; eine Zahl ergänzt `--override-kv <arch>.loop.count=int:N` bzw. `<arch>.num_loops`, je nachdem, was die Datei enthält. Ein Override desselben Schlüssels in **Extra Args** hat Vorrang. Manche Modelle sind für eine feste Anzahl von Durchläufen gebaut; eine Änderung kann die Qualität senken oder das Laden verhindern.
+
 ## Bild- & PDF-Input
 
 Aktivieren Sie den **Image & PDF Input**-Umschalter, um den multimodalen Projektor eines Vision-Modells (`--mmproj`) neben seinem Haupt-GGUF zu laden. Das Feld **MMPROJ Model** nimmt das Projektor-GGUF (typischer Dateiname: `mmproj-<model>-<precision>.gguf`).

@@ -2778,6 +2778,10 @@ body.login-page {
 }
 
 /* ---- Inference engines (static/js/engines.js) ---- */
+#loop-count-group[hidden] {
+  display: none;
+}
+
 [data-engine-only][hidden] {
   display: none !important;
 }

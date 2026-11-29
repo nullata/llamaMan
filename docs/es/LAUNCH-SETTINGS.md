@@ -110,6 +110,8 @@ Cuando **Max Concurrent** > 0, llamaMan coloca un gate FIFO delante de la instan
 **Entre nodes:** **Compartir cola (Queue sharing)** agrupa instancias bajo un mismo nombre. El orden de enrutamiento, el despertar y los errores están en [Grupos de cola](CLUSTERING.md#queue-groups).
 
 <a id="image--pdf-input"></a>
+**Loop Count** aparece en modelos looped (solo llama.cpp). En blanco se mantiene el valor del modelo; un número añade `--override-kv <arch>.loop.count=int:N` o `<arch>.num_loops`, según cuál tenga el archivo. Un override de la misma clave en **Extra Args** tiene prioridad. Algunos modelos están hechos para un número fijo de bucles, así que cambiarlo puede reducir la calidad o impedir que carguen.
+
 ## Entrada de imagen y PDF
 
 Activa el interruptor **Image & PDF Input** para cargar el proyector multimodal de un modelo de visión (`--mmproj`) junto a su GGUF principal. El campo **MMPROJ Model** recibe el GGUF del proyector (nombre de archivo típico: `mmproj-<model>-<precision>.gguf`).
