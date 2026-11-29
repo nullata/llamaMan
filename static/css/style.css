@@ -1447,6 +1447,42 @@ select option {
   width: min(480px, 95vw);
 }
 
+/* ---- Release notes ---- */
+.app-footer-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app-footer-link:hover {
+  text-decoration: underline;
+}
+
+.release-notes-body {
+  line-height: 1.5;
+}
+
+.release-notes-body h4 {
+  margin: 12px 0 6px;
+  font-weight: 700;
+  color: var(--accent, inherit);
+}
+
+.release-notes-body strong {
+  font-weight: 700;
+}
+
+.release-notes-body ul {
+  padding-left: 20px;
+}
+
+.release-notes-body li {
+  margin-bottom: 8px;
+}
+
 /* ---- Log Modal ---- */
 .modal-overlay {
   display: none;
