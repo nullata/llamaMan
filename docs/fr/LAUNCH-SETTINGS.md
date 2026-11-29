@@ -114,6 +114,8 @@ Quand **Max Concurrent** > 0, llamaMan place une gate FIFO devant l'instance. Le
 
 Activez l'interrupteur **Image & PDF Input** pour charger le projecteur multimodal d'un modèle de vision (`--mmproj`) à côté de son GGUF principal. Le champ **MMPROJ Model** prend le GGUF du projecteur (nom de fichier typique : `mmproj-<model>-<precision>.gguf`).
 
+**Association.** Dans la bibliothèque de modèles, un projecteur téléchargé depuis le même dépôt qu'un modèle est affiché sous celui-ci. Le menu **Pair with** du projecteur permet de choisir un modèle à la main, ou **No model** pour le dissocier. Si le modèle sélectionné a exactement un projecteur associé, le champ est rempli automatiquement ; l'entrée image reste désactivée tant que vous ne l'activez pas.
+
 **Offload mmproj to GPU** (activé par défaut) : llama.cpp garde le projecteur sur le GPU sauf s'il reçoit `--no-mmproj-offload`, donc *on* omet entièrement le flag (CLI identique octet pour octet à avant l'existence de cette option) et *off* passe `--no-mmproj-offload` pour faire tourner l'encodeur de vision sur CPU — utile sur les configurations à VRAM serrée, où l'encodeur épingle quelques Go.
 
 Les **PDF** sont pris en charge en rastérisant chaque page en PNG **avant** le transfert à llama-server (qui n'a pas de support PDF natif). Activez **Accept PDF uploads** (dans le groupe Image & PDF Input) pour l'activer sur une instance ; l'interrupteur maître **Image & PDF Input** contrôle tout le groupe — le désactiver efface aussi les sous-interrupteurs PDF, puisque les pages rastérisées n'ont aucun modèle de vision à atteindre sans le projecteur. Reconnu dans les deux :

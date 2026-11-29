@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR
 from core.helpers import format_size
+from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
 from core.state import instances, instances_lock
 from storage import get_storage
@@ -388,6 +389,7 @@ def api_models():
     from api.archive import archived_models
     models = list_models(MODELS_DIR) + archived_models()
     models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
+    models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
     return jsonify(models)
 
 
@@ -598,6 +600,7 @@ def api_models_delete():
 
     from config import logger
     remove_model_sources_for_path(resolved)
+    forget_pairings(resolved)
     logger.info("Deleted model: %s", resolved)
     from core.strata_cleanup import cleanup_after_delete
     started = cleanup_after_delete(strata_tags)

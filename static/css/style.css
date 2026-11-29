@@ -217,6 +217,26 @@ header span {
   word-break: break-all;
 }
 
+.model-item .model-repo {
+  display: block;
+}
+
+.model-item-paired {
+  margin-left: 16px;
+}
+
+.mmproj-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.mmproj-pair select {
+  flex: 1;
+  min-width: 0;
+}
+
 .model-item .badges {
   display: flex;
   gap: 4px;

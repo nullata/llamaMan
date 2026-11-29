@@ -114,6 +114,8 @@ Quando **Max Concurrent** > 0, o llamaMan coloca um gate FIFO na frente da inst�
 
 Ative o toggle **Image & PDF Input** para carregar o projetor multimodal de um modelo de visão (`--mmproj`) junto ao GGUF principal. O campo **MMPROJ Model** recebe o GGUF do projetor (nome de arquivo típico: `mmproj-<model>-<precision>.gguf`).
 
+**Pareamento.** Na biblioteca de modelos, um projetor baixado do mesmo repositório que um modelo aparece logo abaixo dele. Use o menu **Pair with** do projetor para escolher um modelo manualmente, ou **No model** para desfazer o par. Quando o modelo selecionado tem exatamente um projetor pareado, o campo é preenchido para você; a entrada de imagem continua desligada até você ativá-la.
+
 **Offload mmproj to GPU** (ligado por padrão): o llama.cpp mantém o projetor na GPU a menos que receba `--no-mmproj-offload`, então *ligado* omite a flag inteiramente (CLI byte-idêntica ao de antes desta opção existir) e *desligado* passa `--no-mmproj-offload` para rodar o codificador de visão na CPU — útil em configurações de VRAM apertada, onde o codificador fixa alguns GB.
 
 **PDFs** são suportados rasterizando cada página para um PNG **antes** de encaminhar ao llama-server (que não tem suporte nativo a PDF). Ative **Accept PDF uploads** (dentro do grupo Image & PDF Input) para ligar isto para uma instância; o toggle mestre **Image & PDF Input** controla o grupo inteiro — desligá-lo também limpa os sub-toggles de PDF, já que páginas rasterizadas não têm modelo de visão para alcançar sem o projetor. Reconhecido em ambos:

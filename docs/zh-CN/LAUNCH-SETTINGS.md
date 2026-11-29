@@ -111,6 +111,8 @@
 
 开启 **Image & PDF Input** 开关可在主 GGUF 旁加载视觉模型的多模态投影器（`--mmproj`）。**MMPROJ Model** 字段指定投影器 GGUF（典型文件名：`mmproj-<model>-<precision>.gguf`）。
 
+**配对。** 在模型库中，与某个模型来自同一仓库的投影器会显示在该模型下方。可在投影器的 **Pair with** 菜单中手动选择模型，或选 **No model** 取消配对。当所选模型恰好有一个已配对的投影器时，该字段会自动填写；图像输入在你启用之前保持关闭。
+
 **将 mmproj 卸载至 GPU (Offload mmproj to GPU)**（默认开启）：除非接收到 `--no-mmproj-offload`，否则 llama.cpp 会将投影器保留在 GPU 上，因此*开启*会完全省略该标志（命令行与该选项引入前逐字节一致），而*关闭*会传入 `--no-mmproj-offload` 以便在 CPU 上运行视觉编码器 —— 这在显存紧张且视觉编码器会占用数 GB 的环境中非常实用。
 
 **PDF** 通过在转发给 llama-server（其本身无原生 PDF 支持）**之前**将每页光栅化渲染为 PNG 来实现支持。开启 **Accept PDF uploads**（位于 Image & PDF Input 分组内）可为实例启用此功能；主开关 **Image & PDF Input** 控制整个分组 —— 关闭主开关也会同时清除 PDF 子开关，因为在没有投影器的情况下，光栅化页面没有视觉模型可以接收。支持以下两种格式：

@@ -13,6 +13,7 @@ from core.model_alias import invalidate as invalidate_alias_cache
 from core.model_alias import _normalize as _normalize_alias
 from core.proxy_sampling import parse_proxy_sampling_config
 from core.spec_decoding import parse_spec_config
+from core.mmproj_pairing import PAIR_KEY
 from core.multimodal import parse_mmproj_config
 from core.state import instances, instances_lock, save_state
 from storage import get_storage
@@ -232,6 +233,8 @@ def api_preset_save(model_path):
         # Carried over like favorite/note - the launch form doesn't post it, and
         # rebuilding `data` from scratch would otherwise silently drop it.
         PRETTY_NAME_KEY: existing.get(PRETTY_NAME_KEY, ""),
+        # Set from the model library, not the launch form; carried over likewise.
+        **({PAIR_KEY: existing[PAIR_KEY]} if existing.get(PAIR_KEY) else {}),
         **spec_config,
         **mmproj_config,
         **proxy_sampling_config,
@@ -346,6 +349,14 @@ def api_preset_patch(model_path):
     for key in allowed:
         if key in body:
             preset[key] = body[key]
+
+    # mmproj pairing: a model path, "none", or empty to go back to automatic.
+    if PAIR_KEY in body:
+        choice = str(body[PAIR_KEY] or "").strip()
+        if choice:
+            preset[PAIR_KEY] = choice
+        else:
+            preset.pop(PAIR_KEY, None)
 
     if PRETTY_NAME_KEY in body:
         pretty, err = validate_pretty_name(body[PRETTY_NAME_KEY], model_path)
