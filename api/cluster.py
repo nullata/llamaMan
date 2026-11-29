@@ -60,6 +60,8 @@ def _local_models_snapshot() -> list[dict]:
         from config import MODELS_DIR
         models = discover_models(MODELS_DIR)
         models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
+        from core.mmproj_pairing import attach_mmproj_pairs
+        models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
         compact = []
         for m in models:
             entry = {
@@ -73,6 +75,9 @@ def _local_models_snapshot() -> list[dict]:
             # unknown model-entry keys are opaque to older peers.
             if m.get("engine_models"):
                 entry["engine_models"] = m["engine_models"]
+            for key in ("is_mmproj", "pairing", "pair_target", "paired_models", "mmproj_paths"):
+                if key in m:
+                    entry[key] = m[key]
             compact.append(entry)
     except Exception:
         compact = []

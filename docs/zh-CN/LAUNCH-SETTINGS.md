@@ -107,9 +107,13 @@
 **跨节点：** **Queue sharing** 将多个实例归入一个名称之下。路由顺序、唤醒和错误见[队列分组](CLUSTERING.md#queue-groups)。
 
 <a id="image--pdf-input"></a>
+**Loop Count** 仅对循环模型显示（仅 llama.cpp）。留空则使用模型自带的值；填写数字会按文件中存在的键添加 `--override-kv <arch>.loop.count=int:N` 或 `<arch>.num_loops`。若 **Extra Args** 中已覆盖同一键，则以其为准。部分模型按固定循环次数设计，修改后可能降低质量或无法加载。
+
 ## 图像与 PDF 输入
 
 开启 **Image & PDF Input** 开关可在主 GGUF 旁加载视觉模型的多模态投影器（`--mmproj`）。**MMPROJ Model** 字段指定投影器 GGUF（典型文件名：`mmproj-<model>-<precision>.gguf`）。
+
+**配对。** 在模型库中，与某个模型来自同一仓库的投影器会显示在该模型下方。可在投影器的 **Pair with** 菜单中手动选择模型，或选 **No model** 取消配对。当所选模型恰好有一个已配对的投影器时，该字段会自动填写；图像输入在你启用之前保持关闭。
 
 **将 mmproj 卸载至 GPU (Offload mmproj to GPU)**（默认开启）：除非接收到 `--no-mmproj-offload`，否则 llama.cpp 会将投影器保留在 GPU 上，因此*开启*会完全省略该标志（命令行与该选项引入前逐字节一致），而*关闭*会传入 `--no-mmproj-offload` 以便在 CPU 上运行视觉编码器 —— 这在显存紧张且视觉编码器会占用数 GB 的环境中非常实用。
 

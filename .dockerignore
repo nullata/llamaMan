@@ -16,6 +16,8 @@ tests/
 test_*.sh
 docker-compose*.yml
 docs/
+# The release notes modal reads this one at runtime.
+!docs/RELEASE-NOTES.md
 docker-image-build.sh
 scripts/
 .vessel_*

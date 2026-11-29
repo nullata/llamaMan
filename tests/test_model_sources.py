@@ -104,12 +104,14 @@ class ModelSourceTests(unittest.TestCase):
                 })
 
             self.assertEqual(resp.status_code, 201)
+            folder = ("Mistral-7B-Instruct-v0.3-Q4_K_M--bartowski--"
+                      "Mistral-7B-Instruct-v0.3-GGUF")
             record_source_mock.assert_called_once_with(
-                os.path.join(models_dir, "Mistral-7B-Instruct-v0.3-Q4_K_M"),
+                os.path.join(models_dir, folder),
                 "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
                 model_path=os.path.join(
                     models_dir,
-                    "Mistral-7B-Instruct-v0.3-Q4_K_M",
+                    folder,
                     "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
                 ),
             )

@@ -270,6 +270,15 @@
                         <option value="deepseek-legacy">DeepSeek Legacy</option>
                       </select>
                     </div>
+                    <div data-engine-only="llamacpp">
+                      <div class="form-group" id="loop-count-group" hidden>
+                        <span class="label-row">
+                          <label for="f-loop-count">Loop Count (optional)</label>
+                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Loop Count help" data-tip="How many times a looped model runs its repeated layers, set with llama-server --override-kv. Blank keeps the model's own value. Some models are built for a fixed number of loops: changing it can reduce output quality or stop the model loading. Takes effect on relaunch."><i class="fa-solid fa-circle-info"></i></span>
+                        </span>
+                        <input id="f-loop-count" type="number" min="1" step="1" />
+                      </div>
+                    </div>
                     <div class="form-group" data-engine-only="llamacpp">
                       <span class="label-row">
                         <label for="f-load-mode">Load Mode</label>
@@ -1412,6 +1421,8 @@
            class="app-footer-repo" title="Star llamaMan on GitHub if it's useful to you">
           <i class="fa-solid fa-star app-footer-star"></i> github.com/nullata/llamaman
         </a>
+        &middot;
+        <button type="button" class="app-footer-link" id="btn-release-notes">Release notes</button>
       </footer>
     </main>
   </div>
@@ -1430,6 +1441,16 @@
         <p class="hint-text">The same quants can also be downloaded manually with the Hugging Face downloader, even from another upload or under other file names, as long as they are split into the same number of files. Other quants of the same architecture (K-quants, other i-quants) do not run on Strata.</p>
         <div id="strata-models-list" class="strata-models-list"></div>
       </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="release-notes-modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="release-notes-title">
+      <div class="modal-header">
+        <h3 id="release-notes-title">Release notes</h3>
+        <button class="btn-icon" id="btn-close-release-notes" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body release-notes-body" id="release-notes-body"></div>
     </div>
   </div>
 
@@ -1563,6 +1584,7 @@
   <script src="{{ url_for('static', filename='js/system.js') }}"></script>
   <script src="{{ url_for('static', filename='js/cluster.js') }}"></script>
   <script src="{{ url_for('static', filename='js/kb.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/release_notes.js') }}"></script>
   <script src="{{ url_for('static', filename='js/boot.js') }}"></script>
 </body>
 

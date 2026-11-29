@@ -61,7 +61,7 @@ class DownloadRetryTests(unittest.TestCase):
         restart_mock.assert_called_once()
 
     @patch("api.downloads.save_state")
-    @patch("api.downloads.cleanup_download_dir")
+    @patch("api.downloads.cleanup_download_files")
     def test_remove_failed_download_cleans_partial_dir(self, cleanup_mock, _save_state_mock):
         with downloads_lock:
             downloads["dl-test"] = {
@@ -80,7 +80,7 @@ class DownloadRetryTests(unittest.TestCase):
         resp = self.client.delete("/api/downloads/dl-test/remove")
 
         self.assertEqual(resp.status_code, 200)
-        cleanup_mock.assert_called_once_with("/models/model")
+        cleanup_mock.assert_called_once_with("/models/model", {"model.gguf"})
 
     @patch("core.monitoring.save_state")
     @patch("core.monitoring.kill_instance_process")

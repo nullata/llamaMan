@@ -110,9 +110,13 @@ Quando **Max Concurrent** > 0, o llamaMan coloca um gate FIFO na frente da inst�
 **Entre nodes:** o **Queue sharing** reúne instâncias sob um nome. Ordem de roteamento, despertar e erros estão em [Grupos de fila](CLUSTERING.md#queue-groups).
 
 <a id="image--pdf-input"></a>
+**Loop Count** aparece para modelos looped (só llama.cpp). Em branco mantém o valor do modelo; um número adiciona `--override-kv <arch>.loop.count=int:N` ou `<arch>.num_loops`, conforme a chave presente no arquivo. Um override da mesma chave em **Extra Args** tem prioridade. Alguns modelos são feitos para um número fixo de loops, então mudá-lo pode reduzir a qualidade ou impedir o carregamento.
+
 ## Entrada de imagem e PDF
 
 Ative o toggle **Image & PDF Input** para carregar o projetor multimodal de um modelo de visão (`--mmproj`) junto ao GGUF principal. O campo **MMPROJ Model** recebe o GGUF do projetor (nome de arquivo típico: `mmproj-<model>-<precision>.gguf`).
+
+**Pareamento.** Na biblioteca de modelos, um projetor baixado do mesmo repositório que um modelo aparece logo abaixo dele. Use o menu **Pair with** do projetor para escolher um modelo manualmente, ou **No model** para desfazer o par. Quando o modelo selecionado tem exatamente um projetor pareado, o campo é preenchido para você; a entrada de imagem continua desligada até você ativá-la.
 
 **Offload mmproj to GPU** (ligado por padrão): o llama.cpp mantém o projetor na GPU a menos que receba `--no-mmproj-offload`, então *ligado* omite a flag inteiramente (CLI byte-idêntica ao de antes desta opção existir) e *desligado* passa `--no-mmproj-offload` para rodar o codificador de visão na CPU — útil em configurações de VRAM apertada, onde o codificador fixa alguns GB.
 

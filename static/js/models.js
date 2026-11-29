@@ -287,6 +287,66 @@ function _modelSets() {
   return { present, ghost: Object.values(ghostMap) };
 }
 
+// -------------------------------------------------------------------------
+// mmproj pairing (core/mmproj_pairing.py)
+// -------------------------------------------------------------------------
+// Names that more than one file shares; their source repo is shown.
+function duplicateNames(models) {
+  const seen = new Set();
+  const dupes = new Set();
+  models.forEach(m => {
+    const key = m.name.toLowerCase();
+    (seen.has(key) ? dupes : seen).add(key);
+  });
+  return dupes;
+}
+
+// Move each paired projector to just below the first listed model it serves.
+function groupProjectors(models) {
+  const listed = new Set(models.filter(m => !m.is_mmproj).map(m => m.path));
+  const under = {};
+  const rest = [];
+  models.forEach(m => {
+    const owner = m.is_mmproj && models.find(x => listed.has(x.path) && (m.paired_models || []).includes(x.path));
+    if (owner) (under[owner.path] = under[owner.path] || []).push(m);
+    else rest.push(m);
+  });
+  return rest.flatMap(m => [m, ...(under[m.path] || [])]);
+}
+
+function mmprojPairHtml(proj, models) {
+  const option = (value, label, selected) =>
+    `<option value="${escHtml(value)}"${selected ? ' selected' : ''}>${escHtml(label)}</option>`;
+  const auto = proj.pairing === 'auto'
+    ? (proj.paired_models.length ? 'Automatic (same repository)' : 'Automatic (no match)')
+    : 'Automatic';
+  const targets = models
+    .filter(m => m.type === 'gguf' && !m.is_mmproj && !m.archived && !m.engine_only)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return `<label class="mmproj-pair">Pair with
+    <select>
+      ${option('', auto, proj.pairing === 'auto')}
+      ${option('none', 'No model', proj.pairing === 'none')}
+      ${targets.map(m => option(m.path, m.repo_id ? `${m.name} (${m.repo_id})` : m.name,
+                                proj.pair_target === m.path)).join('')}
+    </select></label>`;
+}
+
+async function saveMmprojPair(path, choice) {
+  try {
+    // A peer node's files are paired through that node, which lists them.
+    const res = await _nf(_launchNode(), `/api/presets${encodePathForUrl(path)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mmproj_pair: choice }),
+    });
+    if (!res || !res.ok) throw new Error('save failed');
+  } catch (e) {
+    toast('Could not save the pairing', 'error');
+  }
+  await loadModels();
+}
+
 function renderModels() {
   const list = document.getElementById('model-list');
   if (!list) return;
@@ -309,6 +369,8 @@ function renderModels() {
     return a.name.localeCompare(b.name);
   });
   ghostFiltered.sort((a, b) => a.name.localeCompare(b.name));
+  const ordered = groupProjectors(filtered);
+  const sharedNames = duplicateNames(present);
 
   list.innerHTML = '';
   if (filtered.length === 0 && ghostFiltered.length === 0) {
@@ -316,7 +378,7 @@ function renderModels() {
     return;
   }
 
-  filtered.forEach(m => {
+  ordered.forEach(m => {
     const el = document.createElement('div');
     el.className = 'model-item' + (m.path === selectedModelPath ? ' selected' : '');
     if (m.path === selectedModelPath && !m.archived) el.title = 'Click again to deselect';
@@ -354,12 +416,21 @@ function renderModels() {
             ${virtualBadges}
             ${archivedBadge}
           </div>
+          ${(m.repo_id && (m.is_mmproj || sharedNames.has(m.name.toLowerCase())))
+            ? `<span class="path model-repo">${escHtml(m.repo_id)}</span>` : ''}
           <span class="path">${escHtml(m.path)}</span>
+          ${m.is_mmproj ? mmprojPairHtml(m, present) : ''}
         </div>
       </div>
       ${archiveBtn}
       ${deleteBtn}
     `;
+    if (m.is_mmproj) {
+      if (m.paired_models && m.paired_models.length) el.classList.add('model-item-paired');
+      const pair = el.querySelector('.mmproj-pair');
+      pair.addEventListener('click', (e) => e.stopPropagation());
+      pair.querySelector('select').addEventListener('change', (e) => saveMmprojPair(m.path, e.target.value));
+    }
     el.querySelector('.btn-star').addEventListener('click', async (e) => {
       e.stopPropagation();
       await toggleFavorite(m.path);
@@ -577,6 +648,8 @@ function applyPresetToLaunchForm(p) {
     if (!['auto', 'none', 'mmap', 'mlock', 'mmap+mlock', 'dio'].includes(lm)) lm = 'auto';
     lmEl.value = lm;
   }
+  const loopEl = document.getElementById('f-loop-count');
+  if (loopEl) loopEl.value = p.loop_count || '';
   // Anti-Loop: DRY sampler + output loop detection. Both shared behavior
   // knobs; a preset saved before this feature has no keys, so we fall
   // back to disabled + llama.cpp/detector defaults exactly.
@@ -624,6 +697,9 @@ async function selectModel(model, el) {
   document.querySelectorAll('.model-item').forEach(x => x.classList.remove('selected'));
   el.classList.add('selected');
   selectedModelPath = model.path;
+  clearPrefilledMmproj();
+  populateMmprojModelOptions();
+  document.getElementById('f-loop-count').value = '';  // per model; a preset refills it
   document.getElementById('f-model-path').value = model.path;
   document.getElementById('f-note').value = getModelNote(model.path);
   const prettyField = document.getElementById('f-pretty-name');
@@ -665,6 +741,7 @@ async function selectModel(model, el) {
     }
   } catch (e) { /* no preset, use defaults */ }
   if (seq !== _selectSeq) return;  // a newer select/deselect superseded this one
+  prefillMmproj(model);
   if (typeof refreshStrataSection === 'function') refreshStrataSection();
   if (typeof updateQuickLaunchVisibility === 'function') updateQuickLaunchVisibility();
   // Detect layer count for model
@@ -697,19 +774,44 @@ function populateSpecDraftModelOptions() {
   });
 }
 
-// Suggestions for the MMPROJ field: the GGUFs on the target node (multimodal
-// projectors ship as GGUFs alongside their vision model).
+// Suggestions for the MMPROJ field: the GGUFs on the target node, those paired
+// with the selected model first, then other projectors.
 function populateMmprojModelOptions() {
   const dl = document.getElementById('mmproj-model-options');
   if (!dl) return;
   const { present } = _modelSets();
+  const selected = present.find(m => m.path === selectedModelPath);
+  const paired = (selected && selected.mmproj_paths) || [];
+  const rank = (m) => paired.includes(m.path) ? 0 : (m.is_mmproj ? 1 : 2);
   dl.innerHTML = '';
-  present.filter(m => m.type === 'gguf' && !m.archived).forEach(m => {
-    const opt = document.createElement('option');
-    opt.value = m.path;
-    opt.textContent = m.name;
-    dl.appendChild(opt);
-  });
+  present.filter(m => m.type === 'gguf' && !m.archived)
+    .sort((a, b) => rank(a) - rank(b))
+    .forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.path;
+      const from = m.repo_id ? ` (${m.repo_id})` : '';
+      opt.textContent = `${rank(m) === 0 ? 'Paired: ' : ''}${m.name}${from}`;
+      dl.appendChild(opt);
+    });
+}
+
+// The path prefillMmproj last wrote, so it doesn't follow the user to the next model.
+let _prefilledMmproj = '';
+
+function clearPrefilledMmproj() {
+  const input = document.getElementById('f-mmproj-path');
+  if (input && _prefilledMmproj && input.value === _prefilledMmproj) input.value = '';
+  _prefilledMmproj = '';
+}
+
+// Exactly one paired projector: fill it in (image input stays as it was). A
+// preset with its own path wins.
+function prefillMmproj(model) {
+  const input = document.getElementById('f-mmproj-path');
+  const paired = model.mmproj_paths || [];
+  if (!input || paired.length !== 1) return;
+  if (_loadedPresetPath === model.path && _loadedPreset && _loadedPreset.mmproj_path) return;
+  input.value = _prefilledMmproj = paired[0];
 }
 
 // Populate the launch Docker-image dropdown from the target node's images,
@@ -1081,6 +1183,7 @@ async function updateGpuLayersTotal(modelPath) {
   label.textContent = '';
   currentModelMeta = null;
   showDecisionModel(null);
+  showLoopCount(null);
   if (suggEl) {
     suggEl.textContent = '';
     suggEl.classList.remove('text-success');
@@ -1094,8 +1197,17 @@ async function updateGpuLayersTotal(modelPath) {
     }
     currentModelMeta = data;
     showDecisionModel(data);
+    showLoopCount(data);
     await updateGpuLayersSuggestion();
   } catch (e) { /* ignore */ }
+}
+
+// Loop Count only exists for looped models (core/loop_count.py).
+function showLoopCount(meta) {
+  const group = document.getElementById('loop-count-group');
+  if (!group) return;
+  group.hidden = !(meta && meta.loop_key);
+  document.getElementById('f-loop-count').placeholder = group.hidden ? '' : `(model default ${meta.loop_count})`;
 }
 
 // A decision model (GGUF <arch>.decision.type) answers typed questions on
