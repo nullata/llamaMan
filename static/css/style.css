@@ -1462,7 +1462,7 @@ select option {
 }
 
 .release-notes-logo {
-  height: 56px;
+  width: min(280px, 70%);
   margin: 14px auto 0;
   flex-shrink: 0;
 }
