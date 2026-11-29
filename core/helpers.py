@@ -197,20 +197,36 @@ def resolve_llama_endpoint(container_name: str, published_port: int) -> tuple[st
     return LLAMA_HOST_ADDR, published_port
 
 
-def cleanup_download_dir(dest_path: str) -> None:
-    """Delete a partial/failed download directory, guarded to stay inside MODELS_DIR."""
+def cleanup_download_files(dest_path: str, names: set[str]) -> None:
+    """Delete a download's own files (`names`, relative to `dest_path`), then
+    any folders that leaves empty, up to and including dest_path. Never the
+    whole folder: other downloads may have files in it. Guarded to stay inside
+    MODELS_DIR."""
     from config import MODELS_DIR
-    try:
-        real_dest = os.path.realpath(dest_path)
-        real_models = os.path.realpath(MODELS_DIR)
-        if not real_dest.startswith(real_models + os.sep) and real_dest != real_models:
-            return  # never delete outside models dir
-        if os.path.isdir(real_dest):
-            shutil.rmtree(real_dest)
-        elif os.path.isfile(real_dest):
-            os.remove(real_dest)
-    except Exception:
-        pass
+    real_models = os.path.realpath(MODELS_DIR)
+    real_dest = os.path.realpath(dest_path)
+    if not real_dest.startswith(real_models + os.sep):
+        return  # never delete outside (or all of) the models dir
+
+    folders = {real_dest}
+    for name in names:
+        path = os.path.realpath(os.path.join(real_dest, name))
+        if not path.startswith(real_dest + os.sep):
+            continue
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        parent = os.path.dirname(path)
+        while parent.startswith(real_dest + os.sep):
+            folders.add(parent)
+            parent = os.path.dirname(parent)
+
+    for folder in sorted(folders, key=len, reverse=True):
+        try:
+            os.rmdir(folder)  # only succeeds when empty
+        except OSError:
+            pass
 
 
 def build_llama_cmd(model_path: str, port: int, config: dict) -> list[str]:

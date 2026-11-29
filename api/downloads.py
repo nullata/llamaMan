@@ -12,8 +12,8 @@ from flask import Blueprint, Response, jsonify, request
 
 from api.settings import get_hf_token_secret
 from config import DATA_DIR, LOGS_DIR, MODELS_DIR, logger
-from core.downloader import list_repo_files, resolve_filename
-from core.helpers import cleanup_download_dir, kill_instance_process, public_dict, read_log_file, stream_log_file
+from core.downloader import MULTIPART_RE, list_repo_files, resolve_filename
+from core.helpers import cleanup_download_files, kill_instance_process, public_dict, read_log_file, stream_log_file
 from core.model_sources import record_model_sha, record_model_source
 from core.state import downloads, downloads_lock, save_state
 from storage import get_storage
@@ -46,6 +46,54 @@ def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
         "DATA_DIR": DATA_DIR,
         "PYTHONUNBUFFERED": "1",
     }
+
+
+def default_dest_path(repo_id: str, filename: str) -> str:
+    """Where a download lands under MODELS_DIR. The folder name carries the
+    source repository, so same-named files from different repos never share a
+    path (the downloader resumes whatever file it finds there). It stays one
+    top-level folder per model, which is what archive moves as a unit."""
+    parts = repo_id.split("/")
+    if not filename:
+        return os.path.join(MODELS_DIR, "--".join(parts))
+    return os.path.join(MODELS_DIR, "--".join([Path(filename).stem, *parts]))
+
+
+def _download_target_files(dl: dict) -> set[str]:
+    """Paths, relative to dest_path, of the files this download writes: what
+    the downloader listed in its progress file, plus the requested file (and
+    its shards) for a download that never got that far."""
+    names: set[str] = set()
+    try:
+        with open(_download_progress_path(dl["id"])) as f:
+            names.update(p["name"] for p in json.load(f).get("parts", []))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    filename = dl.get("filename", "")
+    if filename:
+        m = MULTIPART_RE.match(filename)
+        if m:
+            names.update(f"{m.group(1)}-{i:05d}-of-{m.group(3)}.gguf"
+                         for i in range(1, int(m.group(3)) + 1))
+        else:
+            names.add(filename)
+    return names
+
+
+def _cleanup_download(dl: dict) -> None:
+    """Delete a cancelled or failed download's files, keeping any that another
+    download owns. Call without downloads_lock held."""
+    dest_path = dl.get("dest_path", "")
+    if not dest_path:
+        return
+    with downloads_lock:
+        others = [dict(o) for o in downloads.values()
+                  if o["id"] != dl["id"] and o.get("dest_path") == dest_path
+                  and o.get("status") in ("downloading", "paused", "completed")]
+    keep: set[str] = set()
+    for other in others:
+        keep |= _download_target_files(other)
+    cleanup_download_files(dest_path, _download_target_files(dl) - keep)
 
 
 def _spawn_download_process(dl_id: str, repo_id: str, dest_path: str, filename: str,
@@ -193,7 +241,7 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     tokens, progress feed, pause/resume/cancel, auto-retry all apply).
     Returns (download, error, http_status).
 
-    dest_path defaults to MODELS_DIR/<file stem or repo name>. revision pins a
+    dest_path defaults to default_dest_path(). revision pins a
     commit (persisted, so resume/retry fetch the same bytes). record_source=
     False skips the provenance used by update checks - right for files an
     engine pins, which must not be "updated" to a newer upstream revision.
@@ -214,10 +262,7 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         filename = targets[0]["name"]
 
     if dest_path is None:
-        dest_name = repo_id.split("/")[-1]
-        if filename:
-            dest_name = Path(filename).stem
-        dest_path = os.path.join(MODELS_DIR, dest_name)
+        dest_path = default_dest_path(repo_id, filename)
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
 
@@ -393,31 +438,26 @@ def api_downloads_cancel(dl_id):
         dl = downloads.get(dl_id)
         if dl is None:
             return jsonify({"error": "Not found"}), 404
-        dest_path = dl.get("dest_path", "")
         kill_instance_process(dl)
         dl["status"] = "cancelled"
         dl["pid"] = 0
 
-    if dest_path:
-        cleanup_download_dir(dest_path)
+    _cleanup_download(dl)
     save_state()
     return jsonify({"status": "cancelled"})
 
 
 @bp.route("/api/downloads/<dl_id>/remove", methods=["DELETE"])
 def api_downloads_remove(dl_id):
-    dest_path = ""
     with downloads_lock:
         dl = downloads.get(dl_id)
         if dl is None:
             return jsonify({"error": "Not found"}), 404
         if dl["status"] in ("downloading", "paused"):
             return jsonify({"error": "Cannot remove active or paused download, cancel it first"}), 409
-        if dl["status"] in ("failed", "cancelled"):
-            dest_path = dl.get("dest_path", "")
         del downloads[dl_id]
-    if dest_path:
-        cleanup_download_dir(dest_path)
+    if dl["status"] in ("failed", "cancelled"):
+        _cleanup_download(dl)
     save_state()
     return jsonify({"status": "removed"})
 

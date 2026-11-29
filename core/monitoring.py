@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from config import LLAMAMAN_IDLE_TIMEOUT, HEALTH_CHECK_TIMEOUT, logger
-from core.helpers import cleanup_download_dir, is_container_running, kill_instance_process, stop_container
+from core.helpers import is_container_running, kill_instance_process, stop_container
 from core.state import (
     instances, instances_lock,
     downloads, downloads_lock,
