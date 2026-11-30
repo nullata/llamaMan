@@ -10,20 +10,32 @@
 // views never interrupts in-flight work like a model hash or a download.
 // -------------------------------------------------------------------------
 
-const VIEWS = ['dashboard', 'instances', 'launch', 'models', 'downloads', 'settings'];
+const VIEWS = ['dashboard', 'launch', 'models', 'downloads', 'settings', 'logging'];
 const VIEW_TITLES = {
   dashboard: 'Dashboard',
-  instances: 'Instances',
   launch: 'Launch Instance',
   models: 'Model Library',
   downloads: 'Downloads',
   settings: 'Settings',
+  logging: 'Request Logging',
 };
 
 function currentView() {
   const m = (window.location.hash || '').match(/^#\/([a-z]+)/);
   const v = m && m[1];
   return VIEWS.includes(v) ? v : 'dashboard';
+}
+
+// The Instances page moved into the dashboard: old #/instances links land
+// on the dashboard's Instances section.
+function redirectLegacyViews() {
+  if (/^#\/instances\b/.test(window.location.hash || '')) {
+    history.replaceState(null, '', '#/dashboard');
+    showView('dashboard');
+    setTimeout(() => document.getElementById('dash-instances-section')?.scrollIntoView(), 0);
+    return true;
+  }
+  return false;
 }
 
 function showView(view) {
@@ -40,7 +52,7 @@ function showView(view) {
   if (main) main.scrollTop = 0;
 }
 
-window.addEventListener('hashchange', () => showView(currentView()));
+window.addEventListener('hashchange', () => { if (!redirectLegacyViews()) showView(currentView()); });
 
 // Deep-link helper used by other modules (e.g. "Use" on a finished download).
 function gotoView(view) {
@@ -59,6 +71,9 @@ function applyRailCollapsed(collapsed) {
   if (btn) {
     const icon = btn.querySelector('i');
     if (icon) icon.className = collapsed ? 'fa-solid fa-angles-right' : 'fa-solid fa-angles-left';
+    const label = collapsed ? 'Expand navigation' : 'Collapse navigation';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
   }
 }
 
@@ -131,6 +146,18 @@ function updateRailBadges() {
 }
 setInterval(updateRailBadges, 2000);
 
+// Header height as a CSS variable, for panels that sit just below it (the
+// Logging detail drawer). The header wraps on narrow screens, so measure.
+(function trackHeaderHeight() {
+  const header = document.querySelector('.app-header');
+  if (!header) return;
+  const set = () => document.documentElement.style.setProperty(
+    '--header-h', `${Math.round(header.getBoundingClientRect().bottom)}px`);
+  set();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(set).observe(header);
+  window.addEventListener('resize', set);
+})();
+
 // Initial routing + badges
-showView(currentView());
+if (!redirectLegacyViews()) showView(currentView());
 updateRailBadges();

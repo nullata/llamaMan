@@ -3,9 +3,9 @@
 import hashlib
 import os
 
-from flask import Flask, jsonify, make_response, render_template
+from flask import Flask, jsonify, make_response, redirect, render_template
 
-from config import SECRET_KEY, SESSION_COOKIE_NAME, VERSION, logger
+from config import LLAMAMAN_NODE_NAME, SECRET_KEY, SESSION_COOKIE_NAME, VERSION, logger
 from core.migrations import run_pending_migrations
 from core.state import load_state
 from proxy import start_idle_proxy
@@ -92,7 +92,7 @@ def create_app() -> Flask:
     # per-page version display) reads it without each route threading it in.
     @application.context_processor
     def _inject_version():
-        return {"llamaman_version": VERSION}
+        return {"llamaman_version": VERSION, "llamaman_node_name": LLAMAMAN_NODE_NAME}
 
     @application.route("/")
     def index():
@@ -102,9 +102,8 @@ def create_app() -> Flask:
 
     @application.route("/logging")
     def logging_page():
-        resp = make_response(render_template("logging.html"))
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
+        # Logging is a view inside the app now; keep old links working.
+        return redirect("/#/logging")
 
     @application.route("/health")
     def health():

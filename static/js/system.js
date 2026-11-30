@@ -5,45 +5,16 @@
 // -------------------------------------------------------------------------
 
 async function loadSystemInfo() {
-  // In cluster mode the System card is rendered per-node by cluster.js.
+  // In cluster mode every node's stats come from its snapshot (dashboard.js).
   if (window.__clusterActive) return;
   try {
-    const card = document.getElementById('system-info-card');
-    const container = document.getElementById('system-info-bars');
-    if (!card || !container) return;
     const res = await apiFetch('/api/system-info', pollOpts());
     const d = await res.json();
     if (d.error) return;
-
-    const coresLabel = document.getElementById('system-cores');
-    coresLabel.textContent = `${d.cpu_cores} cores`;
-
-    const cpuPct = Math.round(d.cpu_percent);
-    const ramPct = Math.round(d.ram_percent);
-    const cpuColor = cpuPct > 90 ? 'var(--red)' : cpuPct > 70 ? 'var(--yellow)' : 'var(--green)';
-    const ramColor = ramPct > 90 ? 'var(--red)' : ramPct > 70 ? 'var(--yellow)' : 'var(--green)';
-
-    const ramUsedGB = (d.ram_used_mb / 1024).toFixed(1);
-    const ramTotalGB = (d.ram_total_mb / 1024).toFixed(1);
-
-    container.innerHTML = `
-      <div class="gpu-bar-row">
-        <span class="gpu-bar-label">CPU</span>
-        <div class="gpu-bar-track">
-          <div class="gpu-bar-fill" style="width:${cpuPct}%;background:${cpuColor};"></div>
-        </div>
-        <span class="gpu-bar-text">${cpuPct}%</span>
-      </div>
-      <div class="gpu-bar-row">
-        <span class="gpu-bar-label">RAM</span>
-        <div class="gpu-bar-track">
-          <div class="gpu-bar-fill" style="width:${ramPct}%;background:${ramColor};"></div>
-        </div>
-        <span class="gpu-bar-text">${ramUsedGB} / ${ramTotalGB} GB (${ramPct}%)</span>
-      </div>
-    `;
+    window._localSystem = d;
+    if (typeof renderDashNodes === 'function') renderDashNodes();
   } catch (e) {
-    // hide on error
+    // keep the last values
   }
 }
 
@@ -109,68 +80,19 @@ async function loadStorageStatus() {
 // GPU VRAM indicator
 // -------------------------------------------------------------------------
 async function loadGpuInfo() {
-  // In cluster mode the GPU card is rendered per-node by cluster.js.
+  // In cluster mode every node's GPUs come from its snapshot (dashboard.js).
   if (window.__clusterActive) return;
   try {
-    const card = document.getElementById('gpu-vram-card');
-    const container = document.getElementById('gpu-vram-bars');
-    if (!card || !container) return;
     const res = await apiFetch('/api/gpu-info', pollOpts());
     const data = await res.json();
-
-    if (!data.gpus || data.gpus.length === 0) {
-      card.style.display = 'none';
-      showGpuWarning();
-      return;
-    }
-
-    hideGpuWarning();
-    container.innerHTML = '';
-
-    data.gpus.forEach(gpu => {
-      const vramPct = Math.round((gpu.memory_used_mb / gpu.memory_total_mb) * 100);
-      const vramColor = vramPct > 90 ? 'var(--red)' : vramPct > 70 ? 'var(--yellow)' : 'var(--green)';
-      const corePct = gpu.utilization_pct ?? 0;
-      const coreColor = corePct > 90 ? 'var(--red)' : corePct > 70 ? 'var(--yellow)' : 'var(--green)';
-      const tempVal = Number.isFinite(gpu.temperature_c) ? gpu.temperature_c : null;
-      const tempColor = tempVal == null ? 'var(--muted)'
-        : tempVal >= 85 ? 'var(--red)'
-        : tempVal >= 75 ? 'var(--yellow)'
-        : 'var(--muted)';
-      const tempHtml = tempVal == null
-        ? '<span class="gpu-bar-temp" style="color:var(--muted);">-</span>'
-        : `<span class="gpu-bar-temp" style="color:${tempColor};">${tempVal}&deg;C</span>`;
-      const row = document.createElement('div');
-      row.className = 'gpu-bar-row';
-      row.innerHTML = `
-        <div class="gpu-bar-label-col" title="${escHtml(gpu.name)}">
-          <span class="gpu-bar-label">GPU ${gpu.index}</span>
-          ${tempHtml}
-        </div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:0.75em;width:3em;color:var(--muted);">core</span>
-            <div class="gpu-bar-track" style="flex:1;">
-              <div class="gpu-bar-fill" style="width:${corePct}%;background:${coreColor};"></div>
-            </div>
-            <span class="gpu-bar-text" style="width:3.5em;">${corePct}%</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:0.75em;width:3em;color:var(--muted);">VRAM</span>
-            <div class="gpu-bar-track" style="flex:1;">
-              <div class="gpu-bar-fill" style="width:${vramPct}%;background:${vramColor};"></div>
-            </div>
-            <span class="gpu-bar-text" style="width:3.5em;">${gpu.memory_used_mb} / ${gpu.memory_total_mb} MB</span>
-          </div>
-        </div>
-      `;
-      container.appendChild(row);
-    });
+    window._localGpus = data.gpus || [];
+    if (window._localGpus.length) hideGpuWarning();
+    else showGpuWarning();
   } catch (e) {
-    const card = document.getElementById('gpu-vram-card');
-    if (card) card.style.display = 'none';
+    window._localGpus = [];
     showGpuWarning();
   }
+  if (typeof renderDashNodes === 'function') renderDashNodes();
 }
 function showGpuWarning() {
   const warning = document.getElementById('gpu-warning');

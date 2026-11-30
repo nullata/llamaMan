@@ -1435,6 +1435,18 @@ def api_instances_delete(inst_id):
     return jsonify({"status": "stopping"}), 202
 
 
+@bp.route("/api/instances/stop-all", methods=["POST"])
+def api_instances_stop_all():
+    """Stop every instance on this node that isn't already stopped or
+    stopping (the dashboard's per-node stop button; peers reach it through
+    the cluster proxy). Same non-blocking stop as DELETE /api/instances/<id>."""
+    with instances_lock:
+        ids = [i for i, inst in instances.items()
+               if inst.get("status") not in ("stopping", "stopped")]
+    stopping = [i for i in ids if stop_instance_async(i)]
+    return jsonify({"status": "stopping", "stopping": stopping, "count": len(stopping)}), 202
+
+
 @bp.route("/api/instances/<inst_id>/restart", methods=["POST"])
 def api_instances_restart(inst_id):
     body = request.get_json(silent=True) or {}

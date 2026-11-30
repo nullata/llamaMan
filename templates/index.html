@@ -23,12 +23,18 @@
 <body>
 
   <header class="app-header">
-    <button class="btn-icon rail-toggle" id="btn-rail-toggle" type="button"
-      aria-label="Toggle navigation" title="Toggle navigation"><i class="fa-solid fa-bars"></i></button>
-    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="null" class="header-logo" />
-    <h1>llamaMan</h1>
+    <a href="#/dashboard" class="header-brand" title="Dashboard"><img
+        src="{{ url_for('static', filename='images/llamaman-logo.png') }}" alt="llamaMan" class="header-wordmark" /></a>
     <span class="header-crumb" id="view-title" aria-live="polite">Dashboard</span>
     <div class="header-spacer"></div>
+    <!-- Cluster nodes (cluster.js renderNodeMenu); hidden outside cluster mode. -->
+    <div class="node-menu" id="node-menu" hidden>
+      <button class="node-menu-btn" id="btn-node-menu" type="button" aria-haspopup="true" aria-expanded="false"
+        title="Cluster nodes"><span class="cluster-dot cluster-dot-online" id="node-menu-dot"></span><span
+          id="node-menu-label">nodes</span><i class="fa-solid fa-chevron-down"></i></button>
+      <div class="node-menu-panel" id="node-menu-panel" hidden></div>
+    </div>
+    <span class="header-separator" id="node-menu-sep" aria-hidden="true" hidden>|</span>
     <span id="instance-count" class="nav-meta">0 instances</span>
     <span class="header-separator" aria-hidden="true">|</span>
     <button class="btn-icon" id="btn-theme-toggle" type="button" title="Toggle light / dark theme"
@@ -54,10 +60,8 @@
       <div class="rail-group">
         <span class="rail-group-label">Operate</span>
         <a class="rail-item" href="#/dashboard" data-view-link="dashboard"><i
-            class="fa-solid fa-gauge-high"></i><span class="rail-label">Dashboard</span></a>
-        <a class="rail-item" href="#/instances" data-view-link="instances"><i
-            class="fa-solid fa-server"></i><span class="rail-label">Instances</span><span
-            class="rail-badge" id="rail-inst-count" hidden></span></a>
+            class="fa-solid fa-gauge-high"></i><span class="rail-label">Dashboard</span><span
+            class="rail-badge" id="rail-inst-count" title="Running instances" hidden></span></a>
         <a class="rail-item" href="#/launch" data-view-link="launch"><i
             class="fa-solid fa-rocket"></i><span class="rail-label">Launch</span></a>
       </div>
@@ -73,9 +77,12 @@
         <span class="rail-group-label">Admin</span>
         <a class="rail-item" href="#/settings" data-view-link="settings"><i
             class="fa-solid fa-sliders"></i><span class="rail-label">Settings</span></a>
-        <a class="rail-item" href="/logging"><i class="fa-solid fa-chart-column"></i><span
+        <a class="rail-item" href="#/logging" data-view-link="logging"><i class="fa-solid fa-chart-column"></i><span
             class="rail-label">Logging</span></a>
       </div>
+      <button class="rail-item rail-collapse" id="btn-rail-toggle" type="button"
+        aria-label="Collapse navigation" title="Collapse navigation"><i
+          class="fa-solid fa-angles-left"></i><span class="rail-label">Collapse</span></button>
       <div class="rail-footer">
         <span>llamaMan v{{ llamaman_version }}</span>
         <a href="https://github.com/nullata/llamaman" target="_blank" rel="noopener noreferrer"
@@ -96,60 +103,138 @@
         <div class="page-header">
           <div>
             <h2 class="page-title">Dashboard</h2>
-            <p class="page-desc">Cluster overview at a glance.</p>
+            <p class="page-desc">Your systems, GPUs and instances.</p>
+          </div>
+          <div class="page-actions dash-actions">
+            <label class="dash-search">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="search" id="dash-search" placeholder="Search systems, GPUs, instances" autocomplete="off"
+                spellcheck="false" aria-label="Search the dashboard" />
+              <kbd class="dash-search-kbd" id="dash-search-kbd">Ctrl K</kbd>
+            </label>
+            <a class="btn btn-primary dash-launch" href="#/launch"><i class="fa-solid fa-rocket"></i> Launch</a>
           </div>
         </div>
-        <div class="stat-tiles" id="stat-tiles"></div>
-        <div class="dash-grid">
-      <!-- System Info (CPU & RAM) -->
-      <div class="card" id="system-info-card">
-        <div class="section-heading">
-          <h2>System</h2>
-          <span id="system-cores" class="text-meta"></span>
-          <button class="btn-icon btn-icon-sm" id="btn-refresh-system" title="Refresh system info"><i
-              class="fa-solid fa-arrows-rotate"></i></button>
+        <div class="dash-section">
+          <div class="dash-section-head collapsible-heading" data-section="dash-systems">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>Systems</h3>
+            <span class="text-meta" id="dash-systems-meta"></span>
+            <div class="dash-summary" id="dash-systems-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="dash-systems">
+            <div class="dash-nodes" id="dash-nodes" data-node-name="{{ llamaman_node_name }}"></div>
+          </div>
         </div>
-        <div id="system-info-bars"></div>
-      </div>
-
-      <!-- GPU VRAM Indicator -->
-      <div class="card" id="gpu-vram-card">
-        <div class="section-heading">
-          <h2>GPU VRAM</h2>
-          <button class="btn-icon btn-icon-sm" id="btn-refresh-gpu" title="Refresh GPU info"><i
-              class="fa-solid fa-arrows-rotate"></i></button>
+        <div class="dash-section" id="dash-gpus-section">
+          <div class="dash-section-head collapsible-heading" data-section="dash-gpus">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>GPUs</h3>
+            <span class="text-meta" id="dash-gpus-meta"></span>
+            <span class="dash-filter" id="dash-gpus-filter" hidden></span>
+            <div class="dash-summary" id="dash-gpus-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="dash-gpus">
+            <div class="dash-gpus" id="dash-gpus"></div>
+          </div>
         </div>
-        <div id="gpu-vram-bars"></div>
-      </div>
-
+        <div class="dash-section" id="dash-instances-section">
+          <div class="dash-section-head collapsible-heading" data-section="dash-instances">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>Instances</h3>
+            <span class="text-meta" id="dash-inst-meta"></span>
+            <span class="dash-filter" id="dash-inst-filter" hidden></span>
+            <div class="dash-summary" id="dash-inst-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="dash-instances">
+            <div class="inst-grid instance-list" id="dash-instance-container"></div>
+          </div>
         </div>
       </section>
 
-      <!-- ===== View: Instances ===== -->
-      <section class="view" id="view-instances" data-view="instances" hidden>
+      <!-- ===== View: Logging (static/js/logging.js) ===== -->
+      <section class="view" id="view-logging" data-view="logging" hidden>
         <div class="page-header">
           <div>
-            <h2 class="page-title">Instances</h2>
-            <p class="page-desc">Running inference servers and their live resource usage.</p>
+            <h2 class="page-title">Request Logging</h2>
+            <p class="page-desc">Recorded requests and conversations across your instances.</p>
           </div>
           <div class="page-actions">
-            <a class="btn btn-primary btn-compact" href="#/launch"><i class="fa-solid fa-rocket"></i>
-              Launch</a>
+            <div class="seg" id="log-window" role="group" aria-label="Time window">
+              <button type="button" data-hours="24">24h</button>
+              <button type="button" data-hours="168">7d</button>
+              <button type="button" data-hours="720">30d</button>
+              <button type="button" data-hours="0" class="is-active">All</button>
+            </div>
           </div>
         </div>
-      <!-- Instances -->
-      <div class="card instances-card">
-        <div class="section-heading collapsible-heading" data-section="instances">
-          <h2 id="instances-heading">Running Instances</h2>
-          <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
-        </div>
-        <div class="collapsible-body" data-section="instances">
-          <div id="instance-container">
-            <div id="no-instances">No instances yet. Use the Launch page to start one.</div>
-          </div>
-        </div>
-      </div>
 
+        <div class="log-banner" id="log-recording-banner" hidden></div>
+
+        <div class="dash-section">
+          <div class="dash-section-head collapsible-heading" data-section="log-stats">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>Overview</h3>
+            <span class="text-meta" id="log-span"></span>
+            <div class="dash-summary" id="log-stats-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="log-stats">
+            <div class="log-stats" id="log-stats"></div>
+          </div>
+        </div>
+
+        <div class="dash-section">
+          <div class="dash-section-head">
+            <h3>Conversations</h3>
+            <span class="text-meta" id="log-conv-meta"></span>
+          </div>
+          <div class="log-toolbar">
+            <label class="dash-search log-search">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="search" id="log-search" placeholder="Search prompts and models" autocomplete="off"
+                spellcheck="false" aria-label="Search conversations" />
+              <kbd class="dash-search-kbd">Ctrl K</kbd>
+            </label>
+            <label class="log-filter" title="Filter by model">
+              <i class="fa-solid fa-cube"></i>
+              <select id="log-model-filter" aria-label="Filter by model">
+                <option value="">All models</option>
+              </select>
+            </label>
+            <label class="log-filter" title="Filter by day">
+              <i class="fa-regular fa-calendar"></i>
+              <input type="date" id="log-date-filter" aria-label="Filter by date" />
+            </label>
+            <button type="button" class="log-filter-clear" id="log-filter-clear" hidden>
+              <i class="fa-solid fa-xmark"></i> Clear filters
+            </button>
+          </div>
+          <div class="log-list" id="log-conversations">
+            <div class="log-empty">Loading…</div>
+          </div>
+          <div class="log-footer">
+            <span class="text-meta">Showing the 200 most recent conversations.</span>
+            <button type="button" class="log-clear-all" id="log-clear-all">
+              <i class="fa-solid fa-trash"></i> Clear all recorded logs
+            </button>
+          </div>
+        </div>
+
+        <!-- Conversation detail: slides in from the right; the list stays usable -->
+        <aside class="log-drawer" id="log-drawer" aria-hidden="true" aria-labelledby="log-drawer-title">
+          <div class="log-drawer-head">
+            <div class="log-drawer-titles">
+              <h3 id="log-drawer-title">Conversation</h3>
+              <span class="text-meta" id="log-drawer-sub"></span>
+            </div>
+            <div class="ic-actions">
+              <button type="button" class="ic-btn" id="log-drawer-prev" title="Newer conversation (k)" aria-label="Newer conversation"><i class="fa-solid fa-chevron-up"></i></button>
+              <button type="button" class="ic-btn" id="log-drawer-next" title="Older conversation (j)" aria-label="Older conversation"><i class="fa-solid fa-chevron-down"></i></button>
+              <button type="button" class="ic-btn" id="log-drawer-close" title="Close (Esc)" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+          <div class="log-drawer-body" id="log-drawer-body"></div>
+        </aside>
       </section>
 
       <!-- ===== View: Launch ===== -->
@@ -1711,6 +1796,7 @@
   <script src="{{ url_for('static', filename='js/cluster.js') }}"></script>
   <script src="{{ url_for('static', filename='js/kb.js') }}"></script>
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/logging.js') }}"></script>
   <script src="{{ url_for('static', filename='js/shell.js') }}"></script>
   <script src="{{ url_for('static', filename='js/release_notes.js') }}"></script>
   <script src="{{ url_for('static', filename='js/boot.js') }}"></script>

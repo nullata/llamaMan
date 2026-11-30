@@ -107,9 +107,11 @@ function engineModelsFromSnapshot(node) {
 
 // Instance card helpers (used by renderInstances).
 function instanceEngineBadge(inst) {
-  if (!inst || !inst.engine || inst.engine === 'llamacpp') return '';
-  const label = inst.engine === 'strata' ? 'Strata' : inst.engine;
-  return ` <span class="badge badge-engine" title="Inference engine">${escHtml(label)}</span>`;
+  if (!inst) return '';
+  // Instances from before engines were recorded ran llama.cpp.
+  const engine = inst.engine || 'llamacpp';
+  const label = engine === 'llamacpp' ? 'llama.cpp' : engine === 'strata' ? 'Strata' : engine;
+  return ` <span class="badge badge-engine badge-engine-${escHtml(engine)}" title="Inference engine">${escHtml(label)}</span>`;
 }
 
 // A link under the model name to the server's own web page (llama-server's

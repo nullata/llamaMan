@@ -54,6 +54,7 @@ async function loadClusterNodes() {
   window.__clusterActive = isClusterActive();
 
   renderClusterTab(data);
+  renderNodeMenu();
   populateNodeSelects();
   if (isClusterActive()) {
     renderClusterStats(nodes);
@@ -61,6 +62,69 @@ async function loadClusterNodes() {
     if (typeof renderModels === 'function') renderModels();
   }
 }
+
+// -------------------------------------------------------------------------
+// Header node menu: the cluster's nodes at a glance
+// -------------------------------------------------------------------------
+function renderNodeMenu() {
+  const menu = document.getElementById('node-menu');
+  const sep = document.getElementById('node-menu-sep');
+  if (!menu) return;
+  const cs = window.clusterState || {};
+  const active = isClusterActive();
+  menu.hidden = !active;
+  if (sep) sep.hidden = !active;
+  if (!active) return;
+
+  const nodes = cs.nodes || [];
+  const online = nodes.filter(n => n.online).length;
+  document.getElementById('node-menu-label').textContent =
+    `${online}/${nodes.length} node${nodes.length !== 1 ? 's' : ''}`;
+  const dot = document.getElementById('node-menu-dot');
+  if (dot) {
+    dot.className = `cluster-dot ${online === nodes.length ? 'cluster-dot-online'
+      : online ? 'cluster-dot-partial' : 'cluster-dot-offline'}`;
+  }
+
+  const panel = document.getElementById('node-menu-panel');
+  panel.innerHTML = nodes.map(n => {
+    const snap = n.snapshot || {};
+    const running = (snap.instances || []).filter(i => i.status !== 'stopped' && i.status !== 'sleeping').length;
+    const gpus = (snap.gpus || []).length;
+    const hb = (n.heartbeat_age_s != null) ? `${Math.max(0, Math.round(n.heartbeat_age_s))}s ago` : '';
+    const reach = (!n.is_self && n.online && !n.reachable)
+      ? '<span class="node-menu-warn" title="Not reachable over HTTP from this node">unreachable</span>' : '';
+    return `<div class="node-menu-item">
+      ${nodeOnlineDot(n)}
+      <div class="node-menu-main">
+        <div class="node-menu-name">${escHtml(n.node_name || '')}${n.is_self ? ' <span class="node-card-tag">this node</span>' : ''} ${reach}</div>
+        <div class="node-menu-sub">${escHtml(n.vendor || 'cpu')} · ${gpus} GPU${gpus !== 1 ? 's' : ''} · ${running} running${hb ? ` · ${n.online ? 'seen' : 'last seen'} ${hb}` : ''}</div>
+      </div>
+    </div>`;
+  }).join('') + `<a class="node-menu-foot" href="#/settings" data-settings-tab="cluster">Cluster settings</a>`;
+}
+
+(function bindNodeMenu() {
+  const btn = document.getElementById('btn-node-menu');
+  const panel = document.getElementById('node-menu-panel');
+  if (!btn || !panel) return;
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); setOpen(panel.hidden); });
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest('.node-menu-foot')) {
+      setOpen(false);
+      // After the hash switch shows Settings, open its Cluster tab.
+      setTimeout(() => document.querySelector('.settings-tab[data-tab="cluster"]')?.click(), 0);
+    } else {
+      e.stopPropagation();
+    }
+  });
+  document.addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+})();
 
 // -------------------------------------------------------------------------
 // Node targeting - route a control call to a chosen node via the peer proxy
@@ -225,38 +289,7 @@ function nodeReachBadge(n) {
 // Per-node System + GPU cards (reuses the single-node bar markup)
 // -------------------------------------------------------------------------
 function renderClusterStats(nodes) {
-  // The cluster setting "hide long-offline nodes from monitors" trims nodes silent
-  // past CLUSTER_STALE_HIDE_S from THESE resource cards only - they remain in the
-  // Settings > Cluster nodes list, in the node selectors, and routable. Self (the
-  // local node) is always shown.
-  const hideStale = !!document.getElementById('s-cluster-hide-offline-monitoring')?.checked;
-  const shown = hideStale
-    ? nodes.filter(n => n.is_self || nodeStaleSeconds(n) <= CLUSTER_STALE_HIDE_S)
-    : nodes;
-
-  const coresLabel = document.getElementById('system-cores');
-  if (coresLabel) coresLabel.textContent = `${shown.length} node${shown.length !== 1 ? 's' : ''}`;
-
-  const sysContainer = document.getElementById('system-info-bars');
-  if (sysContainer) {
-    sysContainer.innerHTML = shown.map(n => `
-      <div class="cluster-node-group">
-        <div class="cluster-node-head">${nodeOnlineDot(n)} <strong>${escHtml(n.node_name || '')}</strong>
-          ${clusterCoresLabel(n)}</div>
-        ${systemBarsHtml((n.snapshot || {}).system)}
-      </div>`).join('');
-  }
-
-  const gpuCard = document.getElementById('gpu-vram-card');
-  const gpuContainer = document.getElementById('gpu-vram-bars');
-  if (gpuCard) gpuCard.style.display = '';
-  if (gpuContainer) {
-    gpuContainer.innerHTML = shown.map(n => `
-      <div class="cluster-node-group">
-        <div class="cluster-node-head">${nodeOnlineDot(n)} <strong>${escHtml(n.node_name || '')}</strong></div>
-        ${gpuBarsHtml((n.snapshot || {}).gpus)}
-      </div>`).join('');
-  }
+  if (typeof renderDashNodes === 'function') renderDashNodes();
 }
 
 function clusterCoresLabel(n) {
