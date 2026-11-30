@@ -99,15 +99,6 @@ function restoreSectionStates() {
     }
     heading.addEventListener('click', () => toggleSection(section));
   });
-  // Sidebar downloads section
-  const dlToggle = document.getElementById('dl-section-toggle');
-  const dlPanel = document.getElementById('downloads-panel');
-  if (dlToggle && dlPanel) {
-    if (states.downloads) {
-      dlPanel.classList.add('hidden');
-      dlToggle.classList.add('collapsed');
-    }
-  }
 }
 
 function initTabs() {

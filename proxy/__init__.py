@@ -184,6 +184,52 @@ class RequestGate:
             self._condition.notify_all()
 
 
+# ---------------------------------------------------------------------------
+# In-flight requests per instance, for every instance - not only those with a
+# concurrency gate (max_concurrent > 0). The UI shows an instance as busy while
+# this is above zero.
+# ---------------------------------------------------------------------------
+_inflight: dict[str, int] = {}
+_inflight_lock = threading.Lock()
+
+
+class InflightSlot:
+    """Counts one request as in flight on `inst_id` until release(), then
+    releases the wrapped gate slot (if any). Request paths keep their existing
+    `if gate: gate.release()` handling: the slot is always truthy, and
+    release() is idempotent."""
+
+    def __init__(self, inst_id: str, gate: "RequestGate | None"):
+        self._inst_id = inst_id
+        self._gate = gate
+        self._released = False
+        with _inflight_lock:
+            _inflight[inst_id] = _inflight.get(inst_id, 0) + 1
+
+    def release(self):
+        if self._released:
+            return
+        self._released = True
+        with _inflight_lock:
+            n = _inflight.get(self._inst_id, 0) - 1
+            if n > 0:
+                _inflight[self._inst_id] = n
+            else:
+                _inflight.pop(self._inst_id, None)
+        if self._gate is not None:
+            self._gate.release()
+
+
+def track_inflight(inst_id: str, gate: "RequestGate | None") -> InflightSlot:
+    """Call once the request holds its gate slot (or has no gate)."""
+    return InflightSlot(inst_id, gate)
+
+
+def inflight_count(inst_id: str) -> int:
+    with _inflight_lock:
+        return _inflight.get(inst_id, 0)
+
+
 def get_gate(inst_id: str) -> "RequestGate | None":
     with _gates_lock:
         return _instance_gates.get(inst_id)
@@ -528,6 +574,8 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                 start_response("429 Too Many Requests",
                                [("Content-Type", "application/json")])
                 return [json.dumps({"error": "request queue full"}).encode()]
+        if _is_inference_request(environ):
+            gate = track_inflight(effective_id, gate)
 
         handle = record_request(
             parsed_body if isinstance(parsed_body, dict) else None,

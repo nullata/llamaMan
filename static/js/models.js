@@ -262,7 +262,58 @@ async function loadModels() {
 // Build the present (launchable) and ghost (available on other nodes) model
 // lists for the current launch Target node. Outside cluster mode this is just
 // the local models with no ghosts.
+// Multipart GGUFs (name-00001-of-00003.gguf ...) are one model: llama.cpp
+// loads them from the first part. List them once, at the first part's path,
+// with the parts' total size; `_parts` holds every part's path.
+const SHARD_RE = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/i;
+
+function _fmtModelSize(bytes) {
+  if (!bytes) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0; let n = bytes;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
+}
+
+function collapseShards(models) {
+  const groups = new Map();
+  const out = [];
+  (models || []).forEach(m => {
+    const file = (m.path || '').split('/').pop();
+    const mm = SHARD_RE.exec(file);
+    if (!mm) { out.push(m); return; }
+    const key = `${m.path.slice(0, m.path.length - file.length)}${mm[1]}|${mm[3]}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { parts: [], total: parseInt(mm[3], 10), first: null, base: m };
+      groups.set(key, g);
+      out.push(g);
+    }
+    g.parts.push(m);
+    if (mm[2] === '00001') g.first = m;
+  });
+  return out.map(x => {
+    if (!x.parts) return x;
+    const lead = x.first || x.parts.slice().sort((a, b) => a.path.localeCompare(b.path))[0];
+    const size = x.parts.reduce((s, p) => s + (p.size_bytes || 0), 0);
+    return {
+      ...lead,
+      name: lead.name.replace(/-\d{5}-of-\d{5}$/i, ''),
+      size_bytes: size,
+      size_display: _fmtModelSize(size),
+      _parts: x.parts.map(p => p.path).sort(),
+      _partsTotal: x.total,
+      _incomplete: x.parts.length < x.total || !x.first,
+    };
+  });
+}
+
 function _modelSets() {
+  const sets = _rawModelSets();
+  return { present: collapseShards(sets.present), ghost: collapseShards(sets.ghost) };
+}
+
+function _rawModelSets() {
   const cs = window.clusterState;
   if (!(cs && cs.enabled)) return { present: allModels, ghost: [] };
 
@@ -349,161 +400,145 @@ async function saveMmprojPair(path, choice) {
   await loadModels();
 }
 
+// The launcher's library (left pane): models grouped by source repository.
+// A repository with several quants is one expandable row; projectors aren't
+// listed (they aren't launched - a vision model shows an eye, and its paired
+// projector fills in on select); archived models are on the Models page.
+const _expandedRepos = new Set();
+
+function _libGroupKey(m) {
+  return m.repo_id ? `repo:${m.repo_id}` : `file:${m.path}`;
+}
+
+function _libRowHtml(m, opts = {}) {
+  const fav = isModelFavorited(m.path);
+  const pretty = getModelPrettyName(m.path);
+  const vision = (m.mmproj_paths || []).length
+    ? '<i class="fa-solid fa-eye lm-vision" title="Has a paired vision projector"></i>' : '';
+  const strata = (m.engine_only === 'strata' || (m.engine_models && m.engine_models.strata))
+    ? '<span class="lm-engine">Strata</span>' : '';
+  const parts = m._parts ? `<span class="lm-parts" title="${escHtml(m._parts.map(p => p.split('/').pop()).join('\n'))}">${m._parts.length} parts${m._incomplete ? ' · incomplete' : ''}</span>` : '';
+  const title = opts.child
+    ? `<span class="lm-quant">${escHtml(m.quant || m.name)}</span>${pretty ? `<span class="lm-sub">${escHtml(pretty)}</span>` : ''}`
+    : `<span class="lm-name">${escHtml(pretty || m.name)}</span>${m.quant ? `<span class="lm-quant-pill">${escHtml(m.quant)}</span>` : ''}`;
+  return `<div class="model-item lm-row${opts.child ? ' lm-child' : ''}${m.path === selectedModelPath ? ' selected' : ''}" data-path="${escHtml(m.path)}" role="button" tabindex="0">
+    <button type="button" class="lm-star${fav ? ' is-on' : ''}" data-star="${escHtml(m.path)}" title="Toggle favorite" aria-label="Toggle favorite"><i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i></button>
+    <span class="lm-main">${title}</span>
+    <span class="lm-meta">${vision}${strata}${parts}<span class="lm-size">${escHtml(m.size_display || '')}</span></span>
+  </div>`;
+}
+
 function renderModels() {
+  // The Models page lists the same data (library.js).
+  if (typeof renderLibrary === 'function') renderLibrary();
   const list = document.getElementById('model-list');
   if (!list) return;
-  const query = document.getElementById('model-search').value.toLowerCase().trim();
-  const matches = (m) => !query || m.name.toLowerCase().includes(query)
-    || (m.path && m.path.toLowerCase().includes(query))
-    || (m.quant && m.quant.toLowerCase().includes(query))
-    || getModelPrettyName(m.path).toLowerCase().includes(query);
+  const query = (document.getElementById('model-search')?.value || '').toLowerCase().trim();
+  const words = query ? query.split(/\s+/) : [];
+  const matches = (m) => !words.length || words.every(w =>
+    `${m.name} ${getModelPrettyName(m.path)} ${m.path} ${m.quant || ''} ${m.repo_id || ''}`.toLowerCase().includes(w));
 
   const { present, ghost } = _modelSets();
-  const filtered = present.filter(matches);
-  const ghostFiltered = ghost.filter(matches);
+  const launchable = present.filter(m => !m.archived && !m.is_mmproj);
+  const shown = launchable.filter(matches);
 
-  filtered.sort((a, b) => {
-    // Archived models sink to the bottom; favorites lead the rest.
-    const archDiff = (a.archived ? 1 : 0) - (b.archived ? 1 : 0);
-    if (archDiff !== 0) return archDiff;
-    const favDiff = (isModelFavorited(a.path) ? 0 : 1) - (isModelFavorited(b.path) ? 0 : 1);
-    if (favDiff !== 0) return favDiff;
-    return a.name.localeCompare(b.name);
+  // Group by repository; groups and their quants sort favorites first.
+  const groups = new Map();
+  shown.forEach(m => {
+    const k = _libGroupKey(m);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
   });
-  ghostFiltered.sort((a, b) => a.name.localeCompare(b.name));
-  const ordered = groupProjectors(filtered);
-  const sharedNames = duplicateNames(present);
+  const favFirst = (a, b) => (isModelFavorited(a.path) ? 0 : 1) - (isModelFavorited(b.path) ? 0 : 1);
+  const ordered = [...groups.values()].map(ms => ms.sort((a, b) => favFirst(a, b)
+    || (a.size_bytes || 0) - (b.size_bytes || 0)));
+  ordered.sort((a, b) => (a.some(m => isModelFavorited(m.path)) ? 0 : 1) - (b.some(m => isModelFavorited(m.path)) ? 0 : 1)
+    || (a[0].repo_id || a[0].name).localeCompare(b[0].repo_id || b[0].name));
 
-  list.innerHTML = '';
-  if (filtered.length === 0 && ghostFiltered.length === 0) {
-    list.innerHTML = `<div id="model-empty">${present.length === 0 && ghost.length === 0 ? 'No models found in /models' : 'No matches'}</div>`;
+  const ghostShown = ghost.filter(m => !m.is_mmproj && matches(m)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!ordered.length && !ghostShown.length) {
+    list.innerHTML = `<div id="model-empty">${launchable.length || ghost.length ? 'No matches' : 'No models yet - download one from the Models page'}</div>`;
     return;
   }
 
-  ordered.forEach(m => {
-    const el = document.createElement('div');
-    el.className = 'model-item' + (m.path === selectedModelPath ? ' selected' : '');
-    if (m.path === selectedModelPath && !m.archived) el.title = 'Click again to deselect';
-    const quantBadge = m.quant ? `<span class="badge badge-quant">${escHtml(m.quant)}</span>` : '';
-    const fav = isModelFavorited(m.path);
-    const starClass = fav ? 'btn-star active' : 'btn-star';
-    const starIcon = fav ? 'fa-solid fa-star' : 'fa-regular fa-star';
-    // When a display name is set it's what API clients see, so show it here
-    // too; the filename stays visible on the path line below.
-    const pretty = getModelPrettyName(m.path);
-    const displayName = pretty || m.name;
-    // A file another engine can run (a downloaded Strata model).
-    const isVirtual = false;
-    const virtualBadges = (m.engine_models && m.engine_models.strata)
-      ? '<span class="badge badge-engine" title="A Strata model: pick Strata as the Inference Engine to run it">Strata</span>'
-      : '';
-    const deleteBtn = m.archived
-      ? ''
-      : '<button class="btn-delete-model" title="Delete model from disk"><i class="fa-solid fa-trash"></i></button>';
-    // Archive / Restore (static/js/archive.js): only when ARCHIVE_DIR is set.
-    const archiveBtn = (typeof archiveButtonHtml === 'function') ? archiveButtonHtml(m) : '';
-    const archivedBadge = m.archived
-      ? '<span class="badge badge-archived" title="On the archive volume - restore it to launch"><i class="fa-solid fa-box-archive"></i> archived</span>'
-      : '';
-    if (m.archived) el.classList.add('model-item-archived');
-    el.innerHTML = `
-      <div class="model-item-row">
-        <button class="${starClass}" title="Toggle favorite"><i class="${starIcon}"></i></button>
-        <div class="model-item-content">
-          <span class="name" title="${escHtml(m.name)}">${escHtml(displayName)}</span>
-          <div class="badges">
-            <span class="badge">${m.type.toUpperCase()}</span>
-            ${quantBadge}
-            <span class="badge badge-size">${escHtml(m.size_display)}</span>
-            ${virtualBadges}
-            ${archivedBadge}
-          </div>
-          ${(m.repo_id && (m.is_mmproj || sharedNames.has(m.name.toLowerCase())))
-            ? `<span class="path model-repo">${escHtml(m.repo_id)}</span>` : ''}
-          <span class="path">${escHtml(m.path)}</span>
-          ${m.is_mmproj ? mmprojPairHtml(m, present) : ''}
-        </div>
-      </div>
-      ${archiveBtn}
-      ${deleteBtn}
-    `;
-    if (m.is_mmproj) {
-      if (m.paired_models && m.paired_models.length) el.classList.add('model-item-paired');
-      const pair = el.querySelector('.mmproj-pair');
-      pair.addEventListener('click', (e) => e.stopPropagation());
-      pair.querySelector('select').addEventListener('change', (e) => saveMmprojPair(m.path, e.target.value));
-    }
-    el.querySelector('.btn-star').addEventListener('click', async (e) => {
+  let html = ordered.map(ms => {
+    if (ms.length === 1) return _libRowHtml(ms[0]);
+    const key = _libGroupKey(ms[0]);
+    const open = words.length > 0 || _expandedRepos.has(key) || ms.some(m => m.path === selectedModelPath);
+    const repoName = (ms[0].repo_id || '').split('/').pop().replace(/-GGUF$/i, '');
+    const owner = (ms[0].repo_id || '').split('/')[0];
+    const vision = ms.some(m => (m.mmproj_paths || []).length)
+      ? '<i class="fa-solid fa-eye lm-vision" title="Has a paired vision projector"></i>' : '';
+    const fav = ms.some(m => isModelFavorited(m.path));
+    return `<div class="lm-group${open ? ' is-open' : ''}">
+      <button type="button" class="lm-group-head" data-group="${escHtml(key)}" aria-expanded="${open}">
+        <i class="fa-solid fa-chevron-right lm-chev"></i>
+        <span class="lm-main"><span class="lm-name">${escHtml(repoName)}</span><span class="lm-sub">${escHtml(owner)}</span></span>
+        <span class="lm-meta">${fav ? '<i class="fa-solid fa-star lm-fav"></i>' : ''}${vision}<span class="lm-count">${ms.length} quants</span></span>
+      </button>
+      <div class="lm-children">${ms.map(m => _libRowHtml(m, { child: true })).join('')}</div>
+    </div>`;
+  }).join('');
+
+  if (ghostShown.length) {
+    const targetName = (typeof nodeNameById === 'function' && nodeNameById(_launchNode())) || 'this node';
+    html += `<div class="lm-divider">On other nodes</div>` + ghostShown.map(m => `
+      <div class="lm-row lm-ghost">
+        <span class="lm-star"><i class="fa-solid fa-server"></i></span>
+        <span class="lm-main"><span class="lm-name">${escHtml(m.name)}</span><span class="lm-sub">on ${escHtml((m._onNodes || []).join(', '))}</span></span>
+        <span class="lm-meta"><span class="lm-size">${escHtml(m.size_display || '')}</span>
+          <button type="button" class="ic-btn lm-ghost-dl" data-ghost="${escHtml(m.path)}" title="Download to ${escHtml(targetName)}" aria-label="Download to ${escHtml(targetName)}"><i class="fa-solid fa-download"></i></button></span>
+      </div>`).join('');
+  }
+  list.innerHTML = html;
+}
+
+// One delegated handler for the launcher list (rows are re-rendered often).
+(function bindLauncherList() {
+  const list = document.getElementById('model-list');
+  if (!list) return;
+  list.addEventListener('click', async (e) => {
+    const star = e.target.closest('[data-star]');
+    if (star) {
       e.stopPropagation();
-      await toggleFavorite(m.path);
+      await toggleFavorite(star.dataset.star);
       renderModels();
       updateLaunchFormStar();
-    });
-    el.querySelector('.btn-delete-model')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      deleteModel(m);
-    });
-    el.querySelector('.btn-archive-model')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      archiveModel(m);
-    });
-    el.querySelector('.btn-restore-model')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      restoreModel(m);
-    });
-    el.addEventListener('click', (e) => {
-      if (m.archived) {
-        toast('This model is archived - restore it to launch', 'info');
-        return;
-      }
-      if (e.detail > 1) return;  // a double-click must not select then deselect
-      // Deselect only when this item is the live selection: the sidebar
-      // highlight, the cached path and the form's model-path field all agree.
-      // (f-model-path is free text, so a manual edit means the click should
-      // re-select and restore instead of wiping the form.)
-      const fieldPath = document.getElementById('f-model-path')?.value.trim();
-      if (selectedModelPath === m.path && fieldPath === m.path && el.classList.contains('selected')) {
-        deselectModel();
-        return;
-      }
-      selectModel(m, el);
-    });
-    list.appendChild(el);
+      return;
+    }
+    const dl = e.target.closest('[data-ghost]');
+    if (dl) {
+      const m = (_modelSets().ghost || []).find(x => x.path === dl.dataset.ghost);
+      if (m) ghostDownload(m);
+      return;
+    }
+    const head = e.target.closest('.lm-group-head');
+    if (head) {
+      const key = head.dataset.group;
+      if (_expandedRepos.has(key)) _expandedRepos.delete(key); else _expandedRepos.add(key);
+      head.parentElement.classList.toggle('is-open');
+      head.setAttribute('aria-expanded', head.parentElement.classList.contains('is-open'));
+      return;
+    }
+    const row = e.target.closest('.model-item[data-path]');
+    if (!row || e.detail > 1) return;  // a double-click must not select then deselect
+    const m = (_modelSets().present || []).find(x => x.path === row.dataset.path);
+    if (!m) return;
+    // Clicking the live selection again clears it.
+    const fieldPath = document.getElementById('f-model-path')?.value.trim();
+    if (selectedModelPath === m.path && fieldPath === m.path && row.classList.contains('selected')) {
+      deselectModel();
+      return;
+    }
+    selectModel(m, row);
   });
-
-  if (ghostFiltered.length === 0) return;
-
-  const targetName = (typeof nodeNameById === 'function' && nodeNameById(_launchNode())) || 'this node';
-  const divider = document.createElement('div');
-  divider.className = 'model-ghost-divider';
-  divider.textContent = `Available on other nodes`;
-  list.appendChild(divider);
-
-  ghostFiltered.forEach(m => {
-    const el = document.createElement('div');
-    el.className = 'model-item model-item-ghost';
-    const quantBadge = m.quant ? `<span class="badge badge-quant">${escHtml(m.quant)}</span>` : '';
-    el.innerHTML = `
-      <div class="model-item-row">
-        <div class="model-item-content">
-          <span class="name">${escHtml(m.name)}</span>
-          <div class="badges">
-            <span class="badge">${(m.type || 'gguf').toUpperCase()}</span>
-            ${quantBadge}
-            <span class="badge badge-size">${escHtml(m.size_display || '')}</span>
-          </div>
-          <span class="path">on ${escHtml((m._onNodes || []).join(', '))}</span>
-        </div>
-      </div>
-      <button class="btn-ghost-download" title="Download to ${escHtml(targetName)}"><i class="fa-solid fa-download"></i></button>
-    `;
-    el.querySelector('.btn-ghost-download').addEventListener('click', (e) => {
-      e.stopPropagation();
-      ghostDownload(m);
-    });
-    list.appendChild(el);
+  list.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.model-item[data-path]')) {
+      e.preventDefault();
+      e.target.click();
+    }
   });
-}
+})();
 
 // One-click: download a model that exists elsewhere onto the current Target
 // node. Falls back to the download modal when the source has no known repo id.
@@ -937,6 +972,9 @@ async function onLaunchNodeChanged() {
 }
 
 function updateLaunchFormRepoInfo(model) {
+  // The launcher's title names the model being configured.
+  const title = document.getElementById('launcher-title');
+  if (title) title.textContent = model ? (getModelPrettyName(model.path) || model.name || 'Launch instance') : 'Launch instance';
   const el = document.getElementById('f-repo-info');
   if (!el) return;
   if (model && model.repo_id) {

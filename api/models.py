@@ -311,6 +311,7 @@ def get_gguf_metadata(filepath: str) -> dict:
             return None
 
     return {
+        "architecture": arch,
         "block_count": _intish(full.get(f"{arch}.block_count") if arch else None),
         "embedding_length": _intish(full.get(f"{arch}.embedding_length") if arch else None),
         "feed_forward_length": _intish(full.get(f"{arch}.feed_forward_length") if arch else None),

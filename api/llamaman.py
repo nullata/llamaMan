@@ -49,7 +49,7 @@ from api.models import (
 )
 from storage import get_storage
 from core.state import instances, instances_lock, update_instance_stats
-from proxy import get_gate
+from proxy import get_gate, track_inflight
 
 bp = Blueprint("llamaman", __name__)
 
@@ -1436,6 +1436,7 @@ def _handle_request(mode: str = "chat"):
         if not acquired:
             status, msg = rejection_status(reason)
             return jsonify({"error": msg}), status
+    gate = track_inflight(inst["id"], gate)
 
     handle = record_request(
         body,
@@ -1770,6 +1771,7 @@ def llamaman_v1_chat():
         if not acquired:
             status, msg = rejection_status(reason)
             return jsonify({"error": {"message": msg}}), status
+    gate = track_inflight(inst_id, gate)
 
     handle = record_request(
         body,
@@ -1976,6 +1978,7 @@ def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool =
         if not acquired:
             status, msg = rejection_status(reason)
             return jsonify({"error": {"message": msg}}), status
+    gate = track_inflight(inst_id, gate)
 
     handle = record_request(body, endpoint=endpoint_label, path=request.path,
                             inst_id=inst_id, model=model_name)

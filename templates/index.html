@@ -62,16 +62,12 @@
         <a class="rail-item" href="#/dashboard" data-view-link="dashboard"><i
             class="fa-solid fa-gauge-high"></i><span class="rail-label">Dashboard</span><span
             class="rail-badge" id="rail-inst-count" title="Running instances" hidden></span></a>
-        <a class="rail-item" href="#/launch" data-view-link="launch"><i
-            class="fa-solid fa-rocket"></i><span class="rail-label">Launch</span></a>
       </div>
       <div class="rail-group">
         <span class="rail-group-label">Library</span>
         <a class="rail-item" href="#/models" data-view-link="models"><i
-            class="fa-solid fa-cube"></i><span class="rail-label">Models</span></a>
-        <a class="rail-item" href="#/downloads" data-view-link="downloads"><i
-            class="fa-solid fa-download"></i><span class="rail-label">Downloads</span><span
-            class="rail-badge" id="rail-dl-count" hidden></span></a>
+            class="fa-solid fa-cube"></i><span class="rail-label">Models</span><span
+            class="rail-badge" id="rail-dl-count" title="Active downloads" hidden></span></a>
       </div>
       <div class="rail-group">
         <span class="rail-group-label">Admin</span>
@@ -84,12 +80,12 @@
         aria-label="Collapse navigation" title="Collapse navigation"><i
           class="fa-solid fa-angles-left"></i><span class="rail-label">Collapse</span></button>
       <div class="rail-footer">
-        <span>llamaMan v{{ llamaman_version }}</span>
+        <span class="rail-version">llamaMan v{{ llamaman_version }}</span>
         <a href="https://github.com/nullata/llamaman" target="_blank" rel="noopener noreferrer"
           class="app-footer-repo" title="Star llamaMan on GitHub if it's useful to you"><i
-            class="fa-solid fa-star app-footer-star"></i> GitHub</a>
-        <button type="button" class="app-footer-link" id="btn-release-notes"><i
-            class="fa-solid fa-scroll"></i> Release notes</button>
+            class="fa-solid fa-star app-footer-star"></i><span class="rail-label">GitHub</span></a>
+        <button type="button" class="app-footer-link" id="btn-release-notes" title="Release notes"><i
+            class="fa-solid fa-scroll"></i><span class="rail-label">Release notes</span></button>
       </div>
     </nav>
 
@@ -112,7 +108,7 @@
                 spellcheck="false" aria-label="Search the dashboard" />
               <kbd class="dash-search-kbd" id="dash-search-kbd">Ctrl K</kbd>
             </label>
-            <a class="btn btn-primary dash-launch" href="#/launch"><i class="fa-solid fa-rocket"></i> Launch</a>
+            <button type="button" class="btn btn-primary dash-launch" data-open-launcher><i class="fa-solid fa-rocket"></i> Launch</button>
           </div>
         </div>
         <div class="dash-section">
@@ -136,6 +132,17 @@
           </div>
           <div class="collapsible-body" data-section="dash-gpus">
             <div class="dash-gpus" id="dash-gpus"></div>
+          </div>
+        </div>
+        <div class="dash-section" id="dash-downloads-section" hidden>
+          <div class="dash-section-head collapsible-heading" data-section="dash-downloads">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>Downloads</h3>
+            <span class="text-meta" id="dash-downloads-meta"></span>
+            <div class="dash-summary" id="dash-downloads-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="dash-downloads">
+            <div class="dl-list" id="dash-downloads" data-active-only="1"></div>
           </div>
         </div>
         <div class="dash-section" id="dash-instances-section">
@@ -237,881 +244,76 @@
         </aside>
       </section>
 
-      <!-- ===== View: Launch ===== -->
-      <section class="view" id="view-launch" data-view="launch" hidden>
-        <div class="page-header">
-          <div>
-            <h2 class="page-title">Launch Instance</h2>
-            <p class="page-desc">Pick a model in the library, tune its settings, and launch.</p>
-          </div>
-          <div class="page-actions launch-context">
-                        <span class="settings-tab-repo" id="f-repo-info" hidden></span>
-                        <button type="button" class="settings-tab-update" id="f-update-check"
-              title="Check whether the source repo has republished this model" hidden>
-              <i class="fa-solid fa-rotate"></i><span id="f-update-label">Check for updates</span>
-            </button>
-                        <button type="button" class="btn-star settings-tab-star" id="f-favorite" title="Toggle favorite" hidden>
-              <i class="fa-star fa-regular"></i>
-            </button>
-          </div>
-        </div>
-        <div class="card launch-card">
-            <form id="launch-form" autocomplete="off">
-              <div class="form-grid">
-                <div class="launch-pair">
-                  <div class="form-group node-select-row" hidden>
-                    <span class="label-row">
-                      <label for="f-node">Target node</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Target node help" data-tip="Which cluster node launches this instance. The model must exist on that node's storage."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <select id="f-node" class="node-select"></select>
-                  </div>
-                  <div class="form-group">
-                    <span class="label-row">
-                      <label for="f-engine">Inference Engine</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Inference Engine help" data-tip="What runs the selected model. llama.cpp runs any GGUF. Strata runs only its recommended models (download them from the Strata settings) and needs an NVIDIA GPU or a supported AMD GPU (RX 7000, RX 9000, Strix Halo) with STRATA_ENABLED on the target node. The choice is saved in the model&#39;s preset."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <div class="engine-select-row">
-                      <select id="f-engine">
-                        <option value="llamacpp" selected>llama.cpp</option>
-                        <option value="strata">Strata</option>
-                      </select>
-                      <button type="button" class="btn btn-secondary btn-sm" id="btn-strata-models-open" hidden
-                        title="The models Strata can run, ready to download">
-                        <i class="fa-solid fa-list"></i> Models
-                      </button>
-                    </div>
-                  </div>
-                  <div class="form-group">
-                    <span class="label-row">
-                      <label for="f-image">Docker Image</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Docker Image help" data-tip="Which llama.cpp image runs this instance. Defaults to the target node's configured image; pick another local image to run a different CUDA/ROCm/CPU build. Manage images in the Docker Images tab."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <select id="f-image"></select>
-                  </div>
-                </div>
-                <div class="launch-pair">
-                  <div class="form-group">
-                    <label for="f-model-path">Model Path</label>
-                    <input id="f-model-path" type="text" placeholder="/models/my-model" required />
-                    <p class="hint-text decision-hint" id="f-decision-hint" hidden></p>
-                  </div>
-                  <div class="form-group form-group-narrow">
-                    <span class="label-row">
-                      <label for="f-pretty-name">Display Name</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Display Name help" data-tip="Optional friendly name shown to API clients (Open WebUI) instead of the raw filename. Clients can use it as the model name too. Must be unique and must not clash with another model's filename or a cluster queue group. Leave blank to use the filename."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <input id="f-pretty-name" type="text" maxlength="100" placeholder="e.g. Qwen 2.5 14B" />
-                  </div>
-                  <div class="form-group">
-                    <label for="f-note">Note</label>
-                    <input id="f-note" type="text" placeholder="Add a note about this model…" />
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section" id="model-settings-section">
-                  <div class="launch-settings-section-header">
-                    <h3>Model Settings</h3>
-                    <span id="model-settings-hint" class="text-meta"></span>
-                  </div>
-                  <!-- Strata (core/engines/strata.py): the model, its download and
-                       warnings; its options sit beside their llama.cpp counterparts. -->
-                  <div class="strata-model-info" data-engine-only="strata" hidden>
-                    <span id="strata-model-summary" class="text-meta"></span>
-                    <datalist id="strata-context-options"></datalist>
-                  </div>
-                  <div class="launch-section-grid">
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-ctx-size">Context Size</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Context Size help" data-tip="Maximum prompt + response tokens the model holds in context for one request. Larger = more VRAM/RAM."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-ctx-size" type="number" min="1" required />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-parallel">Parallel Slots (optional)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Parallel Slots help" data-tip="Number of concurrent decoding slots llama-server allocates (-np). Each slot can serve one request at a time."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-parallel" type="number" placeholder="(default 1)" min="1" />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-batch-size">Batch Size (optional)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Batch Size help" data-tip="Maps to llama-server --batch-size (-b): the most prompt tokens processed in one step. Blank = 2048. A decision model needs each question and its options to fit in one batch."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-batch-size" type="number" placeholder="(default 2048)" min="1" />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-ubatch-size">Micro-batch Size (optional)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Micro-batch Size help" data-tip="Maps to llama-server --ubatch-size (-ub): the physical batch sent to the GPU. Blank = 512. Bigger is faster prompt processing for more VRAM. Embedding and BERT-style decision models need their whole input in one micro-batch: set it (and Batch Size) to the context size."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-ubatch-size" type="number" placeholder="(default 512)" min="1" />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-cache-type-k">K Cache Type</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="K Cache Type help" data-tip="Maps to llama-server --cache-type-k. Precision for the K (keys) side of the KV cache. Default f16. Quantized types (q8_0, q4_0, ...) reduce the K portion of KV memory at a small quality cost - q8_0 is near-lossless on most models, q4_0 more aggressive. Works with or without Flash Attention. Total KV cache memory scales with ctx_size and parallel slots, so cutting it here matters more at long contexts."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-cache-type-k">
-                        <option value="f16" selected>f16 (default)</option>
-                        <option value="f32">f32</option>
-                        <option value="bf16">bf16</option>
-                        <option value="q8_0">q8_0</option>
-                        <option value="q5_1">q5_1</option>
-                        <option value="q5_0">q5_0</option>
-                        <option value="iq4_nl">iq4_nl</option>
-                        <option value="q4_1">q4_1</option>
-                        <option value="q4_0">q4_0</option>
-                      </select>
-                    </div>
-                    <div class="form-group" id="f-cache-type-v-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-cache-type-v">V Cache Type</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="V Cache Type help" data-tip="Maps to llama-server --cache-type-v. Precision for the V (values) side of the KV cache. Default f16. Same values as K Cache Type. Any quantized value (q8_0, q4_0, ...) REQUIRES Flash Attention to be on - llama-server refuses to start otherwise with 'quantized V cache was requested, but this requires Flash Attention'. V is typically less sensitive to quantization than K."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-cache-type-v">
-                        <option value="f16" selected>f16 (default)</option>
-                        <option value="f32">f32</option>
-                        <option value="bf16">bf16</option>
-                        <option value="q8_0">q8_0</option>
-                        <option value="q5_1">q5_1</option>
-                        <option value="q5_0">q5_0</option>
-                        <option value="iq4_nl">iq4_nl</option>
-                        <option value="q4_1">q4_1</option>
-                        <option value="q4_0">q4_0</option>
-                      </select>
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-flash-attn">Flash Attention</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Flash Attention help" data-tip="Maps to llama-server --flash-attn (on|off|auto, default auto). Enables the fused Flash Attention kernel: faster prompt processing and lower activation memory during inference. Auto lets llama.cpp decide per backend/GPU; On forces it (fails to start if the backend can't do it); Off disables it entirely. A quantized V Cache Type REQUIRES On - llama-server throws 'quantized V cache was requested, but this requires Flash Attention' with Off, and Auto is not a guarantee."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-flash-attn">
-                        <option value="auto" selected>Auto (default)</option>
-                        <option value="on">On</option>
-                        <option value="off">Off</option>
-                      </select>
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-reasoning-format">Reasoning Format</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Reasoning Format help" data-tip="Maps to llama-server --reasoning-format (none|auto|deepseek|deepseek-legacy, default auto). Controls how thought/thinking tags are parsed out of model output. Auto lets llama.cpp pick per model (detects DeepSeek-R1, Qwen-thinking, etc. and routes their thoughts to a separate reasoning_content field). None leaves any thought tags inline in the response content untouched. Deepseek forces DeepSeek-R1 style extraction into reasoning_content. Deepseek-legacy keeps &lt;think&gt; tags in the response content while also populating reasoning_content - useful for clients that only render content. Only matters for models that emit reasoning tokens; ignored otherwise."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-reasoning-format">
-                        <option value="auto" selected>Auto (default)</option>
-                        <option value="none">None</option>
-                        <option value="deepseek">DeepSeek</option>
-                        <option value="deepseek-legacy">DeepSeek Legacy</option>
-                      </select>
-                    </div>
-                    <div data-engine-only="llamacpp">
-                      <div class="form-group" id="loop-count-group" hidden>
-                        <span class="label-row">
-                          <label for="f-loop-count">Loop Count (optional)</label>
-                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Loop Count help" data-tip="How many times a looped model runs its repeated layers, set with llama-server --override-kv. Blank keeps the model's own value. Some models are built for a fixed number of loops: changing it can reduce output quality or stop the model loading. Takes effect on relaunch."><i class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <input id="f-loop-count" type="number" min="1" step="1" />
-                      </div>
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-load-mode">Load Mode</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Load Mode help" data-tip="Maps to llama-server --load-mode (auto|none|mmap|mlock|mmap+mlock|dio, default auto). Controls how model weights are brought into memory. Successor to the now-deprecated --mlock / --mmap / --no-mmap / --direct-io flags. Auto uses mmap unless a device doesn't support it (llama.cpp's default; flag omitted). None loads normally without memory tricks. Mmap memory-maps the file (faster startup; may page out if not mlocked). Mlock forces the OS to keep weights in RAM (no swapping/compression) at the cost of pinning physical memory. Mmap+mlock combines both. Dio uses Direct I/O when available, bypassing the OS page cache. Takes effect on relaunch."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-load-mode">
-                        <option value="auto" selected>Auto (default)</option>
-                        <option value="none">None</option>
-                        <option value="mmap">Mmap</option>
-                        <option value="mlock">Mlock</option>
-                        <option value="mmap+mlock">Mmap + Mlock</option>
-                        <option value="dio">Dio (Direct I/O)</option>
-                      </select>
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-kv">KV Cache</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="KV Cache help" data-tip="Strata KV. Precision of the KV cache. Default = Strata&#39;s own choice (int8). k8v4 = INT8 K with 4-bit V; keeps its KV in VRAM from 64K context up. Recorded in the model&#39;s setup like Image Input."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-strata-kv">
-                        <option value="" selected>Default (int8)</option>
-                        <option value="int8">int8</option>
-                        <option value="q4_0">q4_0</option>
-                        <option value="k8v4">k8v4</option>
-                      </select>
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-low-ram">Low-RAM Mode</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Low-RAM Mode help" data-tip="Strata LOW_RAM. Auto = Strata decides from the host&#39;s RAM. On = the experts are mapped from the prepared pack instead of held in RAM (slower, far less RAM). Off = held in RAM (32-62 GB). Forced On when System Memory Limit is set (Strata images before 0.2 read only the host&#39;s RAM and cannot see a container limit)."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-strata-low-ram">
-                        <option value="auto" selected>Auto</option>
-                        <option value="on">On</option>
-                        <option value="off">Off</option>
-                      </select>
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden style="display:none">
-                      <span class="label-row">
-                        <label for="f-strata-parallel">Requests at Once</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Requests at Once help" data-tip="Strata &quot;parallel&quot;, Qwen3.6 and Inkling-2-Mini only. Requests decoded together: 1 to 8 on Qwen3.6, 1 to 64 on Inkling-2-Mini. Each extra slot takes VRAM out of the experts&#39; room (Qwen3.6: about 1.5 GB of VRAM at 32K context), and on 12 or 16 GB cards in hybrid mode more slots make every request slower. Qwen3.6 applies it at every start; Inkling-2-Mini sets up again to plan for it."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-strata-parallel" type="number" min="1" max="8" step="1" value="1" />
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-watchdog-s">Hang Watchdog (s)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Hang Watchdog help" data-tip="Strata STRATA_WATCHDOG_S. Seconds without progress during a request before Strata stops its engine (the next request starts it again). Empty = Strata&#39;s default (60). 0 = off. Applied at every start."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-strata-watchdog-s" type="number" min="0" step="1" placeholder="60" />
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-watchdog-io-s">Slow-Storage Allowance (s)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Slow-Storage Allowance help" data-tip="Strata STRATA_WATCHDOG_IO_S. How long in all a stalled step may take while the engine is waiting on slow storage or low RAM (e.g. a model read from an HDD or a network share). Empty = 10 x the Hang Watchdog. 0 = no allowance. Needs a recent Strata image (#1407)."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-strata-watchdog-io-s" type="number" min="0" step="1" placeholder="10 x watchdog" />
-                    </div>
-                    <div class="form-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-route-tail-skip">Skip Rarely Used Experts</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Skip Rarely Used Experts help" data-tip="Strata STRATA_ROUTE_TAIL_SKIP. Skips experts that every token in a step picks only at this rank or lower: faster decode (about +29% on an RTX 5090), but answers differ slightly from the full model. Off = Strata&#39;s default since 0.2.17. Rank 7 = Strata&#39;s On. Applied at every start."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-strata-route-tail-skip">
-                        <option value="0" selected>Off</option>
-                        <option value="1">Rank 1</option>
-                        <option value="2">Rank 2</option>
-                        <option value="3">Rank 3</option>
-                        <option value="4">Rank 4</option>
-                        <option value="5">Rank 5</option>
-                        <option value="6">Rank 6</option>
-                        <option value="7">Rank 7 (Strata&#39;s suggestion)</option>
-                        <option value="8">Rank 8</option>
-                        <option value="9">Rank 9</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section" id="container-proxy-settings-section">
-                  <div class="launch-settings-section-header">
-                    <h3>Container &amp; Proxy Settings</h3>
-                  </div>
-                  <div class="launch-section-grid">
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-port">Port</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Port help" data-tip="Host port the llama-server listens on. Must fall within the configured port range (PORT_RANGE_START–PORT_RANGE_END)."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-port" type="number" value="8000" min="1024" max="65535" required />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-threads">CPU Threads (optional)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="CPU Threads help" data-tip="Maps to llama-server --threads. Number of CPU threads used during generation. Leave blank to let llama-server auto-detect based on the host."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-threads" type="number" placeholder="(auto)" min="1" />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-threads-batch">CPU Threads Batch (optional)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="CPU Threads Batch help" data-tip="Maps to llama-server --threads-batch. Number of CPU threads used during batch and prompt processing (the prefill / evaluation phase), separate from the generation threads set by CPU Threads. Leave blank and llama-server falls back to the CPU Threads value. Useful on CPUs with a big/little split (e.g. Intel P+E cores) where prefill can benefit from more threads than steady-state generation, or when you want prefill to use every core but keep generation on the performance cores only."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-threads-batch" type="number" placeholder="(= CPU Threads)" min="1" />
-                    </div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-memory-limit">System Memory Limit (optional)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="System Memory Limit help" data-tip="Hard cap on container RAM (e.g. 32g, 8192m). Blank = no limit. Exceeding this triggers an OOM kill of the instance."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-memory-limit" type="text" placeholder="(auto)  e.g. 32g  8192m" />
-                      <ul id="strata-memory-warning" class="strata-warnings" data-engine-only="strata" hidden></ul>
-                    </div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-idle-timeout">Idle Timeout min (0 = off)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Idle Timeout help" data-tip="Stop the instance after this many minutes with no requests. 0 keeps it running indefinitely. Live-updated from preset on save - no relaunch needed."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-idle-timeout" type="number" value="0" min="0" placeholder="0" />
-                      <ul id="strata-idle-warning" class="strata-warnings" data-engine-only="strata" hidden></ul>
-                    </div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-max-concurrent">Max Concurrent (0 = unlimited)</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Max Concurrent help" data-tip="Maximum in-flight inference requests. Excess requests queue up to Max Queue Depth. 0 = no gating."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-max-concurrent" type="number" value="0" min="0" placeholder="0" />
-                    </div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-max-queue-depth">Max Queue Depth</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Max Queue Depth help" data-tip="Maximum queued requests before the gate returns HTTP 429. Only relevant when Max Concurrent > 0."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-max-queue-depth" type="number" value="200" min="1" placeholder="200" />
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section" id="gpu-settings-section">
-                  <div class="launch-settings-section-header">
-                    <h3>GPU Settings</h3>
-                    <span id="gpu-settings-hint" class="text-meta"></span>
-                  </div>
-                  <div class="launch-section-grid">
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-gpu-layers">GPU Layers (-1 auto, -2 all, 0 CPU only)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="GPU Layers help" data-tip="Maps to llama-server --n-gpu-layers / --gpu-layers / -ngl (all three are aliases for the same flag). Sets how many transformer layers to offload onto GPU(s). -1 = 'auto' (llama.cpp's default: it estimates VRAM and picks a layer count that fits, which can be less than every layer). -2 = 'all' (force every layer onto GPU; fails if it doesn't fit). 0 disables GPU entirely and runs the whole model on CPU. Any positive value offloads exactly that many layers from the bottom of the stack and leaves the rest on CPU RAM - useful when the model is larger than your VRAM or when auto's estimate is off. This is orthogonal to Split Mode: this flag decides GPU-vs-CPU, split mode decides how the GPU-resident portion is distributed across the visible GPUs."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <div class="inline-field">
-                        <input id="f-gpu-layers" type="number" value="-1" min="-2" />
-                        <span id="gpu-layers-total" class="text-meta"></span>
-                      </div>
-                      <div id="gpu-layers-suggestion" class="text-meta gpu-layers-suggestion"></div>
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-n-cpu-moe">MoE CPU Layers (0 off, -1 all, first N)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="MoE CPU Layers help" data-tip="Only meaningful on Mixture-of-Experts models (Mixtral, Qwen-MoE, DeepSeek-MoE, Llama-4, gpt-oss, Kimi-K2, etc.). Keeps the routed-expert FFN weights on CPU while attention, embeddings, output projection and the KV cache stay wherever GPU Layers put them — shrinks VRAM dramatically because experts dominate the weight count but only a few fire per token. Sentinel: 0 = don't emit anything (default, no MoE flag); -1 = --cpu-moe (ALL layers' experts on CPU); positive N = --n-cpu-moe N (experts of the first N layers on CPU, the rest on GPU — the tuning knob for partial offload). Matches llama.cpp's LLM_FFN_EXPS_REGEX so it targets tensors named .ffn_(up|down|gate|gate_up)_(ch|)exps only; shared experts named _shexp are NOT covered — add an -ot override in Extra Args for those. On a dense (non-MoE) model this field is inert: the regex matches nothing, llama.cpp silently ignores the override."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-n-cpu-moe" type="number" value="0" min="-1" />
-                    </div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="f-gpu-devices">GPU Devices (optional)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="GPU Devices help" data-tip="Comma-separated host-GPU indices to attach to this instance's container (e.g. '0' or '0,1' or '2,4'). Blank exposes every GPU visible to the Docker daemon. NVIDIA uses Docker device_requests; AMD (ROCm) sets ROCR_VISIBLE_DEVICES on top of a full /dev/kfd + /dev/dri mount. Inside the container the exposed GPUs are renumbered starting at 0, which is what llama.cpp actually sees, so Tensor Split values are indexed against the exposed set, not the host indices. Silently ignored on Intel today - per-instance SYCL device filtering isn't wired up."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-gpu-devices" type="text" placeholder="(all)  e.g. 0  or 0,1" />
-                    </div>
-                    <div class="form-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-split-mode">Split Mode</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Split Mode help" data-tip="Maps 1:1 to llama-server --split-mode and controls how weights are placed across the GPUs visible inside the container. None (--split-mode none) uses a single GPU only (the first visible one); Tensor Split is ignored; other visible GPUs sit idle from llama.cpp's perspective. Layer (--split-mode layer) splits whole transformer layers across the visible GPUs; low interconnect traffic; this is llama.cpp's default when no flag is passed. Row (--split-mode row) splits tensor rows across the visible GPUs; more even VRAM usage but activations cross the interconnect on every matmul, so it is usually slower than Layer on plain PCIe and only beats it with fast interconnect like NVLink. Only distinguishes anything when 2+ GPUs are visible."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <select id="f-split-mode">
-                        <option value="none">None</option>
-                        <option value="layer" selected>Layer</option>
-                        <option value="row">Row</option>
-                      </select>
-                    </div>
-                    <div class="form-group" id="f-strata-layer-split-group" data-engine-only="strata" hidden>
-                      <span class="label-row">
-                        <label for="f-strata-layer-split">Layer Split (optional)</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Layer Split help" data-tip="Strata LAYER_SPLIT, with 2+ GPUs: the layer each later GPU starts at, e.g. 18 (two GPUs) or 16,32 (three). Empty = auto, placed from each GPU&#39;s free VRAM. Applied at every start - no setup pass."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-strata-layer-split" type="text" placeholder="(auto)  e.g. 18  or 16,32" />
-                    </div>
-                    <div class="form-group" id="f-tensor-split-group" data-engine-only="llamacpp">
-                      <span class="label-row">
-                        <label for="f-tensor-split">Tensor Split</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Tensor Split help" data-tip="Maps to llama-server --tensor-split. Comma-separated relative weights, one per container-visible GPU (e.g. '24,16' for a 24 GB + 16 GB pair). llama.cpp normalizes the vector, so '24,16', '3,2' and '0.6,0.4' are equivalent. The number of values MUST match the container-visible GPU count (see GPU Devices - inside the container GPUs are renumbered from 0). Leave blank to auto-fill at launch from each visible GPU's total VRAM (uses total, not free, so the value is stable across relaunches); the resolved value is previewed below the field. Ignored entirely when Split Mode is None (single GPU) or when only one GPU is visible."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="f-tensor-split" type="text" placeholder="(auto)  e.g. 24,16" />
-                      <div id="f-tensor-split-hint" class="text-meta"></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section">
-                  <div class="launch-settings-section-header">
-                    <h3>Proxy-Side Sampling Overrides</h3>
-                    <label class="toggle-switch" for="f-proxy-sampling-override-enabled"
-                      aria-label="Enable proxy-side sampling overrides">
-                      <input id="f-proxy-sampling-override-enabled" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <!-- Collapsed until Proxy-Side Sampling Overrides is toggled on; expands with a height transition. -->
-                  <div class="launch-settings-reveal" id="proxy-sampling-reveal">
-                    <div class="launch-settings-reveal-inner">
-                      <p class="hint-text">When enabled, the instance public port stays behind a proxy that forces these sampling values on forwarded requests.</p>
-                      <div class="launch-inline-settings-grid">
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-proxy-sampling-temperature">Temperature</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Temperature help" data-tip="Sampling temperature applied at the proxy. Higher = more random. Typical range 0.6–1.0."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-proxy-sampling-temperature" class="launch-settings-input" type="number" value="0.8" min="0" max="2" step="0.01" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-proxy-sampling-top-k">Top K</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Top K help" data-tip="Limits sampling to the K most likely next tokens. 0 = disabled."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-proxy-sampling-top-k" class="launch-settings-input" type="number" value="40" min="0" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-proxy-sampling-top-p">Top P</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Top P help" data-tip="Nucleus sampling threshold (0–1). Sample from the smallest set of tokens whose cumulative probability ≥ this value."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-proxy-sampling-top-p" class="launch-settings-input" type="number" value="0.95" min="0.01" max="1" step="0.01" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-proxy-sampling-presence-penalty">Presence Penalty</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Presence Penalty help" data-tip="Penalty applied to tokens that already appeared in the response. Discourages topic repetition."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-proxy-sampling-presence-penalty" class="launch-settings-input" type="number" value="0.0" min="-2" max="2" step="0.01" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-proxy-sampling-repeat-penalty">Repeat Penalty</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Repeat Penalty help" data-tip="Penalty applied to repeated tokens to discourage tight loops."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-proxy-sampling-repeat-penalty" class="launch-settings-input" type="number" value="0.0" min="0" max="2" step="0.01" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <!-- Anti-Loop: unlike Proxy-Side Sampling and Speculative
-                     Decoding, this section has TWO independent sub-toggles
-                     inside (DRY sampler + Output Loop Detection), so the
-                     outer container is NOT a .launch-settings-reveal.
-                     Wrapping the always-visible outer content in
-                     .launch-settings-reveal-inner would leave it stuck with
-                     overflow: hidden (no .reveal-expanded parent to lift the
-                     clip), which cuts off every info-tip tooltip in the
-                     section. Use plain divs for the outer content; only the
-                     two sub-toggle bodies keep the reveal wrappers. -->
-                <div class="form-group full launch-settings-section">
-                  <div class="launch-settings-section-header">
-                    <h3>Anti-Loop</h3>
-                    <span class="text-meta" data-engine-only="llamacpp">Two-tier defense against output loops</span>
-                  </div>
-                  <p class="hint-text" data-engine-only="llamacpp">Two independent controls. <strong>DRY sampler</strong> is a soft, sampling-time deterrent baked into llama-server &mdash; it discourages token sequences that would extend a recent n-gram. <strong>Output Loop Detection</strong> is a hard, post-hoc kill: llamaman's proxy watches the model's output text and, if it sees the same large chunk repeat, ends the turn and tells the client. DRY prevents most loops from forming; Loop Detection is the safety net when DRY isn't enough.</p>
-
-                  <div class="launch-settings-section-header anti-loop-subheader" data-engine-only="llamacpp">
-                    <h4>DRY sampler</h4>
-                    <label class="toggle-switch" for="f-dry-enabled" aria-label="Enable DRY sampler">
-                      <input id="f-dry-enabled" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-settings-reveal" id="dry-sampler-reveal" data-engine-only="llamacpp">
-                    <div class="launch-settings-reveal-inner">
-                      <p class="hint-text">Maps to llama-server <code>--dry-multiplier</code> / <code>--dry-base</code> / <code>--dry-allowed-length</code> / <code>--dry-penalty-last-n</code>. Baked in at launch &mdash; changes require a relaunch.</p>
-                      <div class="launch-inline-settings-grid">
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-dry-multiplier">Multiplier</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Multiplier help" data-tip="Maps to --dry-multiplier. Strength of the penalty on tokens that would extend a recently-seen n-gram. 0 disables DRY entirely (llama.cpp's own default). Typical values are 0.5-1.0; 0.8 is a common starting point. Higher values suppress repetition more aggressively but can also flatten legitimately-varied text."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-dry-multiplier" class="launch-settings-input" type="number" value="0.8" min="0" max="10" step="0.01" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-dry-base">Base</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Base help" data-tip="Maps to --dry-base. Exponential base for the penalty growth as n-gram length increases. Must be &gt;= 1.0 (llama.cpp silently ignores lower values). llama.cpp's default is 1.75; higher values ramp the penalty faster."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-dry-base" class="launch-settings-input" type="number" value="1.75" min="1" step="0.01" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-dry-allowed-length">Allowed Length</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Allowed Length help" data-tip="Maps to --dry-allowed-length. N-grams up to this length are exempt from the penalty (so common short phrases aren't blocked). Default 2."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-dry-allowed-length" class="launch-settings-input" type="number" value="2" min="0" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-dry-penalty-last-n">Penalty Last N</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Penalty Last N help" data-tip="Maps to --dry-penalty-last-n. How many recent tokens to look back for n-gram matches. 0 disables the history window explicitly. Blank omits the flag entirely so llama.cpp uses its own default (typically the full context size). llama-server rejects negative values."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-dry-penalty-last-n" class="launch-settings-input" type="number" min="0" step="1" placeholder="(auto)" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="launch-settings-section-header anti-loop-subheader">
-                    <h4>Output Loop Detection</h4>
-                    <label class="toggle-switch" for="f-loop-detect-enabled" aria-label="Enable output loop detection">
-                      <input id="f-loop-detect-enabled" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-settings-reveal" id="loop-detect-reveal">
-                    <div class="launch-settings-reveal-inner">
-                      <p class="hint-text">llamaman's proxy watches the model's streamed output; if a large chunk of text repeats often enough, it closes the upstream connection and tells the client the turn was ended for a detected loop. Applies to Ollama / OpenAI compat routes (<code>:42069</code>) always, and to per-instance ports only when a sidecar proxy is already present for the instance (i.e. Idle Timeout, Max Concurrent, or Proxy Sampling Overrides is also on). Live-updated from preset &mdash; next request picks up new thresholds.</p>
-                      <div class="launch-inline-settings-grid">
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-loop-detect-min-chunk-chars">Min chunk chars</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Min chunk chars help" data-tip="Minimum length of the candidate repeating text to look for. Lower = catches shorter loops but false-positives on repetitive-but-legitimate content (numbered lists, poetry choruses, markdown tables). 60-4096; default 200 is a good starting point for prose."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-loop-detect-min-chunk-chars" class="launch-settings-input" type="number" value="200" min="60" max="4096" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-loop-detect-min-repetitions">Min repetitions</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Min repetitions help" data-tip="How many exact copies of the chunk must appear before we flag. 2 is aggressive (fires on any doubled chunk), 3-5 balances responsiveness against false positives. Range 2-20."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-loop-detect-min-repetitions" class="launch-settings-input" type="number" value="3" min="2" max="20" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-loop-detect-max-buffer-chars">Buffer size (chars)</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Buffer size help" data-tip="Rolling window of the most-recent characters kept per active request. Must be at least min_chunk * min_repetitions. Higher = catches slower-emerging loops but uses more memory per in-flight request. Range 512-65536; default 8192."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-loop-detect-max-buffer-chars" class="launch-settings-input" type="number" value="8192" min="512" max="65536" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-loop-detect-scan-every-n-tokens">Scan every N chunks</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Scan interval help" data-tip="Inline scan cadence. Every N upstream chunks (roughly N generated tokens), the detector runs a scan. Lower = faster kill but more CPU per stream. Range 8-4096; default 64 catches most loops within one second at typical generation speeds."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-loop-detect-scan-every-n-tokens" class="launch-settings-input" type="number" value="64" min="8" max="4096" step="1" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-loop-detect-scan-interval-s">Fallback scan (seconds)</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Fallback scan help" data-tip="A background worker also scans buffers this often, catching streams that emit tokens too slowly to hit the inline threshold. Range 1-600s; default 10 is fine."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-loop-detect-scan-interval-s" class="launch-settings-input" type="number" value="10" min="1" max="600" step="1" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section" data-engine-only="llamacpp">
-                  <div class="launch-settings-section-header">
-                    <h3>Speculative Decoding</h3>
-                    <label class="toggle-switch" for="f-spec-enabled"
-                      aria-label="Enable speculative decoding">
-                      <input id="f-spec-enabled" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <!-- Collapsed until Speculative Decoding is toggled on; expands with a height transition. -->
-                  <div class="launch-settings-reveal" id="spec-decoding-reveal">
-                    <div class="launch-settings-reveal-inner">
-                      <p class="hint-text">When enabled, runs the model with speculative decoding (<code>--spec-type</code>). Every listed draft type takes a small drafter model that predicts tokens for the target to verify; MTP is the only one where the drafter is optional (it falls back to MTP heads built into the main model). The n-gram / lookup speculative types don't take a drafter model and aren't exposed here; use Extra Args for those.</p>
-                      <div class="launch-inline-settings-grid">
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-spec-type">Draft Type</label>
-                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Draft Type help" data-tip="Maps to llama-server --spec-type. draft-simple: classic speculative decoding with a plain smaller model (same tokenizer as the target). draft-mtp: Multi-Token Prediction; drafts from a separate MTP drafter or from the main model's built-in MTP heads when Draft Model is blank. draft-dflash: Block-Diffusion Flash drafter (needs a DFlash checkpoint). draft-dspark: DSpark drafter (newer, same family as DFlash). draft-eagle3: EAGLE-3 drafter (needs an EAGLE-3-format checkpoint). All except MTP require a Draft Model."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <select id="f-spec-type" class="launch-settings-select">
-                            <option value="draft-simple">Draft (draft-simple)</option>
-                            <option value="draft-mtp" selected>MTP (draft-mtp)</option>
-                            <option value="draft-dflash">DFlash (draft-dflash)</option>
-                            <option value="draft-dspark">DSpark (draft-dspark)</option>
-                            <option value="draft-eagle3">EAGLE-3 (draft-eagle3)</option>
-                          </select>
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-spec-draft-n-max">Draft N Max</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Draft N Max help" data-tip="Value passed to --spec-draft-n-max: max tokens to draft per step. Leave blank to use llama.cpp's default (3)."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-spec-draft-n-max" class="launch-settings-input" type="number" min="0" step="1" placeholder="2" value="2" />
-                        </div>
-                      </div>
-                      <div class="form-group spec-draft-model-row" id="spec-draft-model-row">
-                        <span class="label-row">
-                          <label for="f-spec-draft-model">Draft Model <span class="muted" id="spec-draft-model-req">(optional)</span></label>
-                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Draft Model help" data-tip="Path to the drafter model passed as -md. Pick a downloaded model from the list or type a path under the models directory. Required for draft-simple, draft-dflash, draft-dspark, draft-eagle3; optional for draft-mtp, where leaving it blank uses the main model's built-in MTP heads. The drafter format has to match the Draft Type: a plain smaller model for draft-simple, a DFlash / DSpark / EAGLE-3 checkpoint for those types respectively."><i class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <input id="f-spec-draft-model" type="text" list="spec-draft-model-options" placeholder="/models/gemma-4-12B-it-qat-assistant-MTP/gemma-4-12B-it-qat-assistant-MTP-Q8_0.gguf" />
-                        <datalist id="spec-draft-model-options"></datalist>
-                      </div>
-                      <details class="spec-advanced">
-                        <summary>Advanced</summary>
-                        <p class="hint-text">All three fields are optional. Leave a field blank and llamaMan omits the flag entirely so llama-server uses its own default (defaults drift across llama.cpp versions, which is why we don't hard-code them here).</p>
-                        <div class="launch-inline-settings-grid">
-                          <div class="form-group">
-                            <span class="label-row">
-                              <label for="f-spec-draft-n-min">Draft N Min</label>
-                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft N Min help" data-tip="Value passed to --spec-draft-n-min: minimum tokens to draft per step. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
-                            </span>
-                            <input id="f-spec-draft-n-min" class="launch-settings-input" type="number" min="0" step="1" placeholder="(auto)" />
-                          </div>
-                          <div class="form-group">
-                            <span class="label-row">
-                              <label for="f-spec-draft-p-split">Draft P Split</label>
-                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft P Split help" data-tip="Value passed to --spec-draft-p-split: probability threshold at which drafting splits a batch. Range 0-1. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
-                            </span>
-                            <input id="f-spec-draft-p-split" class="launch-settings-input" type="number" min="0" max="1" step="0.01" placeholder="(auto)" />
-                          </div>
-                          <div class="form-group">
-                            <span class="label-row">
-                              <label for="f-spec-draft-p-min">Draft P Min</label>
-                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft P Min help" data-tip="Value passed to --spec-draft-p-min: minimum probability for greedy acceptance of a drafted token. Range 0-1. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
-                            </span>
-                            <input id="f-spec-draft-p-min" class="launch-settings-input" type="number" min="0" max="1" step="0.01" placeholder="(auto)" />
-                          </div>
-                        </div>
-                      </details>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full launch-settings-section" id="image-pdf-section">
-                  <div class="launch-settings-section-header">
-                    <h3>Image &amp; PDF Input</h3>
-                    <label class="toggle-switch" for="f-mmproj-enabled" data-engine-only="llamacpp"
-                      aria-label="Enable image and PDF input">
-                      <input id="f-mmproj-enabled" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <!-- Collapsed until Image &amp; PDF Input is toggled on; expands with a height transition. -->
-                  <div class="launch-settings-reveal" id="mmproj-reveal">
-                    <div class="launch-settings-reveal-inner">
-                      <p class="hint-text" data-engine-only="strata" hidden>Strata has its own image encoder: turn Image Input on to accept images. PDF uploads need it too (pages are rasterized to images), except born-digital PDFs read through the text layer.</p>
-                      <div class="launch-section-grid" data-engine-only="strata" hidden>
-                      <div class="form-group" data-engine-only="strata" hidden>
-                        <span class="label-row">
-                          <label for="f-strata-vision">Image Input</label>
-                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Image Input help" data-tip="Strata VISION. No = text only. Yes = the image encoder runs on the GPU (about 1.2 GB of VRAM). CPU = the image encoder runs on the CPU. Recorded in the model&#39;s Strata setup: changing it re-runs Strata&#39;s setup pass on the next start (the downloaded files are reused)."><i class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <select id="f-strata-vision">
-                          <option value="no" selected>No (text only)</option>
-                          <option value="yes">Yes (GPU)</option>
-                          <option value="cpu">Yes (CPU)</option>
-                        </select>
-                      </div>
-                      </div>
-                      <p class="hint-text" data-engine-only="llamacpp">When enabled, loads a multimodal projector (<code>--mmproj</code>) so a vision model can accept image inputs. Point it at the model's mmproj GGUF alongside the main weights. Optionally accept PDF uploads: pages are rasterized to images before the vision model sees them.</p>
-                      <div class="form-group" data-engine-only="llamacpp">
-                        <span class="label-row">
-                          <label for="f-mmproj-path">MMPROJ Model</label>
-                          <span class="info-tip" tabindex="0" role="button" aria-label="MMPROJ Model help" data-tip="Path to the multimodal projector passed as --mmproj. Pick a downloaded GGUF from the list or type a path under the models directory."><i class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <input id="f-mmproj-path" type="text" list="mmproj-model-options" placeholder="/models/Qwen2-VL-7B-Instruct/mmproj-Qwen2-VL-7B-Instruct-f16.gguf" />
-                        <datalist id="mmproj-model-options"></datalist>
-                      </div>
-                      <!-- Two small toggle-tables with hints between them, not
-                           one big grid: earlier this was a single 4-column
-                           launch-toggle-table where the hint <p>s spanned all
-                           columns via grid-column:1/-1. In a max-content grid,
-                           a spanning item's max-content (the paragraph on one
-                           unbroken line) pushes the tracks out to fit it, so
-                           the "table" grew to almost the full container width
-                           on desktop and overflowed horizontally on tablets
-                           where the phone-only 1fr media query doesn't apply.
-                           Splitting the grids and letting the hints flow as
-                           normal block siblings keeps each grid sized only to
-                           its labels+toggles (like Queue sharing / Auto Restart
-                           / Embedding below) while the hints wrap at the full
-                           reveal-inner width. -->
-                      <div class="launch-toggle-table mmproj-toggle-table" data-engine-only="llamacpp">
-                        <div class="launch-toggle-pair">
-                          <label for="f-mmproj-offload">Offload mmproj to GPU</label>
-                          <label class="toggle-switch" for="f-mmproj-offload" aria-label="Offload mmproj to GPU">
-                            <input id="f-mmproj-offload" type="checkbox" checked />
-                            <span class="toggle-slider"></span>
-                          </label>
-                        </div>
-                      </div>
-                      <p class="hint-text" data-engine-only="llamacpp">Offload: off passes <code>--no-mmproj-offload</code> and runs the projector on CPU — useful when VRAM is tight (the encoder pins a few GB on big vision models) or when a backend's vision kernels are slow. On (llama.cpp default) omits the flag entirely.</p>
-                      <div class="launch-toggle-table mmproj-toggle-table">
-                        <div class="launch-toggle-pair">
-                          <label for="f-pdf-input-enabled">Accept PDF uploads</label>
-                          <label class="toggle-switch" for="f-pdf-input-enabled" aria-label="Accept PDF uploads">
-                            <input id="f-pdf-input-enabled" type="checkbox" />
-                            <span class="toggle-slider"></span>
-                          </label>
-                        </div>
-                        <div class="launch-toggle-pair toggle-right">
-                          <label for="f-pdf-extract-text-first">Try text layer first</label>
-                          <label class="toggle-switch" for="f-pdf-extract-text-first" aria-label="Try PDF text layer first">
-                            <input id="f-pdf-extract-text-first" type="checkbox" />
-                            <span class="toggle-slider"></span>
-                          </label>
-                        </div>
-                      </div>
-                      <p class="hint-text">Text-layer-first skips rasterization for born-digital PDFs (Word/LaTeX/browser print) and inlines their embedded text instead. Off by default: predictable behavior on every PDF, and layout information is preserved for the vision model. Scanned PDFs always fall through to rasterization.</p>
-                      <!-- Same grid as Model Settings' Context Size etc., so
-                           these two number inputs get the identical compact
-                           column width instead of stacking full-width. -->
-                      <div class="launch-section-grid">
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-pdf-dpi">PDF DPI</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="PDF DPI help" data-tip="Rasterization resolution. 200 is a solid default; 300 for dense text; higher wastes CPU and RAM without extra quality (vision models resize internally)."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-pdf-dpi" type="number" min="72" max="600" step="1" placeholder="200" />
-                        </div>
-                        <div class="form-group">
-                          <span class="label-row">
-                            <label for="f-pdf-max-pages">Max PDF Pages</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Max PDF pages help" data-tip="Per-request cap. A PDF over this size returns 400 rather than being silently truncated."><i class="fa-solid fa-circle-info"></i></span>
-                          </span>
-                          <input id="f-pdf-max-pages" type="number" min="1" max="200" step="1" placeholder="20" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="form-group full" data-engine-only="llamacpp">
-                  <span class="label-row">
-                    <label for="f-extra">Extra Args</label>
-                    <span class="info-tip" tabindex="0" role="button" aria-label="Extra Args help" data-tip="Extra command-line flags appended to the llama-server invocation."><i class="fa-solid fa-circle-info"></i></span>
-                  </span>
-                  <input id="f-extra" type="text" />
-                </div>
-                <div class="form-group full launch-toggle-table">
-                  <div class="launch-toggle-pair">
-                    <span class="label-row">
-                      <label for="f-share-queue">Queue sharing</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Queue sharing help" data-tip="Shares one queue across all instances in the cluster that run the same model, identified by the same filename. Turning this on unlocks Queue group name, which overrides the filename grouping."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <label class="toggle-switch" for="f-share-queue" aria-label="Queue sharing">
-                      <input id="f-share-queue" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-toggle-pair toggle-right">
-                    <label for="f-auto-restart">Auto Restart on Crash</label>
-                    <label class="toggle-switch" for="f-auto-restart" aria-label="Auto Restart instance on crash">
-                      <input id="f-auto-restart" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-toggle-pair" data-engine-only="llamacpp">
-                    <label for="f-embedding-model">Embedding Model</label>
-                    <label class="toggle-switch" for="f-embedding-model" aria-label="Embedding Model">
-                      <input id="f-embedding-model" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-toggle-pair toggle-right" data-engine-only="llamacpp">
-                    <label for="f-webui-enabled" title="llama-server's built-in chat page, linked on the instance card. Off passes --no-webui.">Web UI</label>
-                    <label class="toggle-switch" for="f-webui-enabled" aria-label="Web UI">
-                      <input id="f-webui-enabled" type="checkbox" checked />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                  <div class="launch-toggle-pair">
-                    <span class="label-row">
-                      <label for="f-exclude-max-models">Exclude from Max Models</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Exclude from Max Models help" data-tip="Not counted toward LLAMAMAN_MAX_MODELS and never evicted to make room for another model. For small always-on models, such as embedding or decision models. Turning Embedding Model on turns this on too."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <label class="toggle-switch" for="f-exclude-max-models" aria-label="Exclude from Max Models">
-                      <input id="f-exclude-max-models" type="checkbox" />
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                </div>
-                <!-- Cluster grouping: revealed only when Queue sharing is on. The
-                     group name overrides the implicit "same filename" key, so
-                     different-quant siblings can pool under one alias; fallback
-                     instances serve only when primaries are saturated/down. -->
-                <div class="form-group full share-queue-cluster-row" id="f-share-queue-cluster" hidden>
-                  <div class="form-group">
-                    <span class="label-row">
-                      <label for="f-share-queue-group">Queue group name <span class="muted">(optional)</span></label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Queue group help" data-tip="Override the implicit same-filename grouping. Instances on different nodes with the same group name pool into one queue, even if they're running different quants or models. Empty = group by filename (default)."><i class="fa-solid fa-circle-info"></i></span>
-                    </span>
-                    <input id="f-share-queue-group" type="text" placeholder="my-cluster-group" />
-                  </div>
-                  <div class="form-group launch-toggle-table" style="margin-top: 8px;">
-                    <div class="launch-toggle-pair">
-                      <span class="label-row">
-                        <label for="f-share-queue-fallback">Fallback only</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Fallback only help" data-tip="Serve only when every non-fallback instance in the group is at capacity or unreachable."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <label class="toggle-switch" for="f-share-queue-fallback" aria-label="Fallback only">
-                        <input id="f-share-queue-fallback" type="checkbox" />
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="form-actions form-actions-split">
-                <div class="form-actions-primary">
-                  <button class="btn btn-primary" type="submit" id="btn-launch"><i class="fa-solid fa-rocket"></i>
-                    Launch</button>
-                  <button class="btn btn-secondary" type="button" id="btn-save-preset"><i
-                      class="fa-solid fa-floppy-disk"></i>
-                    Save Preset</button>
-                  <span id="launch-status" class="status-text"></span>
-                </div>
-                <div class="form-actions-secondary" role="group" aria-label="Preset tools">
-                  <button class="btn btn-tool" type="button" id="btn-clear-preset"
-                    title="Reset the form to the defaults for this model (does not save)">
-                    <i class="fa-solid fa-eraser"></i>
-                  </button>
-                  <button class="btn btn-tool" type="button" id="btn-export-preset"
-                    title="Export this preset as a JSON file">
-                    <i class="fa-solid fa-file-arrow-down"></i>
-                  </button>
-                  <button class="btn btn-tool" type="button" id="btn-import-preset"
-                    title="Import a preset JSON into the form (does not save)">
-                    <i class="fa-solid fa-file-arrow-up"></i>
-                  </button>
-                  <button class="btn btn-tool" type="button" id="btn-copy-llama-cmd" data-engine-only="llamacpp"
-                    title="Copy the equivalent llama-server command to the clipboard">
-                    <i class="fa-solid fa-terminal"></i>
-                  </button>
-                  <input type="file" id="import-preset-file" accept="application/json,.json" hidden />
-                </div>
-              </div>
-            </form>
-        </div>
-      </section>
-
-      <!-- ===== View: Models ===== -->
+      <!-- ===== View: Models - library + downloads (static/js/library.js) ===== -->
       <section class="view" id="view-models" data-view="models" hidden>
         <div class="page-header">
           <div>
-            <h2 class="page-title">Model Library</h2>
-            <p class="page-desc">Models on this node and on peer nodes.</p>
+            <h2 class="page-title">Models</h2>
+            <p class="page-desc">Your model library and downloads.</p>
           </div>
-          <div class="page-actions">
-            <button class="btn btn-secondary btn-compact" type="button" id="btn-configure-model"
-              title="Open the selected model's launch settings" hidden><i
-                class="fa-solid fa-sliders"></i> Configure</button>
-            <button class="btn btn-primary btn-compact" type="button" id="btn-quick-launch"
-              title="Launch the selected model with its saved preset" hidden><i class="fa-solid fa-rocket"></i>
-              Quick Launch</button>
+          <div class="page-actions dash-actions">
+            <label class="log-filter" id="lib-node-row" title="Whose models to show" hidden>
+              <i class="fa-solid fa-server"></i>
+              <select id="lib-node" aria-label="Node"></select>
+            </label>
+            <button type="button" class="btn btn-secondary dash-launch" id="lib-rescan" title="Rescan the models folder">
+              <i class="fa-solid fa-arrows-rotate"></i> Rescan</button>
+            <button type="button" class="btn btn-primary dash-launch" data-opens-download-modal>
+              <i class="fa-solid fa-download"></i> Download</button>
           </div>
         </div>
-        <div class="card library-card">
-      <div class="sidebar-header">
-        <h2>Model Library</h2>
-        <div class="btn-group">
-          <button class="btn-icon" id="btn-open-download" title="Download a model from HuggingFace"><i
-              class="fa-solid fa-download"></i> Download</button>
-          <button class="btn-icon" id="btn-refresh-models" title="Rescan models"><i
-              class="fa-solid fa-arrows-rotate"></i></button>
-        </div>
-      </div>
-      <input type="text" id="model-search" placeholder="Search models…" />
-      <div id="model-list">
-        <div id="model-empty">Scanning…</div>
-      </div>
 
+        <div class="dash-section" id="lib-downloads-section" hidden>
+          <div class="dash-section-head collapsible-heading" data-section="lib-downloads">
+            <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
+            <h3>Downloads</h3>
+            <span class="text-meta" id="lib-downloads-meta"></span>
+            <div class="dash-summary" id="lib-downloads-summary"></div>
+          </div>
+          <div class="collapsible-body" data-section="lib-downloads">
+            <div class="dl-list" id="lib-downloads"></div>
+          </div>
         </div>
+
+        <div class="dash-section">
+          <div class="dash-section-head">
+            <h3>Library</h3>
+            <span class="text-meta" id="lib-meta"></span>
+          </div>
+          <div class="log-toolbar">
+            <label class="dash-search log-search">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="search" id="lib-search" placeholder="Search models, quants, repos" autocomplete="off"
+                spellcheck="false" aria-label="Search the library" />
+              <kbd class="dash-search-kbd">Ctrl K</kbd>
+            </label>
+            <div class="seg" id="lib-kind" role="group" aria-label="Show">
+              <button type="button" data-kind="all" class="is-active">All</button>
+              <button type="button" data-kind="favorites"><i class="fa-solid fa-star"></i> Favorites</button>
+              <button type="button" data-kind="vision"><i class="fa-solid fa-eye"></i> Vision</button>
+              <button type="button" data-kind="archived" id="lib-kind-archived" hidden><i class="fa-solid fa-box-archive"></i> Archived</button>
+            </div>
+          </div>
+          <div class="log-list lib-list" id="lib-list">
+            <div class="log-empty">Scanning…</div>
+          </div>
+        </div>
+
+        <aside class="log-drawer lib-drawer" id="lib-drawer" aria-hidden="true" aria-labelledby="lib-drawer-title">
+          <div class="log-drawer-head">
+            <div class="log-drawer-titles">
+              <h3 id="lib-drawer-title">Model</h3>
+              <span class="text-meta" id="lib-drawer-sub"></span>
+            </div>
+            <div class="ic-actions">
+              <button type="button" class="ic-btn" id="lib-drawer-star" title="Favorite" aria-label="Favorite"><i class="fa-regular fa-star"></i></button>
+              <button type="button" class="ic-btn" id="lib-drawer-close" title="Close (Esc)" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+          <div class="log-drawer-body" id="lib-drawer-body"></div>
+          <div class="lib-drawer-foot" id="lib-drawer-foot"></div>
+        </aside>
       </section>
-
-      <!-- ===== View: Downloads ===== -->
-      <section class="view" id="view-downloads" data-view="downloads" hidden>
-        <div class="page-header">
-          <div>
-            <h2 class="page-title">Downloads</h2>
-            <p class="page-desc">Active and recent Hugging Face transfers across the cluster.</p>
-          </div>
-          <div class="page-actions">
-            <button class="btn btn-primary btn-compact" type="button" id="btn-open-download-top"
-              data-opens-download-modal><i class="fa-solid fa-download"></i> Download</button>
-          </div>
-        </div>
-        <div class="card downloads-card">
-      <!-- Downloads section -->
-      <div class="sidebar-section">
-        <div class="sidebar-section-header" id="dl-section-toggle">
-          <h2>Downloads</h2>
-          <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
-        </div>
-        <div id="downloads-panel">
-          <div id="dl-empty">No downloads yet.</div>
-        </div>
-      </div>
-        </div>
-      </section>
-
       <!-- ===== View: Settings ===== -->
       <section class="view" id="view-settings" data-view="settings" hidden>
         <div class="page-header">
@@ -1743,6 +945,845 @@
     </div>
   </div>
 
+  <!-- ===== Launcher: library (left) + launch settings (right), over any page ===== -->
+  <div class="launcher" id="launcher" hidden role="dialog" aria-modal="true" aria-label="Launch an instance">
+    <div class="launcher-scrim" data-close-launcher></div>
+    <aside class="launcher-pane launcher-library" aria-label="Model library">
+      <div class="launcher-pane-head">
+        <div class="launcher-titles">
+          <h3>Library</h3>
+          <span class="text-meta">Pick a model to configure</span>
+        </div>
+        <div class="ic-actions">
+          <button type="button" class="ic-btn" id="btn-open-download" title="Download a model from Hugging Face" aria-label="Download a model"><i class="fa-solid fa-download"></i></button>
+          <button type="button" class="ic-btn" id="btn-refresh-models" title="Rescan models" aria-label="Rescan models"><i class="fa-solid fa-arrows-rotate"></i></button>
+        </div>
+      </div>
+      <label class="dash-search launcher-search">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input type="search" id="model-search" placeholder="Search models" autocomplete="off" spellcheck="false" aria-label="Search models" />
+      </label>
+      <div id="model-list">
+        <div id="model-empty">Scanning…</div>
+      </div>
+    </aside>
+    <section class="launcher-pane launcher-settings" aria-label="Launch settings">
+      <div class="launcher-pane-head">
+        <div class="launcher-titles">
+          <h3 id="launcher-title">Launch instance</h3>
+          <div class="launch-context">
+                        <span class="settings-tab-repo" id="f-repo-info" hidden></span>
+                        <button type="button" class="settings-tab-update" id="f-update-check"
+              title="Check whether the source repo has republished this model" hidden>
+              <i class="fa-solid fa-rotate"></i><span id="f-update-label">Check for updates</span>
+            </button>
+                        <button type="button" class="btn-star settings-tab-star" id="f-favorite" title="Toggle favorite" hidden>
+              <i class="fa-star fa-regular"></i>
+            </button>
+          </div>
+        </div>
+        <div class="ic-actions">
+          <button type="button" class="ic-btn" data-close-launcher title="Close (Esc)" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="launcher-body launch-card">
+            <form id="launch-form" autocomplete="off">
+              <div class="form-grid">
+                <div class="launch-pair">
+                  <div class="form-group node-select-row" hidden>
+                    <span class="label-row">
+                      <label for="f-node">Target node</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Target node help" data-tip="Which cluster node launches this instance. The model must exist on that node's storage."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <select id="f-node" class="node-select"></select>
+                  </div>
+                  <div class="form-group">
+                    <span class="label-row">
+                      <label for="f-engine">Inference Engine</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Inference Engine help" data-tip="What runs the selected model. llama.cpp runs any GGUF. Strata runs only its recommended models (download them from the Strata settings) and needs an NVIDIA GPU or a supported AMD GPU (RX 7000, RX 9000, Strix Halo) with STRATA_ENABLED on the target node. The choice is saved in the model&#39;s preset."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <div class="engine-select-row">
+                      <select id="f-engine">
+                        <option value="llamacpp" selected>llama.cpp</option>
+                        <option value="strata">Strata</option>
+                      </select>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-strata-models-open" hidden
+                        title="The models Strata can run, ready to download">
+                        <i class="fa-solid fa-list"></i> Models
+                      </button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <span class="label-row">
+                      <label for="f-image">Docker Image</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Docker Image help" data-tip="Which llama.cpp image runs this instance. Defaults to the target node's configured image; pick another local image to run a different CUDA/ROCm/CPU build. Manage images in the Docker Images tab."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <select id="f-image"></select>
+                  </div>
+                </div>
+                <div class="launch-pair">
+                  <div class="form-group">
+                    <label for="f-model-path">Model Path</label>
+                    <input id="f-model-path" type="text" placeholder="/models/my-model" required />
+                    <p class="hint-text decision-hint" id="f-decision-hint" hidden></p>
+                  </div>
+                  <div class="form-group form-group-narrow">
+                    <span class="label-row">
+                      <label for="f-pretty-name">Display Name</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Display Name help" data-tip="Optional friendly name shown to API clients (Open WebUI) instead of the raw filename. Clients can use it as the model name too. Must be unique and must not clash with another model's filename or a cluster queue group. Leave blank to use the filename."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <input id="f-pretty-name" type="text" maxlength="100" placeholder="e.g. Qwen 2.5 14B" />
+                  </div>
+                  <div class="form-group">
+                    <label for="f-note">Note</label>
+                    <input id="f-note" type="text" placeholder="Add a note about this model…" />
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section" id="model-settings-section">
+                  <div class="launch-settings-section-header">
+                    <h3>Model Settings</h3>
+                    <span id="model-settings-hint" class="text-meta"></span>
+                  </div>
+                  <!-- Strata (core/engines/strata.py): the model, its download and
+                       warnings; its options sit beside their llama.cpp counterparts. -->
+                  <div class="strata-model-info" data-engine-only="strata" hidden>
+                    <span id="strata-model-summary" class="text-meta"></span>
+                    <datalist id="strata-context-options"></datalist>
+                  </div>
+                  <div class="launch-section-grid">
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-ctx-size">Context Size</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Context Size help" data-tip="Maximum prompt + response tokens the model holds in context for one request. Larger = more VRAM/RAM."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-ctx-size" type="number" min="1" required />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-parallel">Parallel Slots (optional)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Parallel Slots help" data-tip="Number of concurrent decoding slots llama-server allocates (-np). Each slot can serve one request at a time."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-parallel" type="number" placeholder="(default 1)" min="1" />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-batch-size">Batch Size (optional)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Batch Size help" data-tip="Maps to llama-server --batch-size (-b): the most prompt tokens processed in one step. Blank = 2048. A decision model needs each question and its options to fit in one batch."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-batch-size" type="number" placeholder="(default 2048)" min="1" />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-ubatch-size">Micro-batch Size (optional)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Micro-batch Size help" data-tip="Maps to llama-server --ubatch-size (-ub): the physical batch sent to the GPU. Blank = 512. Bigger is faster prompt processing for more VRAM. Embedding and BERT-style decision models need their whole input in one micro-batch: set it (and Batch Size) to the context size."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-ubatch-size" type="number" placeholder="(default 512)" min="1" />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-cache-type-k">K Cache Type</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="K Cache Type help" data-tip="Maps to llama-server --cache-type-k. Precision for the K (keys) side of the KV cache. Default f16. Quantized types (q8_0, q4_0, ...) reduce the K portion of KV memory at a small quality cost - q8_0 is near-lossless on most models, q4_0 more aggressive. Works with or without Flash Attention. Total KV cache memory scales with ctx_size and parallel slots, so cutting it here matters more at long contexts."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-cache-type-k">
+                        <option value="f16" selected>f16 (default)</option>
+                        <option value="f32">f32</option>
+                        <option value="bf16">bf16</option>
+                        <option value="q8_0">q8_0</option>
+                        <option value="q5_1">q5_1</option>
+                        <option value="q5_0">q5_0</option>
+                        <option value="iq4_nl">iq4_nl</option>
+                        <option value="q4_1">q4_1</option>
+                        <option value="q4_0">q4_0</option>
+                      </select>
+                    </div>
+                    <div class="form-group" id="f-cache-type-v-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-cache-type-v">V Cache Type</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="V Cache Type help" data-tip="Maps to llama-server --cache-type-v. Precision for the V (values) side of the KV cache. Default f16. Same values as K Cache Type. Any quantized value (q8_0, q4_0, ...) REQUIRES Flash Attention to be on - llama-server refuses to start otherwise with 'quantized V cache was requested, but this requires Flash Attention'. V is typically less sensitive to quantization than K."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-cache-type-v">
+                        <option value="f16" selected>f16 (default)</option>
+                        <option value="f32">f32</option>
+                        <option value="bf16">bf16</option>
+                        <option value="q8_0">q8_0</option>
+                        <option value="q5_1">q5_1</option>
+                        <option value="q5_0">q5_0</option>
+                        <option value="iq4_nl">iq4_nl</option>
+                        <option value="q4_1">q4_1</option>
+                        <option value="q4_0">q4_0</option>
+                      </select>
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-flash-attn">Flash Attention</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Flash Attention help" data-tip="Maps to llama-server --flash-attn (on|off|auto, default auto). Enables the fused Flash Attention kernel: faster prompt processing and lower activation memory during inference. Auto lets llama.cpp decide per backend/GPU; On forces it (fails to start if the backend can't do it); Off disables it entirely. A quantized V Cache Type REQUIRES On - llama-server throws 'quantized V cache was requested, but this requires Flash Attention' with Off, and Auto is not a guarantee."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-flash-attn">
+                        <option value="auto" selected>Auto (default)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                      </select>
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-reasoning-format">Reasoning Format</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Reasoning Format help" data-tip="Maps to llama-server --reasoning-format (none|auto|deepseek|deepseek-legacy, default auto). Controls how thought/thinking tags are parsed out of model output. Auto lets llama.cpp pick per model (detects DeepSeek-R1, Qwen-thinking, etc. and routes their thoughts to a separate reasoning_content field). None leaves any thought tags inline in the response content untouched. Deepseek forces DeepSeek-R1 style extraction into reasoning_content. Deepseek-legacy keeps &lt;think&gt; tags in the response content while also populating reasoning_content - useful for clients that only render content. Only matters for models that emit reasoning tokens; ignored otherwise."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-reasoning-format">
+                        <option value="auto" selected>Auto (default)</option>
+                        <option value="none">None</option>
+                        <option value="deepseek">DeepSeek</option>
+                        <option value="deepseek-legacy">DeepSeek Legacy</option>
+                      </select>
+                    </div>
+                    <div data-engine-only="llamacpp" class="grid-passthrough">
+                      <div class="form-group" id="loop-count-group" hidden>
+                        <span class="label-row">
+                          <label for="f-loop-count">Loop Count (optional)</label>
+                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Loop Count help" data-tip="How many times a looped model runs its repeated layers, set with llama-server --override-kv. Blank keeps the model's own value. Some models are built for a fixed number of loops: changing it can reduce output quality or stop the model loading. Takes effect on relaunch."><i class="fa-solid fa-circle-info"></i></span>
+                        </span>
+                        <input id="f-loop-count" type="number" min="1" step="1" />
+                      </div>
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-load-mode">Load Mode</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Load Mode help" data-tip="Maps to llama-server --load-mode (auto|none|mmap|mlock|mmap+mlock|dio, default auto). Controls how model weights are brought into memory. Successor to the now-deprecated --mlock / --mmap / --no-mmap / --direct-io flags. Auto uses mmap unless a device doesn't support it (llama.cpp's default; flag omitted). None loads normally without memory tricks. Mmap memory-maps the file (faster startup; may page out if not mlocked). Mlock forces the OS to keep weights in RAM (no swapping/compression) at the cost of pinning physical memory. Mmap+mlock combines both. Dio uses Direct I/O when available, bypassing the OS page cache. Takes effect on relaunch."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-load-mode">
+                        <option value="auto" selected>Auto (default)</option>
+                        <option value="none">None</option>
+                        <option value="mmap">Mmap</option>
+                        <option value="mlock">Mlock</option>
+                        <option value="mmap+mlock">Mmap + Mlock</option>
+                        <option value="dio">Dio (Direct I/O)</option>
+                      </select>
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-kv">KV Cache</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="KV Cache help" data-tip="Strata KV. Precision of the KV cache. Default = Strata&#39;s own choice (int8). k8v4 = INT8 K with 4-bit V; keeps its KV in VRAM from 64K context up. Recorded in the model&#39;s setup like Image Input."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-strata-kv">
+                        <option value="" selected>Default (int8)</option>
+                        <option value="int8">int8</option>
+                        <option value="q4_0">q4_0</option>
+                        <option value="k8v4">k8v4</option>
+                      </select>
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-low-ram">Low-RAM Mode</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Low-RAM Mode help" data-tip="Strata LOW_RAM. Auto = Strata decides from the host&#39;s RAM. On = the experts are mapped from the prepared pack instead of held in RAM (slower, far less RAM). Off = held in RAM (32-62 GB). Forced On when System Memory Limit is set (Strata images before 0.2 read only the host&#39;s RAM and cannot see a container limit)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-strata-low-ram">
+                        <option value="auto" selected>Auto</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                      </select>
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden style="display:none">
+                      <span class="label-row">
+                        <label for="f-strata-parallel">Requests at Once</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Requests at Once help" data-tip="Strata &quot;parallel&quot;, Qwen3.6 and Inkling-2-Mini only. Requests decoded together: 1 to 8 on Qwen3.6, 1 to 64 on Inkling-2-Mini. Each extra slot takes VRAM out of the experts&#39; room (Qwen3.6: about 1.5 GB of VRAM at 32K context), and on 12 or 16 GB cards in hybrid mode more slots make every request slower. Qwen3.6 applies it at every start; Inkling-2-Mini sets up again to plan for it."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-parallel" type="number" min="1" max="8" step="1" value="1" />
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-watchdog-s">Hang Watchdog (s)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Hang Watchdog help" data-tip="Strata STRATA_WATCHDOG_S. Seconds without progress during a request before Strata stops its engine (the next request starts it again). Empty = Strata&#39;s default (60). 0 = off. Applied at every start."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-watchdog-s" type="number" min="0" step="1" placeholder="60" />
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-watchdog-io-s">Slow-Storage Allowance (s)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Slow-Storage Allowance help" data-tip="Strata STRATA_WATCHDOG_IO_S. How long in all a stalled step may take while the engine is waiting on slow storage or low RAM (e.g. a model read from an HDD or a network share). Empty = 10 x the Hang Watchdog. 0 = no allowance. Needs a recent Strata image (#1407)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-watchdog-io-s" type="number" min="0" step="1" placeholder="10 x watchdog" />
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-route-tail-skip">Skip Rarely Used Experts</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Skip Rarely Used Experts help" data-tip="Strata STRATA_ROUTE_TAIL_SKIP. Skips experts that every token in a step picks only at this rank or lower: faster decode (about +29% on an RTX 5090), but answers differ slightly from the full model. Off = Strata&#39;s default since 0.2.17. Rank 7 = Strata&#39;s On. Applied at every start."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-strata-route-tail-skip">
+                        <option value="0" selected>Off</option>
+                        <option value="1">Rank 1</option>
+                        <option value="2">Rank 2</option>
+                        <option value="3">Rank 3</option>
+                        <option value="4">Rank 4</option>
+                        <option value="5">Rank 5</option>
+                        <option value="6">Rank 6</option>
+                        <option value="7">Rank 7 (Strata&#39;s suggestion)</option>
+                        <option value="8">Rank 8</option>
+                        <option value="9">Rank 9</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section" id="container-proxy-settings-section">
+                  <div class="launch-settings-section-header">
+                    <h3>Container &amp; Proxy Settings</h3>
+                  </div>
+                  <div class="launch-section-grid">
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-port">Port</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Port help" data-tip="Host port the llama-server listens on. Must fall within the configured port range (PORT_RANGE_START–PORT_RANGE_END)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-port" type="number" value="8000" min="1024" max="65535" required />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-threads">CPU Threads (optional)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="CPU Threads help" data-tip="Maps to llama-server --threads. Number of CPU threads used during generation. Leave blank to let llama-server auto-detect based on the host."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-threads" type="number" placeholder="(auto)" min="1" />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-threads-batch">CPU Threads Batch (optional)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="CPU Threads Batch help" data-tip="Maps to llama-server --threads-batch. Number of CPU threads used during batch and prompt processing (the prefill / evaluation phase), separate from the generation threads set by CPU Threads. Leave blank and llama-server falls back to the CPU Threads value. Useful on CPUs with a big/little split (e.g. Intel P+E cores) where prefill can benefit from more threads than steady-state generation, or when you want prefill to use every core but keep generation on the performance cores only."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-threads-batch" type="number" placeholder="(= CPU Threads)" min="1" />
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-memory-limit">System Memory Limit (optional)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="System Memory Limit help" data-tip="Hard cap on container RAM (e.g. 32g, 8192m). Blank = no limit. Exceeding this triggers an OOM kill of the instance."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-memory-limit" type="text" placeholder="(auto)  e.g. 32g  8192m" />
+                      <ul id="strata-memory-warning" class="strata-warnings" data-engine-only="strata" hidden></ul>
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-idle-timeout">Idle Timeout min (0 = off)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Idle Timeout help" data-tip="Stop the instance after this many minutes with no requests. 0 keeps it running indefinitely. Live-updated from preset on save - no relaunch needed."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-idle-timeout" type="number" value="0" min="0" placeholder="0" />
+                      <ul id="strata-idle-warning" class="strata-warnings" data-engine-only="strata" hidden></ul>
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-max-concurrent">Max Concurrent (0 = unlimited)</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Max Concurrent help" data-tip="Maximum in-flight inference requests. Excess requests queue up to Max Queue Depth. 0 = no gating."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-max-concurrent" type="number" value="0" min="0" placeholder="0" />
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-max-queue-depth">Max Queue Depth</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Max Queue Depth help" data-tip="Maximum queued requests before the gate returns HTTP 429. Only relevant when Max Concurrent > 0."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-max-queue-depth" type="number" value="200" min="1" placeholder="200" />
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section" id="gpu-settings-section">
+                  <div class="launch-settings-section-header">
+                    <h3>GPU Settings</h3>
+                    <span id="gpu-settings-hint" class="text-meta"></span>
+                  </div>
+                  <div class="launch-section-grid">
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-gpu-layers">GPU Layers <span class="muted">(-1 auto, -2 all, 0 CPU)</span></label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="GPU Layers help" data-tip="Maps to llama-server --n-gpu-layers / --gpu-layers / -ngl (all three are aliases for the same flag). Sets how many transformer layers to offload onto GPU(s). -1 = 'auto' (llama.cpp's default: it estimates VRAM and picks a layer count that fits, which can be less than every layer). -2 = 'all' (force every layer onto GPU; fails if it doesn't fit). 0 disables GPU entirely and runs the whole model on CPU. Any positive value offloads exactly that many layers from the bottom of the stack and leaves the rest on CPU RAM - useful when the model is larger than your VRAM or when auto's estimate is off. This is orthogonal to Split Mode: this flag decides GPU-vs-CPU, split mode decides how the GPU-resident portion is distributed across the visible GPUs."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <div class="inline-field">
+                        <input id="f-gpu-layers" type="number" value="-1" min="-2" />
+                        <span id="gpu-layers-total" class="text-meta"></span>
+                      </div>
+                      <div id="gpu-layers-suggestion" class="text-meta gpu-layers-suggestion"></div>
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-n-cpu-moe">MoE CPU Layers (0 off, -1 all, first N)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="MoE CPU Layers help" data-tip="Only meaningful on Mixture-of-Experts models (Mixtral, Qwen-MoE, DeepSeek-MoE, Llama-4, gpt-oss, Kimi-K2, etc.). Keeps the routed-expert FFN weights on CPU while attention, embeddings, output projection and the KV cache stay wherever GPU Layers put them — shrinks VRAM dramatically because experts dominate the weight count but only a few fire per token. Sentinel: 0 = don't emit anything (default, no MoE flag); -1 = --cpu-moe (ALL layers' experts on CPU); positive N = --n-cpu-moe N (experts of the first N layers on CPU, the rest on GPU — the tuning knob for partial offload). Matches llama.cpp's LLM_FFN_EXPS_REGEX so it targets tensors named .ffn_(up|down|gate|gate_up)_(ch|)exps only; shared experts named _shexp are NOT covered — add an -ot override in Extra Args for those. On a dense (non-MoE) model this field is inert: the regex matches nothing, llama.cpp silently ignores the override."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-n-cpu-moe" type="number" value="0" min="-1" />
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-gpu-devices">GPU Devices (optional)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="GPU Devices help" data-tip="Comma-separated host-GPU indices to attach to this instance's container (e.g. '0' or '0,1' or '2,4'). Blank exposes every GPU visible to the Docker daemon. NVIDIA uses Docker device_requests; AMD (ROCm) sets ROCR_VISIBLE_DEVICES on top of a full /dev/kfd + /dev/dri mount. Inside the container the exposed GPUs are renumbered starting at 0, which is what llama.cpp actually sees, so Tensor Split values are indexed against the exposed set, not the host indices. Silently ignored on Intel today - per-instance SYCL device filtering isn't wired up."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-gpu-devices" type="text" placeholder="(all)  e.g. 0  or 0,1" />
+                    </div>
+                    <div class="form-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-split-mode">Split Mode</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Split Mode help" data-tip="Maps 1:1 to llama-server --split-mode and controls how weights are placed across the GPUs visible inside the container. None (--split-mode none) uses a single GPU only (the first visible one); Tensor Split is ignored; other visible GPUs sit idle from llama.cpp's perspective. Layer (--split-mode layer) splits whole transformer layers across the visible GPUs; low interconnect traffic; this is llama.cpp's default when no flag is passed. Row (--split-mode row) splits tensor rows across the visible GPUs; more even VRAM usage but activations cross the interconnect on every matmul, so it is usually slower than Layer on plain PCIe and only beats it with fast interconnect like NVLink. Only distinguishes anything when 2+ GPUs are visible."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-split-mode">
+                        <option value="none">None</option>
+                        <option value="layer" selected>Layer</option>
+                        <option value="row">Row</option>
+                      </select>
+                    </div>
+                    <div class="form-group" id="f-strata-layer-split-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-layer-split">Layer Split (optional)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Layer Split help" data-tip="Strata LAYER_SPLIT, with 2+ GPUs: the layer each later GPU starts at, e.g. 18 (two GPUs) or 16,32 (three). Empty = auto, placed from each GPU&#39;s free VRAM. Applied at every start - no setup pass."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-layer-split" type="text" placeholder="(auto)  e.g. 18  or 16,32" />
+                    </div>
+                    <div class="form-group" id="f-tensor-split-group" data-engine-only="llamacpp">
+                      <span class="label-row">
+                        <label for="f-tensor-split">Tensor Split</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Tensor Split help" data-tip="Maps to llama-server --tensor-split. Comma-separated relative weights, one per container-visible GPU (e.g. '24,16' for a 24 GB + 16 GB pair). llama.cpp normalizes the vector, so '24,16', '3,2' and '0.6,0.4' are equivalent. The number of values MUST match the container-visible GPU count (see GPU Devices - inside the container GPUs are renumbered from 0). Leave blank to auto-fill at launch from each visible GPU's total VRAM (uses total, not free, so the value is stable across relaunches); the resolved value is previewed below the field. Ignored entirely when Split Mode is None (single GPU) or when only one GPU is visible."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-tensor-split" type="text" placeholder="(auto)  e.g. 24,16" />
+                      <div id="f-tensor-split-hint" class="text-meta"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section">
+                  <div class="launch-settings-section-header">
+                    <h3>Proxy-Side Sampling Overrides</h3>
+                    <label class="toggle-switch" for="f-proxy-sampling-override-enabled"
+                      aria-label="Enable proxy-side sampling overrides">
+                      <input id="f-proxy-sampling-override-enabled" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <!-- Collapsed until Proxy-Side Sampling Overrides is toggled on; expands with a height transition. -->
+                  <div class="launch-settings-reveal" id="proxy-sampling-reveal">
+                    <div class="launch-settings-reveal-inner">
+                      <p class="hint-text">When enabled, the instance public port stays behind a proxy that forces these sampling values on forwarded requests.</p>
+                      <div class="launch-inline-settings-grid">
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-proxy-sampling-temperature">Temperature</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Temperature help" data-tip="Sampling temperature applied at the proxy. Higher = more random. Typical range 0.6–1.0."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-temperature" class="launch-settings-input" type="number" value="0.8" min="0" max="2" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-proxy-sampling-top-k">Top K</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Top K help" data-tip="Limits sampling to the K most likely next tokens. 0 = disabled."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-top-k" class="launch-settings-input" type="number" value="40" min="0" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-proxy-sampling-top-p">Top P</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Top P help" data-tip="Nucleus sampling threshold (0–1). Sample from the smallest set of tokens whose cumulative probability ≥ this value."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-top-p" class="launch-settings-input" type="number" value="0.95" min="0.01" max="1" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-proxy-sampling-presence-penalty">Presence Penalty</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Presence Penalty help" data-tip="Penalty applied to tokens that already appeared in the response. Discourages topic repetition."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-presence-penalty" class="launch-settings-input" type="number" value="0.0" min="-2" max="2" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-proxy-sampling-repeat-penalty">Repeat Penalty</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Repeat Penalty help" data-tip="Penalty applied to repeated tokens to discourage tight loops."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-repeat-penalty" class="launch-settings-input" type="number" value="0.0" min="0" max="2" step="0.01" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <!-- Anti-Loop: unlike Proxy-Side Sampling and Speculative
+                     Decoding, this section has TWO independent sub-toggles
+                     inside (DRY sampler + Output Loop Detection), so the
+                     outer container is NOT a .launch-settings-reveal.
+                     Wrapping the always-visible outer content in
+                     .launch-settings-reveal-inner would leave it stuck with
+                     overflow: hidden (no .reveal-expanded parent to lift the
+                     clip), which cuts off every info-tip tooltip in the
+                     section. Use plain divs for the outer content; only the
+                     two sub-toggle bodies keep the reveal wrappers. -->
+                <div class="form-group full launch-settings-section">
+                  <div class="launch-settings-section-header">
+                    <h3>Anti-Loop</h3>
+                    <span class="text-meta" data-engine-only="llamacpp">Two-tier defense against output loops</span>
+                  </div>
+                  <p class="hint-text" data-engine-only="llamacpp">Two independent controls. <strong>DRY sampler</strong> is a soft, sampling-time deterrent baked into llama-server &mdash; it discourages token sequences that would extend a recent n-gram. <strong>Output Loop Detection</strong> is a hard, post-hoc kill: llamaman's proxy watches the model's output text and, if it sees the same large chunk repeat, ends the turn and tells the client. DRY prevents most loops from forming; Loop Detection is the safety net when DRY isn't enough.</p>
+
+                  <div class="launch-settings-section-header anti-loop-subheader" data-engine-only="llamacpp">
+                    <h4>DRY sampler</h4>
+                    <label class="toggle-switch" for="f-dry-enabled" aria-label="Enable DRY sampler">
+                      <input id="f-dry-enabled" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-settings-reveal" id="dry-sampler-reveal" data-engine-only="llamacpp">
+                    <div class="launch-settings-reveal-inner">
+                      <p class="hint-text">Maps to llama-server <code>--dry-multiplier</code> / <code>--dry-base</code> / <code>--dry-allowed-length</code> / <code>--dry-penalty-last-n</code>. Baked in at launch &mdash; changes require a relaunch.</p>
+                      <div class="launch-inline-settings-grid">
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-dry-multiplier">Multiplier</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Multiplier help" data-tip="Maps to --dry-multiplier. Strength of the penalty on tokens that would extend a recently-seen n-gram. 0 disables DRY entirely (llama.cpp's own default). Typical values are 0.5-1.0; 0.8 is a common starting point. Higher values suppress repetition more aggressively but can also flatten legitimately-varied text."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-dry-multiplier" class="launch-settings-input" type="number" value="0.8" min="0" max="10" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-dry-base">Base</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Base help" data-tip="Maps to --dry-base. Exponential base for the penalty growth as n-gram length increases. Must be &gt;= 1.0 (llama.cpp silently ignores lower values). llama.cpp's default is 1.75; higher values ramp the penalty faster."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-dry-base" class="launch-settings-input" type="number" value="1.75" min="1" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-dry-allowed-length">Allowed Length</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Allowed Length help" data-tip="Maps to --dry-allowed-length. N-grams up to this length are exempt from the penalty (so common short phrases aren't blocked). Default 2."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-dry-allowed-length" class="launch-settings-input" type="number" value="2" min="0" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-dry-penalty-last-n">Penalty Last N</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="DRY Penalty Last N help" data-tip="Maps to --dry-penalty-last-n. How many recent tokens to look back for n-gram matches. 0 disables the history window explicitly. Blank omits the flag entirely so llama.cpp uses its own default (typically the full context size). llama-server rejects negative values."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-dry-penalty-last-n" class="launch-settings-input" type="number" min="0" step="1" placeholder="(auto)" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="launch-settings-section-header anti-loop-subheader">
+                    <h4>Output Loop Detection</h4>
+                    <label class="toggle-switch" for="f-loop-detect-enabled" aria-label="Enable output loop detection">
+                      <input id="f-loop-detect-enabled" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-settings-reveal" id="loop-detect-reveal">
+                    <div class="launch-settings-reveal-inner">
+                      <p class="hint-text">llamaman's proxy watches the model's streamed output; if a large chunk of text repeats often enough, it closes the upstream connection and tells the client the turn was ended for a detected loop. Applies to Ollama / OpenAI compat routes (<code>:42069</code>) always, and to per-instance ports only when a sidecar proxy is already present for the instance (i.e. Idle Timeout, Max Concurrent, or Proxy Sampling Overrides is also on). Live-updated from preset &mdash; next request picks up new thresholds.</p>
+                      <div class="launch-inline-settings-grid">
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-loop-detect-min-chunk-chars">Min chunk chars</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Min chunk chars help" data-tip="Minimum length of the candidate repeating text to look for. Lower = catches shorter loops but false-positives on repetitive-but-legitimate content (numbered lists, poetry choruses, markdown tables). 60-4096; default 200 is a good starting point for prose."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-loop-detect-min-chunk-chars" class="launch-settings-input" type="number" value="200" min="60" max="4096" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-loop-detect-min-repetitions">Min repetitions</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Min repetitions help" data-tip="How many exact copies of the chunk must appear before we flag. 2 is aggressive (fires on any doubled chunk), 3-5 balances responsiveness against false positives. Range 2-20."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-loop-detect-min-repetitions" class="launch-settings-input" type="number" value="3" min="2" max="20" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-loop-detect-max-buffer-chars">Buffer size (chars)</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Buffer size help" data-tip="Rolling window of the most-recent characters kept per active request. Must be at least min_chunk * min_repetitions. Higher = catches slower-emerging loops but uses more memory per in-flight request. Range 512-65536; default 8192."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-loop-detect-max-buffer-chars" class="launch-settings-input" type="number" value="8192" min="512" max="65536" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-loop-detect-scan-every-n-tokens">Scan every N chunks</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Scan interval help" data-tip="Inline scan cadence. Every N upstream chunks (roughly N generated tokens), the detector runs a scan. Lower = faster kill but more CPU per stream. Range 8-4096; default 64 catches most loops within one second at typical generation speeds."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-loop-detect-scan-every-n-tokens" class="launch-settings-input" type="number" value="64" min="8" max="4096" step="1" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-loop-detect-scan-interval-s">Fallback scan (seconds)</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Fallback scan help" data-tip="A background worker also scans buffers this often, catching streams that emit tokens too slowly to hit the inline threshold. Range 1-600s; default 10 is fine."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-loop-detect-scan-interval-s" class="launch-settings-input" type="number" value="10" min="1" max="600" step="1" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section" data-engine-only="llamacpp">
+                  <div class="launch-settings-section-header">
+                    <h3>Speculative Decoding</h3>
+                    <label class="toggle-switch" for="f-spec-enabled"
+                      aria-label="Enable speculative decoding">
+                      <input id="f-spec-enabled" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <!-- Collapsed until Speculative Decoding is toggled on; expands with a height transition. -->
+                  <div class="launch-settings-reveal" id="spec-decoding-reveal">
+                    <div class="launch-settings-reveal-inner">
+                      <p class="hint-text">When enabled, runs the model with speculative decoding (<code>--spec-type</code>). Every listed draft type takes a small drafter model that predicts tokens for the target to verify; MTP is the only one where the drafter is optional (it falls back to MTP heads built into the main model). The n-gram / lookup speculative types don't take a drafter model and aren't exposed here; use Extra Args for those.</p>
+                      <div class="launch-inline-settings-grid">
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-spec-type">Draft Type</label>
+                            <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Draft Type help" data-tip="Maps to llama-server --spec-type. draft-simple: classic speculative decoding with a plain smaller model (same tokenizer as the target). draft-mtp: Multi-Token Prediction; drafts from a separate MTP drafter or from the main model's built-in MTP heads when Draft Model is blank. draft-dflash: Block-Diffusion Flash drafter (needs a DFlash checkpoint). draft-dspark: DSpark drafter (newer, same family as DFlash). draft-eagle3: EAGLE-3 drafter (needs an EAGLE-3-format checkpoint). All except MTP require a Draft Model."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <select id="f-spec-type" class="launch-settings-select">
+                            <option value="draft-simple">Draft (draft-simple)</option>
+                            <option value="draft-mtp" selected>MTP (draft-mtp)</option>
+                            <option value="draft-dflash">DFlash (draft-dflash)</option>
+                            <option value="draft-dspark">DSpark (draft-dspark)</option>
+                            <option value="draft-eagle3">EAGLE-3 (draft-eagle3)</option>
+                          </select>
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-spec-draft-n-max">Draft N Max</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Draft N Max help" data-tip="Value passed to --spec-draft-n-max: max tokens to draft per step. Leave blank to use llama.cpp's default (3)."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-spec-draft-n-max" class="launch-settings-input" type="number" min="0" step="1" placeholder="2" value="2" />
+                        </div>
+                      </div>
+                      <div class="form-group spec-draft-model-row" id="spec-draft-model-row">
+                        <span class="label-row">
+                          <label for="f-spec-draft-model">Draft Model <span class="muted" id="spec-draft-model-req">(optional)</span></label>
+                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Draft Model help" data-tip="Path to the drafter model passed as -md. Pick a downloaded model from the list or type a path under the models directory. Required for draft-simple, draft-dflash, draft-dspark, draft-eagle3; optional for draft-mtp, where leaving it blank uses the main model's built-in MTP heads. The drafter format has to match the Draft Type: a plain smaller model for draft-simple, a DFlash / DSpark / EAGLE-3 checkpoint for those types respectively."><i class="fa-solid fa-circle-info"></i></span>
+                        </span>
+                        <input id="f-spec-draft-model" type="text" list="spec-draft-model-options" placeholder="/models/gemma-4-12B-it-qat-assistant-MTP/gemma-4-12B-it-qat-assistant-MTP-Q8_0.gguf" />
+                        <datalist id="spec-draft-model-options"></datalist>
+                      </div>
+                      <details class="spec-advanced">
+                        <summary>Advanced</summary>
+                        <p class="hint-text">All three fields are optional. Leave a field blank and llamaMan omits the flag entirely so llama-server uses its own default (defaults drift across llama.cpp versions, which is why we don't hard-code them here).</p>
+                        <div class="launch-inline-settings-grid">
+                          <div class="form-group">
+                            <span class="label-row">
+                              <label for="f-spec-draft-n-min">Draft N Min</label>
+                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft N Min help" data-tip="Value passed to --spec-draft-n-min: minimum tokens to draft per step. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
+                            </span>
+                            <input id="f-spec-draft-n-min" class="launch-settings-input" type="number" min="0" step="1" placeholder="(auto)" />
+                          </div>
+                          <div class="form-group">
+                            <span class="label-row">
+                              <label for="f-spec-draft-p-split">Draft P Split</label>
+                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft P Split help" data-tip="Value passed to --spec-draft-p-split: probability threshold at which drafting splits a batch. Range 0-1. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
+                            </span>
+                            <input id="f-spec-draft-p-split" class="launch-settings-input" type="number" min="0" max="1" step="0.01" placeholder="(auto)" />
+                          </div>
+                          <div class="form-group">
+                            <span class="label-row">
+                              <label for="f-spec-draft-p-min">Draft P Min</label>
+                              <span class="info-tip" tabindex="0" role="button" aria-label="Draft P Min help" data-tip="Value passed to --spec-draft-p-min: minimum probability for greedy acceptance of a drafted token. Range 0-1. Blank omits the flag."><i class="fa-solid fa-circle-info"></i></span>
+                            </span>
+                            <input id="f-spec-draft-p-min" class="launch-settings-input" type="number" min="0" max="1" step="0.01" placeholder="(auto)" />
+                          </div>
+                        </div>
+                      </details>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full launch-settings-section" id="image-pdf-section">
+                  <div class="launch-settings-section-header">
+                    <h3>Image &amp; PDF Input</h3>
+                    <label class="toggle-switch" for="f-mmproj-enabled" data-engine-only="llamacpp"
+                      aria-label="Enable image and PDF input">
+                      <input id="f-mmproj-enabled" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <!-- Collapsed until Image &amp; PDF Input is toggled on; expands with a height transition. -->
+                  <div class="launch-settings-reveal" id="mmproj-reveal">
+                    <div class="launch-settings-reveal-inner">
+                      <p class="hint-text" data-engine-only="strata" hidden>Strata has its own image encoder: turn Image Input on to accept images. PDF uploads need it too (pages are rasterized to images), except born-digital PDFs read through the text layer.</p>
+                      <div class="launch-section-grid" data-engine-only="strata" hidden>
+                      <div class="form-group" data-engine-only="strata" hidden>
+                        <span class="label-row">
+                          <label for="f-strata-vision">Image Input</label>
+                          <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Image Input help" data-tip="Strata VISION. No = text only. Yes = the image encoder runs on the GPU (about 1.2 GB of VRAM). CPU = the image encoder runs on the CPU. Recorded in the model&#39;s Strata setup: changing it re-runs Strata&#39;s setup pass on the next start (the downloaded files are reused)."><i class="fa-solid fa-circle-info"></i></span>
+                        </span>
+                        <select id="f-strata-vision">
+                          <option value="no" selected>No (text only)</option>
+                          <option value="yes">Yes (GPU)</option>
+                          <option value="cpu">Yes (CPU)</option>
+                        </select>
+                      </div>
+                      </div>
+                      <p class="hint-text" data-engine-only="llamacpp">When enabled, loads a multimodal projector (<code>--mmproj</code>) so a vision model can accept image inputs. Point it at the model's mmproj GGUF alongside the main weights. Optionally accept PDF uploads: pages are rasterized to images before the vision model sees them.</p>
+                      <div class="form-group" data-engine-only="llamacpp">
+                        <span class="label-row">
+                          <label for="f-mmproj-path">MMPROJ Model</label>
+                          <span class="info-tip" tabindex="0" role="button" aria-label="MMPROJ Model help" data-tip="Path to the multimodal projector passed as --mmproj. Pick a downloaded GGUF from the list or type a path under the models directory."><i class="fa-solid fa-circle-info"></i></span>
+                        </span>
+                        <input id="f-mmproj-path" type="text" list="mmproj-model-options" placeholder="/models/Qwen2-VL-7B-Instruct/mmproj-Qwen2-VL-7B-Instruct-f16.gguf" />
+                        <datalist id="mmproj-model-options"></datalist>
+                      </div>
+                      <!-- Two small toggle-tables with hints between them, not
+                           one big grid: earlier this was a single 4-column
+                           launch-toggle-table where the hint <p>s spanned all
+                           columns via grid-column:1/-1. In a max-content grid,
+                           a spanning item's max-content (the paragraph on one
+                           unbroken line) pushes the tracks out to fit it, so
+                           the "table" grew to almost the full container width
+                           on desktop and overflowed horizontally on tablets
+                           where the phone-only 1fr media query doesn't apply.
+                           Splitting the grids and letting the hints flow as
+                           normal block siblings keeps each grid sized only to
+                           its labels+toggles (like Queue sharing / Auto Restart
+                           / Embedding below) while the hints wrap at the full
+                           reveal-inner width. -->
+                      <div class="launch-toggle-table mmproj-toggle-table" data-engine-only="llamacpp">
+                        <div class="launch-toggle-pair">
+                          <label for="f-mmproj-offload">Offload mmproj to GPU</label>
+                          <label class="toggle-switch" for="f-mmproj-offload" aria-label="Offload mmproj to GPU">
+                            <input id="f-mmproj-offload" type="checkbox" checked />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                      <p class="hint-text" data-engine-only="llamacpp">Offload: off passes <code>--no-mmproj-offload</code> and runs the projector on CPU — useful when VRAM is tight (the encoder pins a few GB on big vision models) or when a backend's vision kernels are slow. On (llama.cpp default) omits the flag entirely.</p>
+                      <div class="launch-toggle-table mmproj-toggle-table">
+                        <div class="launch-toggle-pair">
+                          <label for="f-pdf-input-enabled">Accept PDF uploads</label>
+                          <label class="toggle-switch" for="f-pdf-input-enabled" aria-label="Accept PDF uploads">
+                            <input id="f-pdf-input-enabled" type="checkbox" />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
+                        <div class="launch-toggle-pair toggle-right">
+                          <label for="f-pdf-extract-text-first">Try text layer first</label>
+                          <label class="toggle-switch" for="f-pdf-extract-text-first" aria-label="Try PDF text layer first">
+                            <input id="f-pdf-extract-text-first" type="checkbox" />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                      <p class="hint-text">Text-layer-first skips rasterization for born-digital PDFs (Word/LaTeX/browser print) and inlines their embedded text instead. Off by default: predictable behavior on every PDF, and layout information is preserved for the vision model. Scanned PDFs always fall through to rasterization.</p>
+                      <!-- Same grid as Model Settings' Context Size etc., so
+                           these two number inputs get the identical compact
+                           column width instead of stacking full-width. -->
+                      <div class="launch-section-grid">
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-pdf-dpi">PDF DPI</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="PDF DPI help" data-tip="Rasterization resolution. 200 is a solid default; 300 for dense text; higher wastes CPU and RAM without extra quality (vision models resize internally)."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-pdf-dpi" type="number" min="72" max="600" step="1" placeholder="200" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <label for="f-pdf-max-pages">Max PDF Pages</label>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Max PDF pages help" data-tip="Per-request cap. A PDF over this size returns 400 rather than being silently truncated."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-pdf-max-pages" type="number" min="1" max="200" step="1" placeholder="20" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="form-group full" data-engine-only="llamacpp">
+                  <span class="label-row">
+                    <label for="f-extra">Extra Args</label>
+                    <span class="info-tip" tabindex="0" role="button" aria-label="Extra Args help" data-tip="Extra command-line flags appended to the llama-server invocation."><i class="fa-solid fa-circle-info"></i></span>
+                  </span>
+                  <input id="f-extra" type="text" />
+                </div>
+                <div class="form-group full launch-toggle-table">
+                  <div class="launch-toggle-pair">
+                    <span class="label-row">
+                      <label for="f-share-queue">Queue sharing</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Queue sharing help" data-tip="Shares one queue across all instances in the cluster that run the same model, identified by the same filename. Turning this on unlocks Queue group name, which overrides the filename grouping."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <label class="toggle-switch" for="f-share-queue" aria-label="Queue sharing">
+                      <input id="f-share-queue" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-toggle-pair toggle-right">
+                    <label for="f-auto-restart">Auto Restart on Crash</label>
+                    <label class="toggle-switch" for="f-auto-restart" aria-label="Auto Restart instance on crash">
+                      <input id="f-auto-restart" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-toggle-pair" data-engine-only="llamacpp">
+                    <label for="f-embedding-model">Embedding Model</label>
+                    <label class="toggle-switch" for="f-embedding-model" aria-label="Embedding Model">
+                      <input id="f-embedding-model" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-toggle-pair toggle-right" data-engine-only="llamacpp">
+                    <label for="f-webui-enabled" title="llama-server's built-in chat page, linked on the instance card. Off passes --no-webui.">Web UI</label>
+                    <label class="toggle-switch" for="f-webui-enabled" aria-label="Web UI">
+                      <input id="f-webui-enabled" type="checkbox" checked />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="launch-toggle-pair">
+                    <span class="label-row">
+                      <label for="f-exclude-max-models">Exclude from Max Models</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Exclude from Max Models help" data-tip="Not counted toward LLAMAMAN_MAX_MODELS and never evicted to make room for another model. For small always-on models, such as embedding or decision models. Turning Embedding Model on turns this on too."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <label class="toggle-switch" for="f-exclude-max-models" aria-label="Exclude from Max Models">
+                      <input id="f-exclude-max-models" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                </div>
+                <!-- Cluster grouping: revealed only when Queue sharing is on. The
+                     group name overrides the implicit "same filename" key, so
+                     different-quant siblings can pool under one alias; fallback
+                     instances serve only when primaries are saturated/down. -->
+                <div class="form-group full share-queue-cluster-row" id="f-share-queue-cluster" hidden>
+                  <div class="form-group">
+                    <span class="label-row">
+                      <label for="f-share-queue-group">Queue group name <span class="muted">(optional)</span></label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Queue group help" data-tip="Override the implicit same-filename grouping. Instances on different nodes with the same group name pool into one queue, even if they're running different quants or models. Empty = group by filename (default)."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <input id="f-share-queue-group" type="text" placeholder="my-cluster-group" />
+                  </div>
+                  <div class="form-group launch-toggle-table" style="margin-top: 8px;">
+                    <div class="launch-toggle-pair">
+                      <span class="label-row">
+                        <label for="f-share-queue-fallback">Fallback only</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Fallback only help" data-tip="Serve only when every non-fallback instance in the group is at capacity or unreachable."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <label class="toggle-switch" for="f-share-queue-fallback" aria-label="Fallback only">
+                        <input id="f-share-queue-fallback" type="checkbox" />
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="form-actions form-actions-split">
+                <div class="form-actions-primary">
+                  <button class="btn btn-primary" type="submit" id="btn-launch"><i class="fa-solid fa-rocket"></i>
+                    Launch</button>
+                  <button class="btn btn-secondary" type="button" id="btn-save-preset"><i
+                      class="fa-solid fa-floppy-disk"></i>
+                    Save Preset</button>
+                  <span id="launch-status" class="status-text"></span>
+                </div>
+                <div class="form-actions-secondary" role="group" aria-label="Preset tools">
+                  <button class="btn btn-tool" type="button" id="btn-clear-preset"
+                    title="Reset the form to the defaults for this model (does not save)">
+                    <i class="fa-solid fa-eraser"></i>
+                  </button>
+                  <button class="btn btn-tool" type="button" id="btn-export-preset"
+                    title="Export this preset as a JSON file">
+                    <i class="fa-solid fa-file-arrow-down"></i>
+                  </button>
+                  <button class="btn btn-tool" type="button" id="btn-import-preset"
+                    title="Import a preset JSON into the form (does not save)">
+                    <i class="fa-solid fa-file-arrow-up"></i>
+                  </button>
+                  <button class="btn btn-tool" type="button" id="btn-copy-llama-cmd" data-engine-only="llamacpp"
+                    title="Copy the equivalent llama-server command to the clipboard">
+                    <i class="fa-solid fa-terminal"></i>
+                  </button>
+                  <input type="file" id="import-preset-file" accept="application/json,.json" hidden />
+                </div>
+              </div>
+            </form>
+      </div>
+    </section>
+  </div>
+
   <!-- Confirm Modal -->
   <div class="modal-overlay" id="confirm-modal">
     <div class="modal modal-sm">
@@ -1797,6 +1838,8 @@
   <script src="{{ url_for('static', filename='js/kb.js') }}"></script>
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
   <script src="{{ url_for('static', filename='js/logging.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/library.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/launcher.js') }}"></script>
   <script src="{{ url_for('static', filename='js/shell.js') }}"></script>
   <script src="{{ url_for('static', filename='js/release_notes.js') }}"></script>
   <script src="{{ url_for('static', filename='js/boot.js') }}"></script>

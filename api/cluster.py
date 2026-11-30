@@ -117,8 +117,9 @@ def build_local_snapshot() -> dict:
 
     with instances_lock:
         inst_list = [_public_instance(i) for i in instances.values()]
+    from api.downloads import public_download
     with downloads_lock:
-        dl_list = [public_dict(d) for d in downloads.values()]
+        dl_list = [public_download(d) for d in downloads.values()]
 
     # Knowledge-base capability advertisement (docs/kb-mcp-plan.md §6.5). One
     # settings read on the 5s heartbeat; consumers (UI + peer nodes) treat

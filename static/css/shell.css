@@ -140,8 +140,28 @@
   text-decoration: none;
 }
 
-/* Collapsed rail: icon-only strip. Labels/badges hide; the footer keeps
-   only the version line. */
+/* Collapsed rail: icon-only strip. Every row keeps its height (group labels
+   go invisible, the footer keeps its lines with only the icons showing), so
+   nothing moves up or down when the rail collapses or expands. */
+.rail-item {
+  height: 40px;
+  box-sizing: border-box;
+}
+
+.rail-footer a,
+.rail-footer .app-footer-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+}
+
+.rail-footer .rail-version {
+  height: 18px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 body.rail-collapsed .rail {
   width: 58px;
   min-width: 58px;
@@ -151,19 +171,49 @@ body.rail-collapsed .rail {
 
 body.rail-collapsed .rail-item {
   justify-content: center;
-  padding: 10px 0;
+  padding: 9px 0;
 }
 
 body.rail-collapsed .rail-label,
-body.rail-collapsed .rail-group-label,
 body.rail-collapsed .rail-badge {
   display: none;
 }
 
-/* The version string is far wider than the 58px strip; drop the footer
-   entirely rather than let it wrap into an unreadable stack. */
+body.rail-collapsed .rail-version {
+  visibility: hidden;
+}
+
+/* A collapsed group label keeps its height and becomes a divider line */
+body.rail-collapsed .rail-group-label {
+  position: relative;
+  color: transparent;
+  user-select: none;
+}
+
+body.rail-collapsed .rail-group-label::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  border-top: 1px solid var(--border);
+}
+
 body.rail-collapsed .rail-footer {
-  display: none;
+  padding-left: 0;
+  padding-right: 0;
+  align-items: center;
+}
+
+body.rail-collapsed .rail-footer a,
+body.rail-collapsed .rail-footer .app-footer-link {
+  justify-content: center;
+  width: 100%;
+}
+
+body.rail-collapsed .rail-footer .rail-version {
+  width: 0;
+  overflow: hidden;
 }
 
 /* ---- Views --------------------------------------------------------------- */
@@ -1083,6 +1133,15 @@ a.btn {
   display: none;
 }
 
+.ic-queue-waiting {
+  color: var(--danger);
+}
+
+.ic-inflight {
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+
 .ic-gpus {
   font-size: var(--fs-xs);
   color: var(--text-muted);
@@ -1245,6 +1304,10 @@ a.btn {
   font-size: var(--fs-sm);
 }
 
+.log-filter[hidden] {
+  display: none;
+}
+
 .log-filter:focus-within {
   border-color: var(--accent-border);
 }
@@ -1323,6 +1386,20 @@ a.btn {
 
 .log-row.is-open {
   background: var(--accent-subtle);
+}
+
+/* Arrived since the page was opened */
+.log-row.is-fresh {
+  animation: log-fresh 2.5s ease-out;
+}
+
+@keyframes log-fresh {
+  0%, 30% { background: var(--accent-subtle); }
+  100% { background: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log-row.is-fresh { animation: none; }
 }
 
 .log-row.is-open::before {
@@ -1723,42 +1800,1033 @@ a.btn {
   margin-top: 0;
 }
 
-/* ---- Library card (former sidebar, now a view) ---------------------------
-   These target the same IDs style.css already styles by ID, so they use bare
-   ID selectors too - shell.css loads last, so equal specificity resolves here. */
-.library-card {
+/* ---- Launcher: library (left) + launch settings (right) ------------------
+   Two panes over the page, below the header. The library keeps the original
+   sidebar's model-item styles (it was a 260px sidebar before). */
+.launcher {
+  position: fixed;
+  top: var(--header-h, 64px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 120;
   display: flex;
-  flex-direction: column;
-  padding: 0;
+  justify-content: space-between;
+  pointer-events: none;
 }
 
-.library-card .sidebar-header {
+.launcher[hidden] {
+  display: none;
+}
+
+.launcher-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease);
+  pointer-events: auto;
+}
+
+.launcher.is-open .launcher-scrim {
+  opacity: 1;
+}
+
+.launcher-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+  transition: transform .26s cubic-bezier(.2, .8, .2, 1);
+}
+
+.launcher-library {
+  width: 360px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  transform: translateX(-100%);
+}
+
+.launcher-settings {
+  width: min(980px, calc(100vw - 360px - 48px));
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+}
+
+.launcher.is-open .launcher-library,
+.launcher.is-open .launcher-settings {
+  transform: none;
+}
+
+.launcher-pane-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.launcher-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.launcher-titles h3 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.launcher-pane-head .ic-actions {
+  margin-left: 0;
+}
+
+.launcher .launch-context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-height: 0;
+}
+
+.launcher-search {
+  margin: var(--space-3) var(--space-4);
+  width: auto;
+}
+
+.launcher-search #model-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+  font-size: var(--fs-md);
+}
+
+/* The rail's Launch entry is a button (it opens the launcher), styled as a link */
+button.rail-item {
+  width: 100%;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.launcher #model-list {
+  flex: 1;
+  overflow-y: auto;
+  max-height: none;
+  padding: 0 var(--space-3) var(--space-4);
+}
+
+.launcher-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5) 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ---- Launcher library: rows grouped by repository ------------------------ */
+.launcher #model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.launcher #model-list .lm-row,
+.launcher #model-list .lm-group-head {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px 6px 6px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.launcher #model-list .lm-row:hover,
+.launcher #model-list .lm-group-head:hover {
+  background: var(--surface-2);
+}
+
+.launcher #model-list .lm-row.selected {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+.launcher #model-list .lm-row:focus-visible,
+.launcher #model-list .lm-group-head:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.lm-star {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--text-subtle);
+  font-size: 11px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.lm-star:hover {
+  color: var(--warning);
+}
+
+.lm-star.is-on,
+.lm-fav {
+  color: var(--warning);
+}
+
+.lm-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lm-name {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lm-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lm-quant {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  color: var(--accent);
+}
+
+.lm-quant-pill {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+
+.lm-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.lm-size {
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+}
+
+.lm-vision {
+  color: var(--info);
+}
+
+.lm-engine,
+.lm-parts,
+.lm-count {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.lm-engine {
+  color: var(--accent);
+}
+
+.lm-chev {
+  font-size: 10px;
+  color: var(--text-subtle);
+  justify-self: center;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.lm-group.is-open .lm-chev {
+  transform: rotate(90deg);
+}
+
+.lm-children {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 17px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.lm-group.is-open .lm-children {
+  display: flex;
+}
+
+.lm-divider {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 10px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+}
+
+.launcher #model-list .lm-ghost {
+  cursor: default;
+  opacity: .7;
+}
+
+.lm-ghost-dl {
+  width: 26px;
+  height: 26px;
+}
+
+/* ---- Launch form: what is launched on top, then tabs ---------------------- */
+.launcher .lf-top {
+  padding-top: var(--space-1);
+}
+
+.launcher .lf-top .form-group {
+  padding-bottom: var(--space-3);
+}
+
+.lf-tabs {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: 3;
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 calc(-1 * var(--space-5)) var(--space-5);
+  padding: 0 var(--space-5);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lf-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lf-tab[hidden] {
+  display: none;
+}
+
+.lf-tab i {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.lf-tab:hover {
+  color: var(--text);
+}
+
+.lf-tab.is-active {
+  color: var(--text);
+}
+
+.lf-tab.is-active i {
+  color: var(--accent);
+}
+
+.lf-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.lf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.lf-dot[hidden] {
+  display: none;
+}
+
+.lf-panel[hidden] {
+  display: none;
+}
+
+/* Sections inside a tab: no boxes, a title row, quieter help text */
+.launcher .launch-settings-section {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  margin-bottom: var(--space-4);
+}
+
+.launcher .lf-panel > .launch-settings-section + .launch-settings-section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.launcher .launch-settings-section-header {
+  min-height: 28px;
+}
+
+.launcher .launch-settings-section-header h3 {
+  font-size: var(--fs-lg);
+}
+
+.launcher .launch-settings-section-header.anti-loop-subheader {
+  margin-top: var(--space-5);
+}
+
+.launcher .launch-settings-section-header.anti-loop-subheader h4 {
+  font-size: var(--fs-md);
+}
+
+.launcher .launch-settings-section .hint-text,
+.launcher .launch-settings-section > p,
+.launcher .launch-settings-reveal-inner > p {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  max-width: 78ch;
+  line-height: 1.55;
+}
+
+.launcher .launch-section-grid,
+.launcher .lf-panel.form-grid {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  column-gap: var(--space-4);
+}
+
+.launcher .launch-inline-settings-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.launcher .launch-toggle-table {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   padding: var(--space-3) var(--space-4);
 }
 
-#model-search {
-  margin: 0 var(--space-4) var(--space-3);
-  width: auto;
+/* Some form groups are display:flex, which beats the hidden attribute; the
+   form toggles `hidden` to show and hide fields, so make it win. */
+#launch-form [hidden] {
+  display: none !important;
+}
+
+/* The form fills the pane so its actions sit at the bottom even on a short tab */
+.launcher-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.launcher #launch-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.launcher #launch-form > .form-actions-split {
+  margin-top: auto;
+}
+
+/* Alignment inside the tabs: every field fills its grid cell, info icons sit
+   right after their label, and a wrapper around one optional field (Loop
+   Count) doesn't hold a grid cell of its own while that field is hidden. */
+.grid-passthrough {
+  display: contents;
+}
+
+.launcher .launch-settings-input,
+.launcher .launch-settings-select,
+.launcher .launch-inline-settings-grid input,
+.launcher .launch-inline-settings-grid select {
+  width: 100%;
+  min-width: 0;
+}
+
+.launcher .label-row {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.launcher .label-row > label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.launcher .label-row .muted {
+  color: var(--text-subtle);
+  font-weight: 400;
+}
+
+/* Vision's toggles sit with their help text, unboxed (the Server tab's
+   feature toggles keep their panel) */
+.launcher .launch-toggle-table.mmproj-toggle-table {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: var(--space-3) 0 var(--space-1);
+}
+
+/* Launch / Save stay in reach at the bottom of the scrolling form */
+.launcher .form-actions-split {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: var(--space-4) calc(-1 * var(--space-5)) 0;
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-subtle);
+}
+
+body.launcher-open {
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .launcher {
+    flex-direction: column;
+    overflow-y: auto;
+    pointer-events: auto;
+    background: var(--surface-1);
+  }
+
+  .launcher-library,
+  .launcher-settings {
+    width: 100%;
+    transform: none;
+    box-shadow: none;
+    border: 0;
+  }
+
+  .launcher-library {
+    max-height: 45vh;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .launcher-settings {
+    flex: none;
+  }
+
+  .launcher-body {
+    overflow: visible;
+  }
+}
+
+/* ---- Download rows (Models page and the dashboard) ----------------------- */
+.dl-list {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.dl-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dl-row:last-child {
+  border-bottom: 0;
+}
+
+.dl-row-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  font-size: 14px;
+}
+
+.dl-row.is-completed .dl-row-icon { color: var(--accent); }
+.dl-row.is-failed .dl-row-icon { color: var(--danger); }
+.dl-row.is-paused .dl-row-icon,
+.dl-row.is-queued .dl-row-icon { color: var(--warning); }
+
+.dl-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dl-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dl-row-name {
   font-size: var(--fs-md);
-  padding: 8px 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
-#model-list {
-  padding: 0 var(--space-3) var(--space-4);
-  max-height: min(65vh, 720px);
+.dl-row-title .node-badge {
+  margin-left: 0;
+  flex-shrink: 0;
 }
 
-/* ---- Downloads card ------------------------------------------------------ */
-.downloads-card .sidebar-section {
-  border-top: none;
-  box-shadow: none;
-  background: transparent;
+.dl-row-sub,
+.dl-row-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-#downloads-panel {
-  min-height: 0;
-  max-height: none;
-  padding: var(--space-2) 0 0;
+.dl-row-meta {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-row-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 3px;
+}
+
+.dl-row-progress .meter-track {
+  flex: 1;
+}
+
+.dl-row-progress .meter-fill {
+  background: var(--accent);
+}
+
+.dl-row.is-paused .dl-row-progress .meter-fill {
+  background: var(--warning);
+}
+
+.dl-row-pct {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 3em;
+  text-align: right;
+}
+
+.dl-row-error {
+  font-size: var(--fs-xs);
+  color: var(--danger);
+}
+
+.dl-row-status {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.dl-row.is-downloading .dl-row-status,
+.dl-row.is-moving .dl-row-status,
+.dl-row.is-completed .dl-row-status { color: var(--accent); }
+.dl-row.is-failed .dl-row-status { color: var(--danger); }
+.dl-row.is-paused .dl-row-status,
+.dl-row.is-queued .dl-row-status { color: var(--warning); }
+
+.dl-row .ic-actions {
+  margin-left: 0;
+}
+
+/* ---- Models page: library list + drawer ---------------------------------- */
+/* Columns: star | model | engine | quant | capability | size */
+.lib-row,
+.lib-head {
+  grid-template-columns: 22px minmax(0, 1fr) 150px 90px 150px 80px;
+}
+
+.lib-head {
+  display: grid;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.lib-th {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lib-th i {
+  font-size: 9px;
+  opacity: .5;
+}
+
+.lib-th:hover,
+.lib-th.is-sorted {
+  color: var(--text);
+}
+
+.lib-th.is-sorted i {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.lib-th.is-right {
+  justify-content: flex-end;
+}
+
+.lib-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.lib-cell.is-right {
+  justify-content: flex-end;
+}
+
+.lib-cell .badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-xs);
+  background: var(--surface-2);
+}
+
+.lib-quant {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+
+.lib-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.lib-cap i {
+  font-size: 11px;
+  width: 12px;
+  text-align: center;
+}
+
+.lib-cap.is-vision,
+.lib-cap.is-projector {
+  color: var(--info);
+}
+
+.lib-cap.is-unpaired {
+  color: var(--warning);
+}
+
+.lib-cap small {
+  font-size: var(--fs-xs);
+  opacity: .8;
+}
+
+.lib-size {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lib-dash {
+  color: var(--text-subtle);
+}
+
+/* A projector listed under its model (default sort) */
+.lib-row.is-child .log-row-main {
+  padding-left: var(--space-4);
+  position: relative;
+}
+
+.lib-row.is-child .log-row-main::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  bottom: 50%;
+  width: 8px;
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+
+.lib-row .log-row-title .lib-tag {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.lib-row-star {
+  color: var(--text-subtle);
+  text-align: center;
+  font-size: 12px;
+}
+
+.lib-row-star.is-on {
+  color: var(--warning);
+}
+
+.lib-row-file {
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+  margin-left: 6px;
+}
+
+
+.lib-row.is-ghost,
+.lib-row.is-archived {
+  opacity: .65;
+}
+
+.lib-group {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lib-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.lib-tag.is-quant { color: var(--accent); }
+.lib-tag.is-vision { color: var(--info); }
+.lib-tag.is-strata { color: var(--accent); border-color: var(--accent-border); }
+
+.lib-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lib-ghost-note {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.lib-sec h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+}
+
+.lib-sec p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-md);
+}
+
+.lib-kv {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: 6px 0;
+  font-size: var(--fs-md);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lib-kv:last-child {
+  border-bottom: 0;
+}
+
+.lib-kv > span:first-child {
+  color: var(--text-muted);
+}
+
+.lib-kv > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lib-kv a {
+  color: var(--accent);
+}
+
+.lib-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.lib-muted {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.lib-pair .mmproj-pair select {
+  max-width: none;
+}
+
+.lib-drawer-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.lib-drawer-foot:empty {
+  display: none;
+}
+
+.lib-foot-spacer {
+  flex: 1;
+}
+
+#lib-drawer-star.is-active {
+  color: var(--warning);
+}
+
+@media (min-width: 1400px) {
+  #view-models.has-drawer {
+    margin-right: 560px;
+  }
+
+  #view-models.has-drawer .lib-row,
+  #view-models.has-drawer .lib-head {
+    grid-template-columns: 22px minmax(0, 1fr) 90px 130px 72px;
+  }
+
+  #view-models.has-drawer .lib-col-engine {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .lib-row,
+  .lib-head {
+    grid-template-columns: 22px minmax(0, 1fr) 90px 130px 72px;
+  }
+
+  .lib-col-engine {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .lib-row,
+  .lib-head {
+    grid-template-columns: 22px minmax(0, 1fr) 80px 64px;
+  }
+
+  .lib-col-cap {
+    display: none;
+  }
+
+  .dl-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .dl-row-status {
+    display: none;
+  }
 }
 
 /* ---- Settings view: vertical tab list ------------------------------------

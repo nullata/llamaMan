@@ -6,14 +6,6 @@
 const refreshModelsBtn = document.getElementById('btn-refresh-models');
 if (refreshModelsBtn) refreshModelsBtn.addEventListener('click', loadModels);
 
-// Downloads sidebar section toggle
-const dlSectionToggle = document.getElementById('dl-section-toggle');
-if (dlSectionToggle) dlSectionToggle.addEventListener('click', () => {
-  const panel = document.getElementById('downloads-panel');
-  const collapsed = panel.classList.toggle('hidden');
-  dlSectionToggle.classList.toggle('collapsed', collapsed);
-  saveSectionState('downloads', collapsed);
-});
 
 const modelSearch = document.getElementById('model-search');
 if (modelSearch) modelSearch.addEventListener('input', renderModels);

@@ -19,6 +19,10 @@
   let dateFilter = '';          // 'YYYY-MM-DD', local calendar day
   let search = '';
   let openId = null;            // conversation shown in the drawer
+  let lastListJson = '';        // skip re-rendering when nothing changed
+  let lastStatsJson = '';
+  let knownIds = null;          // ids seen so far, to flag newly arrived conversations
+  let freshIds = new Set();
 
   // ---- formatting ----
   const esc = (s) => escHtml(String(s == null ? '' : s));
@@ -63,6 +67,9 @@
       const res = await apiFetch('/api/request-log/stats' + q);
       if (!res) return;
       const d = await res.json();
+      const json = JSON.stringify(d);
+      if (json === lastStatsJson) return;
+      lastStatsJson = json;
 
       const banner = $('log-recording-banner');
       banner.hidden = !!d.recording;
@@ -163,7 +170,8 @@
       const tokens = (c.prompt_tokens || 0) + (c.completion_tokens || 0);
       const turns = Number(c.turn_count) || 0;
       const title = c.title ? esc(c.title) : '<span class="log-untitled">(no prompt text)</span>';
-      return `<button type="button" class="log-row${c.conversation_id === openId ? ' is-open' : ''}" data-id="${esc(c.conversation_id)}">
+      const cls = (c.conversation_id === openId ? ' is-open' : '') + (freshIds.has(c.conversation_id) ? ' is-fresh' : '');
+      return `<button type="button" class="log-row${cls}" data-id="${esc(c.conversation_id)}">
         <span class="log-row-main">
           <span class="log-row-title">${title}</span>
           <span class="log-row-model">${esc(c.model || 'unknown model')}</span>
@@ -180,9 +188,32 @@
       const res = await apiFetch('/api/request-log/conversations?limit=200');
       if (!res) return;
       const list = await res.json();
+      const json = JSON.stringify(list);
+      if (json === lastListJson) return;   // nothing new: leave the DOM alone
+      lastListJson = json;
+      const prev = new Map(conversations.map(c => [c.conversation_id, c]));
       conversations = Array.isArray(list) ? list : [];
+
+      // Briefly highlight conversations that arrived while the page was open.
+      const ids = conversations.map(c => c.conversation_id);
+      freshIds = knownIds ? new Set(ids.filter(id => !knownIds.has(id))) : new Set();
+      knownIds = new Set(ids);
+      if (freshIds.size) setTimeout(() => {
+        freshIds = new Set();
+        document.querySelectorAll('#log-conversations .log-row.is-fresh').forEach(r => r.classList.remove('is-fresh'));
+      }, 2500);
+
       populateModelFilter();
       renderConversations();
+      if (openId) {
+        updateNav();
+        // The open conversation got new turns: reload it in place.
+        const before = prev.get(openId);
+        const now = conversations.find(c => c.conversation_id === openId);
+        if (before && now && (before.turn_count !== now.turn_count || before.last_seen_at !== now.last_seen_at)) {
+          openConversation(openId, { keepScroll: true });
+        }
+      }
     } catch (e) { /* keep what is shown */ }
   }
 
@@ -218,15 +249,19 @@
     $('log-drawer-next').disabled = i < 0 || i >= shown.length - 1;
   }
 
-  async function openConversation(cid) {
+  async function openConversation(cid, opts = {}) {
+    const refreshing = !!opts.keepScroll && openId === cid;
     openId = cid;
     setDrawerOpen(true);
     updateNav();
     const conv = conversations.find(c => c.conversation_id === cid) || {};
     $('log-drawer-title').textContent = conv.title || 'Conversation';
-    $('log-drawer-sub').textContent = conv.model || '';
+    if (!refreshing) $('log-drawer-sub').textContent = conv.model || '';
     const body = $('log-drawer-body');
-    body.innerHTML = '<div class="log-empty">Loading…</div>';
+    // A live refresh keeps the reader's place; at the bottom, follow new turns.
+    const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+    const scrollTop = body.scrollTop;
+    if (!refreshing) body.innerHTML = '<div class="log-empty">Loading…</div>';
     try {
       const res = await apiFetch(`/api/request-log/conversations/${encodeURIComponent(cid)}`);
       if (!res || openId !== cid) return;
@@ -261,9 +296,9 @@
           ${chips ? `<div class="log-chips">${chips}</div>` : ''}
         </article>`;
       }).join('') || '<div class="log-empty">No turns in this conversation.</div>';
-      body.scrollTop = 0;
+      body.scrollTop = !refreshing ? 0 : (atBottom ? body.scrollHeight : scrollTop);
     } catch (e) {
-      body.innerHTML = '<div class="log-empty">Error loading this conversation.</div>';
+      if (!refreshing) body.innerHTML = '<div class="log-empty">Error loading this conversation.</div>';
     }
   }
 
@@ -287,6 +322,7 @@
       const data = await res.json().catch(() => ({}));
       toast(`Cleared ${fmtInt(data.cleared || 0)} request${data.cleared === 1 ? '' : 's'}`, 'success');
       setDrawerOpen(false);
+      lastListJson = ''; lastStatsJson = '';
       refresh(true);
     } catch (e) {
       toast('Failed to clear logs', 'error');
@@ -337,18 +373,23 @@
     else if (!typing && (e.key === 'k' || e.key === 'ArrowUp')) { e.preventDefault(); step(-1); }
   });
 
-  // Load when the view is shown and refresh every 10s while it stays shown.
-  // The list isn't refreshed while a conversation is open, so rows don't move
-  // under the reader.
-  function refresh(force) {
-    if (!force && !isVisible()) return;
-    loadStats();
-    if (force || !openId) loadConversations();
+  // Load when the view is shown, then every few seconds while it's shown and
+  // the tab is visible. Unchanged data is not re-rendered.
+  const REFRESH_MS = 3000;
+  let inFlight = false;
+  async function refresh(force) {
+    if (!force && (!isVisible() || document.visibilityState === 'hidden')) return;
+    if (inFlight) return;
+    inFlight = true;
+    try { await Promise.all([loadStats(), loadConversations()]); } finally { inFlight = false; }
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isVisible()) refresh(true);
+  });
   window.addEventListener('hashchange', () => {
     if (/^#\/logging\b/.test(location.hash)) refresh(true);
     else setDrawerOpen(false);
   });
   if (/^#\/logging\b/.test(location.hash)) refresh(true);
-  setInterval(refresh, 10000);
+  setInterval(refresh, REFRESH_MS);
 })();

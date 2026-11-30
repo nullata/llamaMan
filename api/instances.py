@@ -84,6 +84,8 @@ def _public_instance(inst: dict) -> dict:
     server_port = inst.get("_internal_port") if inst.get("_internal_port") is not None else inst.get("port")
     if web_path and server_port is not None:
         d["web_ui"] = {"port": int(server_port), "path": web_path}
+    from proxy import inflight_count
+    d["in_flight"] = inflight_count(inst["id"])
     gate = get_gate(inst["id"])
     if gate:
         d["queue"] = {

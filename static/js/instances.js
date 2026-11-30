@@ -311,7 +311,8 @@ async function openInstanceConfig(modelPath, nodeId) {
 
 // Serving a request right now (its queue reports active slots in use).
 function instanceBusy(inst) {
-  return inst.status === 'healthy' && !!(inst.queue && inst.queue.active > 0);
+  if (inst.status !== 'healthy') return false;
+  return (inst.in_flight || 0) > 0 || !!(inst.queue && inst.queue.active > 0);
 }
 
 function _agoShort(ts) {
@@ -381,16 +382,22 @@ function instanceCardHtml(inst) {
     ${_instMetric(s.model_load_time_s, 's', 'load')}
   </div>`;
 
+  // Queue (instances with a concurrency limit): the bar is slots in use; the
+  // text adds requests waiting for one. Amber when every slot is busy, red
+  // once requests are queuing.
   const q = inst.queue;
   let queue = '';
-  if (q && live) {
-    const qPct = q.max_queue_depth > 0 ? clampPercent((q.queued / q.max_queue_depth) * 100) : 0;
-    const qColor = qPct > 80 ? 'var(--danger)' : qPct > 50 ? 'var(--warning)' : 'var(--accent)';
-    queue = `<div class="meter">
-      <span class="meter-label">Queue</span>
-      <div class="meter-track"><div class="meter-fill" style="width:${qPct}%;background:${qColor};"></div></div>
-      <span class="meter-text">${q.active}/${q.max_concurrent} active · ${q.queued} queued</span>
+  if (q && live && q.max_concurrent > 0) {
+    const pct = clampPercent((q.active / q.max_concurrent) * 100);
+    const color = q.queued > 0 ? 'var(--danger)' : q.active >= q.max_concurrent ? 'var(--warning)' : 'var(--accent)';
+    const waiting = q.queued > 0 ? ` · <span class="ic-queue-waiting">${q.queued} waiting</span>` : '';
+    queue = `<div class="meter" title="Max ${q.max_concurrent} at once, up to ${q.max_queue_depth} may wait">
+      <span class="meter-label">Slots</span>
+      <div class="meter-track"><div class="meter-fill" style="width:${pct}%;background:${color};"></div></div>
+      <span class="meter-text">${q.active} of ${q.max_concurrent} busy${waiting}</span>
     </div>`;
+  } else if (live && (inst.in_flight || 0) > 0) {
+    queue = `<div class="ic-inflight"><i class="fa-solid fa-arrow-right-arrow-left"></i> ${inst.in_flight} request${inst.in_flight === 1 ? '' : 's'} in progress</div>`;
   }
 
   const resources = live ? formatResourceLine(containerStats[inst.id] || null) : '';
@@ -1085,10 +1092,15 @@ async function submitLaunchForm(btn, status) {
 const launchForm = document.getElementById('launch-form');
 if (launchForm) launchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await submitLaunchForm(
+  const result = await submitLaunchForm(
     document.getElementById('btn-launch'),
     document.getElementById('launch-status'),
   );
+  // Launched: close the launcher and show the dashboard, where it appears.
+  if (result && result.launched && typeof closeLauncher === 'function') {
+    closeLauncher();
+    if (typeof gotoView === 'function') gotoView('dashboard');
+  }
 });
 
 const quickLaunchBtn = document.getElementById('btn-quick-launch');

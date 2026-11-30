@@ -31,7 +31,7 @@ function setDashNodeFilter(nodeId) {
 }
 
 function _dashFilterChips(nodes) {
-  const node = nodes.find(n => n.id === window.dashNodeFilter);
+  const node = window.dashNodeFilter ? nodes.find(n => n.id === window.dashNodeFilter) : null;
   ['dash-gpus-filter', 'dash-inst-filter'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -288,9 +288,13 @@ if (dashSearchInput) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       // The Logging view has its own search; everywhere else goes to the dashboard's.
+      // In the launcher, its library search; on Logging and Models, their own.
       const view = (typeof currentView === 'function') ? currentView() : 'dashboard';
-      const target = view === 'logging' ? document.getElementById('log-search') : dashSearchInput;
-      if (view !== 'logging' && view !== 'dashboard') gotoView('dashboard');
+      const own = { logging: 'log-search', models: 'lib-search' }[view];
+      const launcherOpen = typeof isLauncherOpen === 'function' && isLauncherOpen();
+      const target = launcherOpen ? document.getElementById('model-search')
+        : own ? document.getElementById(own) : dashSearchInput;
+      if (!launcherOpen && !own && view !== 'dashboard') gotoView('dashboard');
       setTimeout(() => { target.focus(); target.select(); }, 0);
     }
   });

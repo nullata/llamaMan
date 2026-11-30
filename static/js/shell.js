@@ -10,12 +10,10 @@
 // views never interrupts in-flight work like a model hash or a download.
 // -------------------------------------------------------------------------
 
-const VIEWS = ['dashboard', 'launch', 'models', 'downloads', 'settings', 'logging'];
+const VIEWS = ['dashboard', 'models', 'settings', 'logging'];
 const VIEW_TITLES = {
   dashboard: 'Dashboard',
-  launch: 'Launch Instance',
-  models: 'Model Library',
-  downloads: 'Downloads',
+  models: 'Models',
   settings: 'Settings',
   logging: 'Request Logging',
 };
@@ -26,19 +24,32 @@ function currentView() {
   return VIEWS.includes(v) ? v : 'dashboard';
 }
 
-// The Instances page moved into the dashboard: old #/instances links land
-// on the dashboard's Instances section.
+// Pages that were folded into others. Old links keep working:
+//   #/instances -> the dashboard's Instances section
+//   #/downloads -> the Models page's Downloads section
+//   #/launch    -> the launcher, over the page that was open
+let _lastView = 'dashboard';
 function redirectLegacyViews() {
-  if (/^#\/instances\b/.test(window.location.hash || '')) {
-    history.replaceState(null, '', '#/dashboard');
-    showView('dashboard');
-    setTimeout(() => document.getElementById('dash-instances-section')?.scrollIntoView(), 0);
+  const hash = window.location.hash || '';
+  const land = (view, sectionId) => {
+    history.replaceState(null, '', `#/${view}`);
+    showView(view);
+    if (sectionId) setTimeout(() => document.getElementById(sectionId)?.scrollIntoView(), 0);
+    return true;
+  };
+  if (/^#\/instances\b/.test(hash)) return land('dashboard', 'dash-instances-section');
+  if (/^#\/downloads\b/.test(hash)) return land('models', 'lib-downloads-section');
+  if (/^#\/launch\b/.test(hash)) {
+    land(_lastView);
+    if (typeof openLauncher === 'function') openLauncher();
     return true;
   }
   return false;
 }
 
 function showView(view) {
+  _lastView = view;
+  if (typeof closeLauncher === 'function') closeLauncher();
   document.querySelectorAll('.view').forEach(sec => {
     sec.hidden = sec.dataset.view !== view;
   });
@@ -56,6 +67,10 @@ window.addEventListener('hashchange', () => { if (!redirectLegacyViews()) showVi
 
 // Deep-link helper used by other modules (e.g. "Use" on a finished download).
 function gotoView(view) {
+  if (view === 'launch') {  // not a page any more: the launcher opens over this one
+    if (typeof openLauncher === 'function') openLauncher();
+    return;
+  }
   if (window.location.hash === `#/${view}`) showView(view);
   else window.location.hash = `#/${view}`;
 }
