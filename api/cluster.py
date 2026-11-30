@@ -43,6 +43,13 @@ _LOCAL_MODELS_TTL = 30.0
 _local_models_cache = {"at": 0.0, "data": []}
 
 
+def refresh_local_models_snapshot() -> None:
+    """Rebuild the shared model list and publish it now, so peers see a change
+    (an mmproj pairing) on their next poll rather than up to the TTL later."""
+    _local_models_cache["at"] = 0.0
+    publish_cluster_heartbeat()
+
+
 # "alias_wake": a group alias sent here is served even when the member isn't
 # healthy yet (api.llamaman._serve_alias_member).
 NODE_FEATURES = ("alias_wake",)

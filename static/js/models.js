@@ -344,6 +344,8 @@ async function saveMmprojPair(path, choice) {
   } catch (e) {
     toast('Could not save the pairing', 'error');
   }
+  // A peer's list comes from its cluster snapshot, which it has just republished.
+  if (typeof loadClusterNodes === 'function') await loadClusterNodes();
   await loadModels();
 }
 

@@ -371,6 +371,10 @@ def api_preset_patch(model_path):
 
     storage.save_preset(model_path, preset)
     invalidate_alias_cache()
+    if PAIR_KEY in body:
+        # Pairings are in the model list peers read from this node's snapshot.
+        from api.cluster import refresh_local_models_snapshot
+        refresh_local_models_snapshot()
     return jsonify({"status": "saved"})
 
 
