@@ -4,9 +4,9 @@
 
 # <img src="https://raw.githubusercontent.com/nullata/llamaMan/4d17202d108547537c0dbc13083794274b491fd3/static/images/logo.svg" alt="logo" width="24"> llamaMan
 
-**What it is.** A browser UI + API front-end for running multiple [llama.cpp](https://github.com/ggml-org/llama.cpp) server instances from one Docker container. Ollama-compatible proxy so it drops in for [Open WebUI](https://github.com/open-webui/open-webui).
+llamaMan is an orchestration engine for local inference servers. It launches, sleeps, wakes and evicts [llama.cpp](https://github.com/ggml-org/llama.cpp) and Strata (NVIDIA/AMD) containers on one machine or several, and puts them all behind one Ollama- and OpenAI-compatible endpoint — it drops in for [Open WebUI](https://github.com/open-webui/open-webui).
 
-**What's different.** llamaMan has **no llama.cpp code and no GPU dependency** - it spawns `ghcr.io/ggml-org/llama.cpp:server-*` containers as siblings over the Docker socket. Every launch knob (spec-decoding, MoE offload, KV quant, flash-attn, load-mode, mmproj, PDF input) is a first-class UI field, and multi-node deployments can share a queue across heterogeneous hardware. Update llama.cpp without touching llamaMan: pull a newer `server-*` image from Settings → Docker Images.
+It has no inference code and no GPU dependency of its own: engines run as sibling containers over the Docker socket, so upgrading llama.cpp means pulling a newer `server` image. Requests for a model that isn't running start or wake it on demand, and when you hit your limit on concurrently loaded models, the one idle longest is evicted to make room. With clustering turned on, nodes share state through a common database and heartbeats, and a request for a queue group goes to the least-loaded awake member on any node — if its local queue backs up, it moves to a peer with free capacity.
 
 Full docs and source: **[github.com/nullata/llamaman](https://github.com/nullata/llamaman)**
 
@@ -64,6 +64,8 @@ docker run -d \
   --restart unless-stopped \
   nullata/llamaman:latest
 ```
+
+The same image is also published to GitHub's registry as `ghcr.io/nullata/llamaman:latest` (and `:<version>`), for hosts where Docker Hub's pull rate limits are a problem. Substitute it wherever `nullata/llamaman` appears below.
 
 `LLAMAMAN_NODE_NAME` is **required** - the container refuses to start without it. Pick it once and keep it (changing later orphans stored state). See the full env-var list below.
 
@@ -165,6 +167,8 @@ open-webui:
 ```
 
 Models are listed by GGUF filename stem; set a per-model **Display Name** to have OpenWebUI show/accept a friendly name instead. In a cluster, live shared-queue group aliases on nodes that can receive traffic are advertised as selectable models too, so a client can send the alias and have it routed to the least-loaded awake member. Group context length is reported as the **min across those live members**, and any node answers `/api/show` / `/v1/models` for a group even when it has no local member of it - so OpenWebUI sees the truthful runtime ctx instead of falling back to its built-in default.
+
+**Reranker for hybrid search:** launch a reranker GGUF (e.g. `bge-reranker-v2-m3`) with `--reranking` in Extra Args, then set OpenWebUI's external reranker URL to `http://llamaman:42069/v1/rerank` with the same API key. Requests are routed by `model` and auto-start the instance, like embeddings (`/rerank` and `/v1/reranking` work too).
 
 ## Persistent State
 

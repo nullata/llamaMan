@@ -65,7 +65,7 @@
 
 下载请求体：`{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`。留空 `filename` 会拉取整个仓库。
 
-实例和预设支持可选的 `engine`（默认 `llamacpp`，或 `strata`；可从 `/strata/...` 模型路径推断），对于 Strata 还支持 `strata_vision`（`no`/`yes`/`cpu`）、`strata_kv`（`""`/`int8`/`q4_0`/`k8v4`）和 `strata_low_ram`（`auto`/`on`/`off`）。Qwen3.6-35B-A3B 还支持 `strata_parallel`（`1` 到 `8`，默认 `1`），其他 Strata 系列会拒绝大于 `1` 的值。Strata 模型路径为虚拟路径：`/strata/<family>-<SIZE>`，例如 `PUT /api/presets/strata/qwen-IQ2_XS`。参见 [Strata](STRATA.md)。
+实例和预设支持可选的 `engine`（默认 `llamacpp`，或 `strata`；可从 `/strata/...` 模型路径推断），对于 Strata 还支持 `strata_vision`（`no`/`yes`/`cpu`）、`strata_kv`（`""`/`int8`/`q4_0`/`k8v4`）、`strata_low_ram`（`auto`/`on`/`off`）、`strata_layer_split`（留空 = auto，或后续每块 GPU 起始的层，例如 `18` 或 `16,32`）、`strata_watchdog_s` / `strata_watchdog_io_s`（整数秒；留空 = Strata 默认值，`0` = 关闭）以及 `strata_route_tail_skip`（`0` = 关闭，默认，或 `1`-`9`；不适用于 Qwen3.6-35B-A3B 和 Inkling-2-Mini）。Qwen3.6-35B-A3B 还支持 `strata_parallel`（`1` 到 `8`，默认 `1`），Inkling-2-Mini 支持 `1` 到 `64`；其他 Strata 系列会拒绝大于 `1` 的值。从 Inkling-2-Mini 的 `.strata` 文件启动时默认使用 `strata`，并拒绝 `llamacpp`。Strata 模型路径为虚拟路径：`/strata/<family>-<SIZE>`，例如 `PUT /api/presets/strata/qwen-IQ2_XS`。参见 [Strata](STRATA.md)。
 
 <a id="model-errors-on-inference-routes"></a>
 ## 推理路由上的模型错误
@@ -100,5 +100,6 @@
 
 Ollama：`/api/tags`、`/api/version`、`/api/show`、`/api/ps`、`/api/chat`、`/api/generate`（chat/generate 会自动按需启动）。
 OpenAI：`/v1/models`、`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`（chat 会自动按需启动）。在集群中，`/v1/embeddings` 与其他推理路由一样在节点间路由。
+Rerank：`/v1/rerank`（也可用 `/rerank`、`/v1/reranking`），与 `/v1/embeddings` 一样按 `model` 路由并自动启动。实例必须以 `--reranking` 运行 llama-server（例如在 Extra Args 中加入 `--reranking`）；否则会返回 llama-server 自身的 501 错误。
 决策模型：`/v1/systemone`（自动启动）- 参见[决策模型](MODELS.md#decision-models)。
 知识库：`/api/kb/*`（仅限管理员）及 MCP endpoint `/mcp/knowledge` - 参见[知识库与 MCP](KNOWLEDGE-BASE.md)。集群节点间 endpoint 使用 `X-Cluster-Secret` - 参见[集群](CLUSTERING.md)。

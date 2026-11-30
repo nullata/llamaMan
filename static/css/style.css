@@ -202,6 +202,26 @@ header span {
   word-break: break-all;
 }
 
+.model-item .model-repo {
+  display: block;
+}
+
+.model-item-paired {
+  margin-left: 16px;
+}
+
+.mmproj-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.mmproj-pair select {
+  flex: 1;
+  min-width: 0;
+}
+
 .model-item .badges {
   display: flex;
   gap: 4px;
@@ -1412,6 +1432,58 @@ select option {
   width: min(480px, 95vw);
 }
 
+/* ---- Release notes ---- */
+.app-footer-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app-footer-link:hover {
+  text-decoration: underline;
+}
+
+.release-notes-logo {
+  width: min(280px, 70%);
+  margin: 14px auto 0;
+  flex-shrink: 0;
+}
+
+.release-notes-repo {
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.release-notes-repo a {
+  color: inherit;
+}
+
+.release-notes-body {
+  line-height: 1.5;
+}
+
+.release-notes-body h4 {
+  margin: 12px 0 6px;
+  font-weight: 700;
+  color: var(--accent, inherit);
+}
+
+.release-notes-body strong {
+  font-weight: 700;
+}
+
+.release-notes-body ul {
+  padding-left: 20px;
+}
+
+.release-notes-body li {
+  margin-bottom: 8px;
+}
+
 /* ---- Log Modal ---- */
 .modal-overlay {
   display: none;
@@ -1625,13 +1697,16 @@ select option {
 }
 
 /* ---- Toast ---- */
-/* Sits below the header (~65px tall = 18+28+18+1) so it never covers the
-   nav links on the right. Reported on /logging where the "Dashboard" link
-   is the only way back and a toast blocked it for the whole 4s lifetime;
-   the same overlap exists on every page that includes #toast-container. */
+/* Sits below the header so it never covers the nav links on the right.
+   Reported on /logging where the "Dashboard" link is the only way back and
+   a toast blocked it for the whole 4s lifetime; the same overlap exists on
+   every page that includes #toast-container. --toast-top is set by
+   updateToastTop() in utils.js from the header's measured bottom edge, so
+   it tracks the real nav height (which can grow when it wraps on narrow
+   screens); the 80px fallback covers pages without a header. */
 #toast-container {
   position: fixed;
-  top: 80px;
+  top: var(--toast-top, 80px);
   right: 24px;
   display: flex;
   flex-direction: column;
@@ -2700,6 +2775,10 @@ body.login-page {
 }
 
 /* ---- Inference engines (static/js/engines.js) ---- */
+#loop-count-group[hidden] {
+  display: none;
+}
+
 [data-engine-only][hidden] {
   display: none !important;
 }
@@ -2825,6 +2904,9 @@ body.login-page {
 }
 .strata-image-card .form-actions {
   margin-top: 8px;
+}
+.strata-image-card[hidden] {
+  display: none;
 }
 
 /* ---- Model archive (static/js/archive.js) ---- */

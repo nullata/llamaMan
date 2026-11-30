@@ -130,8 +130,18 @@
   text-decoration: none;
 }
 
-.rail-footer a:hover {
+.rail-footer a:hover,
+.rail-footer .app-footer-link:hover {
   color: var(--text);
+}
+
+.rail-footer .app-footer-link {
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.rail-footer .app-footer-link:hover {
+  text-decoration: none;
 }
 
 /* Collapsed rail: icon-only strip. Labels/badges hide; the footer keeps

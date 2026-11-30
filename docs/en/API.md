@@ -63,7 +63,7 @@ Boundary quirks worth pinning:
 
 Download body: `{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`. Blank `filename` pulls the full repo.
 
-Instances and presets take an optional `engine` (`llamacpp` default, or `strata`; inferred from a `/strata/...` model path) plus, for Strata, `strata_vision` (`no`/`yes`/`cpu`), `strata_kv` (`""`/`int8`/`q4_0`/`k8v4`) and `strata_low_ram` (`auto`/`on`/`off`). Qwen3.6-35B-A3B also takes `strata_parallel` (`1` to `8`, default `1`), which any other Strata family refuses above `1`. Strata model paths are virtual: `/strata/<family>-<SIZE>`, e.g. `PUT /api/presets/strata/qwen-IQ2_XS`. See [Strata](STRATA.md).
+Instances and presets take an optional `engine` (`llamacpp` default, or `strata`; inferred from a `/strata/...` model path) plus, for Strata, `strata_vision` (`no`/`yes`/`cpu`), `strata_kv` (`""`/`int8`/`q4_0`/`k8v4`) `strata_low_ram` (`auto`/`on`/`off`), `strata_layer_split` (empty = auto, or the layer each later GPU starts at, e.g. `18` or `16,32`), `strata_watchdog_s` / `strata_watchdog_io_s` (whole seconds; empty = Strata's default, `0` = off) and `strata_route_tail_skip` (`0` = off, the default, or `1`-`9`; not for Qwen3.6-35B-A3B or Inkling-2-Mini). Qwen3.6-35B-A3B also takes `strata_parallel` (`1` to `8`, default `1`) and Inkling-2-Mini takes it from `1` to `64`; any other Strata family refuses it above `1`. A launch from an Inkling-2-Mini `.strata` file defaults to `strata`, and `llamacpp` is refused for it. Strata model paths are virtual: `/strata/<family>-<SIZE>`, e.g. `PUT /api/presets/strata/qwen-IQ2_XS`. See [Strata](STRATA.md).
 
 ## Model errors on inference routes
 
@@ -97,5 +97,6 @@ A model that simply isn't known returns `model '<name>' not found`, as `500` on 
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate auto-start).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat auto-starts). In a cluster, `/v1/embeddings` routes across nodes like the other inference routes.
+Rerank: `/v1/rerank` (also `/rerank`, `/v1/reranking`), routed by `model` like `/v1/embeddings` and auto-started. The instance must run llama-server with `--reranking` (e.g. Extra Args `--reranking`); otherwise llama-server's own 501 error is returned.
 Decision models: `/v1/systemone` (auto-starts) - see [Decision Models](MODELS.md#decision-models).
 Knowledge base: `/api/kb/*` (admin-only) and the MCP endpoint `/mcp/knowledge` - see [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Cluster node-to-node endpoints use `X-Cluster-Secret` - see [Clustering](CLUSTERING.md).

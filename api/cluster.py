@@ -43,6 +43,13 @@ _LOCAL_MODELS_TTL = 30.0
 _local_models_cache = {"at": 0.0, "data": []}
 
 
+def refresh_local_models_snapshot() -> None:
+    """Rebuild the shared model list and publish it now, so peers see a change
+    (an mmproj pairing) on their next poll rather than up to the TTL later."""
+    _local_models_cache["at"] = 0.0
+    publish_cluster_heartbeat()
+
+
 # "alias_wake": a group alias sent here is served even when the member isn't
 # healthy yet (api.llamaman._serve_alias_member).
 NODE_FEATURES = ("alias_wake",)
@@ -60,6 +67,8 @@ def _local_models_snapshot() -> list[dict]:
         from config import MODELS_DIR
         models = discover_models(MODELS_DIR)
         models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
+        from core.mmproj_pairing import attach_mmproj_pairs
+        models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
         compact = []
         for m in models:
             entry = {
@@ -73,6 +82,9 @@ def _local_models_snapshot() -> list[dict]:
             # unknown model-entry keys are opaque to older peers.
             if m.get("engine_models"):
                 entry["engine_models"] = m["engine_models"]
+            for key in ("is_mmproj", "pairing", "pair_target", "paired_models", "mmproj_paths"):
+                if key in m:
+                    entry[key] = m[key]
             compact.append(entry)
     except Exception:
         compact = []
@@ -125,7 +137,7 @@ def build_local_snapshot() -> dict:
         kb_info = {"enabled": False, "mcp": False}
 
     # Engine availability, so a peer's UI only offers e.g. Strata on nodes
-    # with an NVIDIA GPU and STRATA_ENABLED. Published under "system" (it is
+    # with an NVIDIA or ROCm GPU and STRATA_ENABLED. Published under "system" (it is
     # a node capability, like the GPU list) rather than as a new top-level
     # key; consumers treat unknown keys as opaque, so older peers ignore it.
     try:

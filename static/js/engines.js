@@ -32,6 +32,13 @@ async function updateEngineSelect() {
   const sel = document.getElementById('f-engine');
   if (!sel) return;
   sel.value = launchEngine;
+  // A file only another engine reads (a .strata build): llama.cpp is not an option.
+  const llamaOpt = sel.querySelector('option[value="llamacpp"]');
+  const only = launchSelectedModel && launchSelectedModel.engine_only;
+  if (llamaOpt) {
+    llamaOpt.disabled = !!only && launchEngine !== 'llamacpp';
+    llamaOpt.title = only ? 'llama.cpp can\'t read this file; it runs on Strata only' : '';
+  }
   const opt = sel.querySelector('option[value="strata"]');
   if (!opt) return;
   // Not offered at all until the target node has the Strata image (an older
@@ -40,12 +47,13 @@ async function updateEngineSelect() {
   opt.hidden = !strataReady(info) && launchEngine !== 'strata';
   const m = launchSelectedModel;
   let reason = '';
-  if (!m) reason = 'Select a model first';
-  else if (!(m.engine_models && m.engine_models.strata)) reason = 'Strata runs only its recommended models (download one from the Strata settings)';
-  else {
-    if (!info) reason = 'Strata is unknown on the target node';
-    else if (!info.available) reason = info.reason || 'Strata is unavailable on the target node';
-  }
+  // With no model selected Strata stays selectable: the catalogue's Models
+  // button then opens freely, so you can browse and download Strata models
+  // without one already in the library. (Click the selected model again to
+  // get back to this state.)
+  if (!info) reason = 'Strata is unknown on the target node';
+  else if (!info.available) reason = info.reason || 'Strata is unavailable on the target node';
+  else if (m && !(m.engine_models && m.engine_models.strata)) reason = 'Strata runs only its recommended models - click the selected model to deselect it, then pick Strata and open its Models list';
   // Keep the current engine selectable even if it became unavailable, so the
   // form never shows a value it can't hold; the server re-checks on launch.
   opt.disabled = !!reason && launchEngine !== 'strata';
@@ -235,7 +243,7 @@ async function refreshStrataSection() {
     summary.textContent = parts.join(' · ');
   }
 
-  // An own-path family (Qwen3.6): its own context limit and requests at once;
+  // An own-path family (Qwen3.6, Inkling-2-Mini): its own context limit and requests at once;
   // KV, low-RAM and the layer split are Flash-Next settings it doesn't use.
   const own = !!m.own_path;
   const dl = document.getElementById('strata-context-options');
@@ -247,12 +255,15 @@ async function refreshStrataSection() {
       dl.appendChild(opt);
     });
   }
-  ['f-strata-kv', 'f-strata-low-ram', 'f-strata-layer-split'].forEach(id => {
+  ['f-strata-kv', 'f-strata-low-ram', 'f-strata-layer-split', 'f-strata-route-tail-skip'].forEach(id => {
     const group = document.getElementById(id)?.closest('.form-group');
     if (group) group.style.display = own ? 'none' : '';
   });
-  const parallelGroup = document.getElementById('f-strata-parallel')?.closest('.form-group');
+  const parallelInput = document.getElementById('f-strata-parallel');
+  const parallelGroup = parallelInput?.closest('.form-group');
   if (parallelGroup) parallelGroup.style.display = own ? '' : 'none';
+  // Qwen3.6: up to 8 requests at once; Inkling-2-Mini: up to 64.
+  if (parallelInput) parallelInput.max = String(m.parallel_max || 8);
   const ctx = document.getElementById('f-ctx-size');
   if (ctx && !ctx.value) ctx.value = 32768;
 
@@ -279,7 +290,7 @@ function updateStrataWarnings() {
   show('strata-memory-warning', !memText ? ''
     : (memGb != null && memGb < 64)
       ? `Below ~64 GB: Strata loads 32-62 GB and may be OOM-killed. A memory limit also forces Low-RAM mode on.`
-      : 'A memory limit forces Strata\'s Low-RAM mode on (its setup cannot see container limits).');
+      : 'A memory limit forces Strata\'s Low-RAM mode on (images before 0.2 cannot see container limits).');
   const idle = parseInt(document.getElementById('f-idle-timeout')?.value, 10) || 0;
   show('strata-idle-warning', idle > 0
     ? 'A cold start loads 32-62 GB and takes minutes; the request that wakes it waits that long.' : '');
@@ -297,6 +308,8 @@ function applyStrataPresetToLaunchForm(p) {
   if (ls) ls.value = p.strata_layer_split || '';
   const par = document.getElementById('f-strata-parallel');
   if (par) par.value = p.strata_parallel || 1;
+  const rts = document.getElementById('f-strata-route-tail-skip');
+  if (rts) rts.value = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(String(p.strata_route_tail_skip ?? '')) ? String(p.strata_route_tail_skip) : '0';
   for (const [id, key] of [['f-strata-watchdog-s', 'strata_watchdog_s'], ['f-strata-watchdog-io-s', 'strata_watchdog_io_s']]) {
     const el = document.getElementById(id);
     if (el) el.value = p[key] ?? '';
@@ -349,6 +362,7 @@ function readStrataLaunchForm() {
     strata_layer_split: val('f-strata-layer-split')?.value.trim() || '',
     strata_watchdog_s: val('f-strata-watchdog-s')?.value.trim() || '',
     strata_watchdog_io_s: val('f-strata-watchdog-io-s')?.value.trim() || '',
+    strata_route_tail_skip: launchEngineModel?.own_path ? '' : (val('f-strata-route-tail-skip')?.value || '0'),
     strata_parallel: parallel,
     pdf_input_enabled: val('f-pdf-input-enabled')?.checked || false,
     pdf_extract_text_first: val('f-pdf-extract-text-first')?.checked || false,

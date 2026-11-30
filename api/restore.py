@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from api.downloads import _spawn_download_process
+from api.downloads import _spawn_download_process, default_dest_path
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR, logger
 from core.model_sources import record_model_source
@@ -36,8 +36,7 @@ def _models_by_name() -> dict[str, str]:
 
 def _queue_download(repo_id: str, filename: str, token: str, token_id: str) -> tuple[dict | None, str | None]:
     """Start a download and register it in the downloads dict. Returns (dl, error)."""
-    dest_name = Path(filename).stem if filename else repo_id.split("/")[-1]
-    dest_path = os.path.join(MODELS_DIR, dest_name)
+    dest_path = default_dest_path(repo_id, filename)
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
 
@@ -71,15 +70,6 @@ def _queue_download(repo_id: str, filename: str, token: str, token_id: str) -> t
 
     record_model_source(dest_path, repo_id, model_path=model_path)
     return dl, None
-
-
-def _expected_model_path(entry: dict) -> str:
-    """Derive the model path that a download would produce for this entry."""
-    name = entry.get("name", "")
-    entry_type = entry.get("type", "gguf")
-    if entry_type == "hf":
-        return os.path.join(MODELS_DIR, name)
-    return os.path.join(MODELS_DIR, name, f"{name}.gguf")
 
 
 @bp.route("/api/restore", methods=["POST"])
@@ -144,7 +134,8 @@ def api_restore():
         # Pre-populate preset at the expected post-download path
         if preset:
             try:
-                expected_path = _expected_model_path(entry)
+                expected_path = os.path.join(dl["dest_path"], dl["filename"]) \
+                    if dl["filename"] else dl["dest_path"]
                 storage.save_preset(expected_path, preset)
             except Exception:
                 pass

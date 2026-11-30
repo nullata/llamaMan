@@ -103,9 +103,13 @@ When **Max Concurrent** > 0, llamaMan places a FIFO gate in front of the instanc
 
 **Across nodes:** **Queue sharing** pools instances under one name. Routing order, waking and errors are in [Queue groups](CLUSTERING.md#queue-groups).
 
+**Loop Count** appears for looped models (llama.cpp only). Blank keeps the model's own value; a number adds `--override-kv <arch>.loop.count=int:N` or `<arch>.num_loops`, whichever the file has. An override of the same key in **Extra Args** wins. Some models are built for a fixed number of loops, so changing it can reduce quality or stop the model loading.
+
 ## Image & PDF Input
 
 Enable the **Image & PDF Input** toggle to load a vision model's multimodal projector (`--mmproj`) alongside its main GGUF. The **MMPROJ Model** field takes the projector GGUF (typical filename: `mmproj-<model>-<precision>.gguf`).
+
+**Pairing.** In the model library, a projector downloaded from the same repository as a model is listed under it. Use the projector's **Pair with** menu to choose a model by hand, or **No model** to unpair it. When the selected model has exactly one paired projector, the field is filled in for you; image input stays off until you enable it.
 
 **Offload mmproj to GPU** (on by default): llama.cpp keeps the projector on the GPU unless it gets `--no-mmproj-offload`, so *on* omits the flag entirely (byte-identical CLI to before this option existed) and *off* passes `--no-mmproj-offload` to run the vision encoder on CPU — useful on tight-VRAM setups, where the encoder pins a few GB.
 

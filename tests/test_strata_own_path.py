@@ -98,7 +98,7 @@ class CatalogueTests(unittest.TestCase):
 
     def test_a_cached_dump_from_before_own_path_is_read_again(self):
         # Same image id, older script: the cached tables have no own_path.
-        self.assertEqual(S._cache_key("sha256:aaa"), "sha256:aaa#v4")
+        self.assertEqual(S._cache_key("sha256:aaa"), "sha256:aaa#v5")
 
     def test_same_named_sizes_dont_collide(self):
         self.assertEqual(S.family_sizes("qwen36")["UD-Q4_K_XL"]["download_gb"], 22.9)
@@ -392,6 +392,7 @@ class ParallelTests(unittest.TestCase):
     def test_the_environment(self):
         self.assertEqual(ENGINE.environment(QWEN36, {"strata_parallel": 4})["PARALLEL"], "4")
         self.assertEqual(ENGINE.environment(QWEN36, {})["PARALLEL"], "1")
+        self.assertNotIn("ROUTE_TAIL_SKIP", ENGINE.environment(QWEN36, {"strata_route_tail_skip": "7"}))
         self.assertNotIn("PARALLEL", ENGINE.environment("/strata/qwen-IQ2_XS", {}))
 
     def _patch_config(self, start, parallel):

@@ -68,7 +68,7 @@ Casos-limite que vale a pena registrar:
 
 Corpo de download: `{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`. `filename` em branco baixa o repositório inteiro.
 
-Instâncias e presets aceitam um `engine` opcional (`llamacpp` padrão, ou `strata`; inferido de um caminho de modelo `/strata/...`) mais, para Strata, `strata_vision` (`no`/`yes`/`cpu`), `strata_kv` (`""`/`int8`/`q4_0`/`k8v4`) e `strata_low_ram` (`auto`/`on`/`off`). O Qwen3.6-35B-A3B também aceita `strata_parallel` (`1` a `8`, padrão `1`), que qualquer outra família Strata recusa acima de `1`. Os caminhos de modelos Strata são virtuais: `/strata/<family>-<SIZE>`, p. ex. `PUT /api/presets/strata/qwen-IQ2_XS`. Veja [Strata](STRATA.md).
+Instâncias e presets aceitam um `engine` opcional (`llamacpp` padrão, ou `strata`; inferido de um caminho de modelo `/strata/...`) mais, para Strata, `strata_vision` (`no`/`yes`/`cpu`), `strata_kv` (`""`/`int8`/`q4_0`/`k8v4`) `strata_low_ram` (`auto`/`on`/`off`), `strata_layer_split` (vazio = auto, ou a camada em que cada GPU seguinte começa, p. ex. `18` ou `16,32`), `strata_watchdog_s` / `strata_watchdog_io_s` (segundos inteiros; vazio = padrão do Strata, `0` = desligado) e `strata_route_tail_skip` (`0` = desligado, padrão, ou `1`-`9`; não para o Qwen3.6-35B-A3B nem o Inkling-2-Mini). O Qwen3.6-35B-A3B também aceita `strata_parallel` (`1` a `8`, padrão `1`) e o Inkling-2-Mini de `1` a `64`; qualquer outra família Strata o recusa acima de `1`. Um lançamento a partir de um arquivo `.strata` do Inkling-2-Mini usa `strata` por padrão, e `llamacpp` é recusado para ele. Os caminhos de modelos Strata são virtuais: `/strata/<family>-<SIZE>`, p. ex. `PUT /api/presets/strata/qwen-IQ2_XS`. Veja [Strata](STRATA.md).
 
 <a id="model-errors-on-inference-routes"></a>
 ## Erros de modelo nas rotas de inferência
@@ -105,5 +105,6 @@ Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `50
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate auto-iniciam).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat auto-inicia). Em um cluster, `/v1/embeddings` é roteado entre os nodes como as outras rotas de inferência.
+Rerank: `/v1/rerank` (também `/rerank`, `/v1/reranking`), roteado por `model` como `/v1/embeddings` e auto-iniciado. A instância precisa rodar o llama-server com `--reranking` (ex.: Extra Args `--reranking`); caso contrário, volta o próprio erro 501 do llama-server.
 Modelos de decisão: `/v1/systemone` (auto-inicia) - veja [Modelos de decisão](MODELS.md#decision-models).
 Base de conhecimento: `/api/kb/*` (só admin) e o endpoint MCP `/mcp/knowledge` - veja [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Os endpoints node-a-node de cluster usam `X-Cluster-Secret` - veja [Clustering](CLUSTERING.md).

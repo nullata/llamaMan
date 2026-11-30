@@ -2,16 +2,16 @@
 
 > **Remarque :** ceci est une traduction et peut être en retard sur la [version anglaise](../en/STRATA.md), qui fait foi.
 
-*(opt-in, NVIDIA uniquement)* [Strata](https://github.com/Niko1221/Strata) fait tourner la famille mixture-of-experts Qwen3.8-Flash-Next (et ses variantes Coder, Swift 1.5 et Unsloth) et Qwen3.6-35B-A3B sur des GPUs NVIDIA grand public plus la RAM système. llamaMan peut lancer, surveiller, proxyser, endormir/réveiller et stopper des instances Strata à côté de celles de llama.cpp. Le comportement de llama.cpp ne change pas : la couche moteur (`core/engines/`) garde le lancement llama.cpp identique octet pour octet (testé par snapshots).
+*(opt-in, NVIDIA ou AMD)* [Strata](https://github.com/Niko1221/Strata) fait tourner la famille mixture-of-experts Qwen3.8-Flash-Next (et ses variantes Coder, Swift 1.5 et Unsloth), Qwen3.6-35B-A3B et Inkling-2-Mini sur des GPUs NVIDIA ou AMD (ROCm) grand public plus la RAM système. llamaMan peut lancer, surveiller, proxyser, endormir/réveiller et stopper des instances Strata à côté de celles de llama.cpp. Le comportement de llama.cpp ne change pas : la couche moteur (`core/engines/`) garde le lancement llama.cpp identique octet pour octet (testé par snapshots).
 
 ## Sommaire
 
-- [Premiers pas](#getting-started) · [Qwen3.6-35B-A3B et fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Limites et comportement](#limits-and-behaviour) · [Notes de conception et vérification](#design-notes-and-verification)
+- [Premiers pas](#getting-started) · [Qwen3.6-35B-A3B et fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Limites et comportement](#limits-and-behaviour) · [Notes de conception et vérification](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Premiers pas
 
-**1. Obtenir une image** (upstream n'en publie aucune ; l'hôte a besoin du pilote NVIDIA **580+**, c'est-à-dire CUDA 13, et du NVIDIA Container Toolkit). Après avoir activé Strata (étape 2), soit tirer par nom une image de confiance dans **Settings → Docker Images** (moteur *Strata* dans la ligne de pull), soit utiliser **Manage Strata images → Pull repo & build latest**, qui télécharge le dépôt dans `STRATA_SRC_DIR` et construit `STRATA_BUILD_IMAGE` via le socket Docker pour les générations GPU du node (lues depuis le pilote ; toutes celles prises en charge si cela échoue), ou la construire à la main :
+**1. Obtenir une image.** Pour AMD, voir [AMD (ROCm)](#amd-rocm) plus bas. Pour NVIDIA (l'hôte a besoin du pilote NVIDIA **580+**, c'est-à-dire CUDA 13, et du NVIDIA Container Toolkit). Après avoir activé Strata (étape 2), soit tirer par nom une image de confiance dans **Settings → Docker Images** (moteur *Strata* dans la ligne de pull), soit utiliser **Manage Strata images → Pull repo & build latest**, qui télécharge le dépôt dans `STRATA_SRC_DIR` et construit `STRATA_BUILD_IMAGE` via le socket Docker pour les générations GPU du node (lues depuis le pilote ; toutes celles prises en charge si cela échoue), ou la construire à la main :
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata
@@ -19,11 +19,29 @@ docker build -t strata .                                        # all supported 
 docker build -t strata --build-arg CUDA_ARCHITECTURES=89 .      # RTX 40 only (faster build)
 ```
 
+### AMD (ROCm)
+
+Upstream publie une image ROCm par famille de GPU. Tirez celle de votre carte dans **Settings → Docker Images** (moteur *Strata*), ou définissez-la comme `STRATA_IMAGE` :
+
+| Carte | Image |
+|---|---|
+| Série RX 9000, Radeon AI PRO R9700 (RDNA 4) | `ghcr.io/niko1221/strata:latest-rocm-gfx120x` |
+| Série RX 7000 (RDNA 3) | `ghcr.io/niko1221/strata:latest-rocm-gfx110x` |
+| Ryzen AI Max "Strix Halo" (Radeon 8060S) | `ghcr.io/niko1221/strata:latest-rocm-gfx1151` |
+
+- Le node doit tourner en mode ROCm : détecté via une carte AMD, ou `GPU_TYPE=rocm`. Avec `GPU_TYPE=vulkan` Strata est refusé, car le mode Vulkan ne transmet pas `/dev/kfd`. Mettez aussi `GPU_TYPE=rocm` quand un iGPU Intel est à côté de la carte AMD.
+- *Pull repo & build latest* est masqué sur les nodes AMD : le Dockerfile du dépôt ne compile que le moteur CUDA.
+- Une image contient une famille de GPU, donc un node avec des cartes de deux familles (p. ex. RX 7900 XTX + RX 9070) doit avoir **GPU Devices** épinglé sur une seule famille.
+- Les RX 6000 (RDNA 2) et le 780M n'ont pas d'image publiée et ne sont pas pris en charge.
+- Pas encore vérifié sur du matériel AMD ; merci de signaler ce qui fonctionne.
+
 **2. L'activer** sur le node llamaMan : `STRATA_ENABLED=true` (voir [variables Strata](CONFIGURATION.md#strata)). Settings → Docker Images affiche alors *Manage Strata images* : les images Strata tirées, celle construite (commits téléchargé et construit, le bouton de build) et leur auto-mise à jour. Le formulaire de lancement propose Strata dès qu'une d'elles est sur le node.
 
 **3. Lancement.** La bibliothèque de modèles gagne une entrée virtuelle par famille × taille : `strata/qwen-Q2_0`, `strata/qwen-IQ2_XS`, `strata/qwen-IQ3_XXS`, `strata/qwen-IQ3_S`, `strata/swift-IQ2_XS`, `strata/swift-IQ3_XXS`, `strata/coder-IQ1_M`, `strata/unsloth-UD-Q4_K_XL` *(expérimental)*, `strata/unsloth-UD-IQ4_XS`, `strata/qwen36-UD-Q4_K_XL`, `strata/qwen36-UD-Q6_K_XL`, `strata/qwen36-Q8_0`. Chacune est sa propre instance et son propre conteneur, donc changer de modèle fonctionne comme avec llama.cpp : lancer ou réveiller une autre instance, avec les règles habituelles d'[éviction](MODELS.md#model-eviction) (une instance Strata est un modèle de chat). Les entrées apparaissent aussi dans `/api/tags` et `/v1/models`, et les requêtes peuvent utiliser l'id (`strata/qwen-IQ2_XS`, n'importe quelle casse, `:tag` ignoré) ou le propre nom servi de Strata (`qwen3.8-flash-next-iq2_xs`).
 
 Le formulaire de lancement masque les champs propres à llama.cpp (GPU layers, MoE, threads, parallel, types KV, flash attention, spec decoding, mmproj, DRY, extra args) et montre **Image Input** (no / GPU / CPU), **KV Cache** (défaut Strata int8, `int8`, `q4_0`, `k8v4`) et **Low-RAM Mode** (auto / on / off). L'API rejette les champs propres à llama.cpp définis pour un modèle Strata.
+
+La liste déroulante **Inference Engine** propose Strata pour un fichier que Strata peut exécuter (l'un de ses fichiers de modèle ou un fine-tune de Qwen3.6-35B-A3B, marqué *Strata* dans la bibliothèque) sur un node qui peut l'exécuter et dispose de son image. Sans modèle sélectionné, il est proposé librement, et le bouton **Models** à côté ouvre le catalogue, prêt à télécharger. Strata est grisé tant qu'un modèle qu'il ne peut pas exécuter est sélectionné - cliquez à nouveau sur ce modèle pour le désélectionner (le formulaire de lancement revient à son état sans modèle) et l'option se libère. Un fichier `.strata` d'Inkling-2-Mini apparaît aussi dans la bibliothèque, et Strata est son seul moteur : le sélectionner choisit Strata et grise llama.cpp.
 
 **Premier démarrage.** Sur les familles Flash-Next, Strata télécharge ~58-111 GB, prépare son « pack » et récupère sa couche MTP avant que le serveur n'ouvre son port ([Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) est plus petit et saute la couche MTP) ; les démarrages suivants vont directement au chargement (1-3 minutes). La carte d'instance affiche *setting up → downloading (avec %) → preparing pack → loading* parsé depuis le log du conteneur, et le bouton Logs streame le log. Deux façons de télécharger :
 
@@ -51,14 +69,33 @@ Qwen3.6-35B-A3B possède son propre chemin de moteur dans Strata et se compose d
 - **Images plus anciennes.** Si le moteur de l'image ne possède pas cette famille, le setup s'arrête et la carte d'instance invite à mettre à jour l'image.
 
 <a id="limits-and-behaviour"></a>
+## Inkling-2-Mini
+
+Strata exécute Inkling-2-Mini de Thinking Machines (26.4B-A3.4B) avec un moteur à lui (`strata-inkling`, dans `shapes/inkling2` de l'image). Chaque taille est un fichier, monté sous son nom publié comme Qwen3.6-35B-A3B. llamaMan liste les tailles que liste le `setup.py` de l'image (`INKLING_FAMILIES`) :
+
+| Tailles | Source | Téléchargement |
+|---|---|---|
+| `SQ-20`, `SQ-15`, `SQ-10` | Les builds `.strata` propres à Strata (`strata-engine/Inkling-2-Mini-Strata`), avec le drafter DSpark intégré | 10.5-19.3 GB |
+| `UD-Q8_K_XL` ... `UD-IQ1_S` | Les GGUF d'Unsloth (`unsloth/Inkling-2-Mini-GGUF`, au commit que Strata épingle) | 7.8-22.9 GB |
+
+Téléchargez une taille depuis le catalogue **Models**, puis lancez-la depuis la bibliothèque de modèles. Les fichiers `.strata` y apparaissent avec un badge *STRATA* et ne tournent que sur Strata. Les clients l'adressent comme `strata/inkling-2-mini-<size>` ou `inkling-2-mini-<size>`.
+
+- **Requêtes à la fois :** de 1 à 64. Le setup place les experts avec de la place pour autant de slots, donc le changer relance le setup.
+- **Contexte :** jusqu'à 1M tokens (menu du setup : 8K-256K).
+- **Images :** le setup télécharge le lecteur `Inkling-2-Mini-Vision.strata` (0.64 GB) dans le volume de données la première fois que les images sont activées. Les fichiers `mmproj` d'Unsloth sont des projecteurs llama.cpp, que le moteur de Strata ne sait pas lire.
+- **Le drafting est désactivé sur les tailles GGUF.** llamaMan ne télécharge que le fichier du modèle, et le setup ne fait du drafting que si un fichier de drafter DSpark se trouve à côté. Les builds `.strata` portent leur drafter dans le fichier.
+- KV Cache, Low-RAM Mode, Layer Split et Skip Rarely Used Experts ne s'appliquent pas et sont masqués. Hy4-Flash, l'autre moteur propre à Strata, n'est pas listé : chacun de ses builds a aussi besoin d'un fichier Engram partagé.
+
 ## Limites et comportement
 
-- **Une requête à la fois** (sauf [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)). Max Concurrent est forcé à 1 ; les requêtes suivantes patientent dans la gate de llamaMan (Max Queue Depth, puis 429).
-- **RAM.** Strata charge 32-62 GB en RAM (`--ulimit memlock=-1` est toujours défini). Une **System Memory Limit** force le mode Low-RAM, car le setup de Strata lit la RAM de l'hôte et ne voit pas une limite de conteneur ; l'UI avertit sous ~64 GB.
+- **Une requête à la fois** (sauf [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) et [Inkling-2-Mini](#inkling-2-mini)). Max Concurrent est forcé à 1 ; les requêtes suivantes patientent dans la gate de llamaMan (Max Queue Depth, puis 429).
+- **RAM.** Strata charge 32-62 GB en RAM (`--ulimit memlock=-1` est toujours défini). Une **System Memory Limit** force le mode Low-RAM (le setup de 0.2.x voit la limite du conteneur, mais les images plus anciennes ne lisent que la RAM de l'hôte) ; l'UI avertit sous ~64 GB. Depuis 0.2.17, le setup laisse 17 GB libres au lieu de 24 pour le budget RAM d'Unsloth UD-Q4_K_XL / UD-IQ4_XS, et llamaMan déplace une fois, au démarrage suivant, les budgets configurés sous 0.2.16 vers la nouvelle règle.
+- **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) est désactivé par défaut depuis Strata 0.2.17. Choisir un rang (7 correspond au « On » de Strata) décode plus vite, mais les réponses diffèrent légèrement du modèle complet. La valeur est écrite dans la run config du modèle à chaque démarrage, donc la changer ne demande pas de nouveau setup. Non proposé pour Qwen3.6-35B-A3B.
+- **Nouveau pin du Coder (0.2.17).** Strata épingle désormais un nouveau shard 1 IQ1_M pour le modèle Coder, de même taille que l'ancien. Un Coder téléchargé plus tôt par llamaMan continue de fonctionner, mais setup le signale comme « not the published file » et sert les anciens poids. Pour passer au nouveau build, supprimez le dossier du modèle sous `MODELS_DIR/strata/`, téléchargez-le à nouveau et relancez.
 - **Les réglages sont intégrés au setup de Strata.** Context / image input / KV / Low-RAM / GPU pinning sont enregistrés par modèle sur le volume de données. llamaMan se souvient des réglages avec lesquels chaque modèle est devenu healthy pour la dernière fois et ne passe `REINSTALL=1` que quand ils changent (les fichiers sont réutilisés).
 - **L'idle timeout** fonctionne (le sommeil stoppe le conteneur ; la requête suivante le réveille), mais un cold start prend des minutes et la requête qui réveille attend (`STRATA_LOAD_TIMEOUT`).
 - **Une instance par modèle Strata par node** (les instances d'un même modèle partagent son setup sur le volume).
-- **NVIDIA uniquement.** L'option est indisponible, avec la raison, sur les nodes ROCm / Intel / Vulkan / CPU et quand `STRATA_ENABLED` est désactivé. Dans un cluster chaque node annonce ses moteurs, donc seuls les nodes capables proposent des modèles Strata.
+- **NVIDIA ou AMD (ROCm) uniquement.** L'option est indisponible, avec la raison, sur les nodes Intel / Vulkan / CPU et quand `STRATA_ENABLED` est désactivé. Dans un cluster chaque node annonce ses moteurs, donc seuls les nodes capables proposent des modèles Strata.
 - llamaMan en bare-metal atteint Strata de la même façon que llama-server (port publié sur `LLAMA_HOST_ADDR`).
 
 ---
@@ -98,9 +135,9 @@ core/engines/
   |---|---|
   | image | `STRATA_IMAGE` (sinon l'image construite, puis une image Strata tirée) |
   | command | aucune (l'entrypoint ne lit que des variables d'environnement) |
-  | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`? (familles avec chemin propre uniquement ; requêtes à la fois) |
+  | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `ROUTE_TAIL_SKIP` (familles Flash-Next ; écrit dans le `env` de la run config sous `STRATA_ROUTE_TAIL_SKIP`), `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`? (familles avec chemin propre uniquement ; requêtes à la fois ; le setup d'Inkling-2-Mini le reçoit aussi en `--parallel`) |
   | ulimits | `memlock=-1` |
-  | GPU | `device_requests` NVIDIA (`gpu_devices` / `LLAMA_GPU_DEVICES`) |
+  | GPU | `device_requests` NVIDIA, ou sur AMD `/dev/kfd` + `/dev/dri`, les GID render/video de l'hôte et `ROCR_VISIBLE_DEVICES` (`gpu_devices` / `LLAMA_GPU_DEVICES`) |
   | mounts | volume de données → `/data` ; logs ; `MODELS_DIR/strata/<tag>[/<SIZE>]` → `/data/models/<SIZE>` (`<family>-<SIZE>` pour non-qwen ; le dossier de shards sensible à la casse de setup.py) (rw), quand llamaMan détient des shards complets, et il en va de même pour un modèle à fichier unique lancé depuis la bibliothèque, quel que soit son nom |
   | mem_limit | depuis System Memory Limit (force `LOW_RAM=on`) |
   | network / ports / labels | comme pour llama-server (`llamaman-net`, `8080 → host port`, `llamaman.*`) |
@@ -115,7 +152,7 @@ core/engines/
    `/v1/status` exige la clé API quand une est définie.
 2. **Réglages.** Tout est passé en variable d'environnement lue par `docker-entrypoint.sh` : `HOST`, `PORT`, `API_KEY`,
    `GPU` / `GPUS` / `LAYER_SPLIT`, `LOW_RAM`, `KV`, `CONTEXT`, `VISION` (`:14-24`). Les arguments de commande sont ignorés,
-   car l'entrypoint reconstruit `$@` (`:42`, `:65`). Le GPU pinning utilise la numérotation conteneur : le runtime NVIDIA
+   car l'entrypoint reconstruit `$@` (`:42`, `:65`). Le GPU pinning utilise la numérotation conteneur : le runtime NVIDIA (ou `ROCR_VISIBLE_DEVICES` sur AMD)
    renumérote les GPUs hôtes que llamaMan attache, donc l'hôte `1,3` devient `GPUS=0,1`. llamaMan ne définit pas `API_KEY`, ce qui
    correspond à sa façon de faire tourner llama-server (pas de clé) ; son propre proxy et son auth sont devant.
 3. **Réutiliser des GGUF sur disque.** `setup.py` a `--gguf-dir` (`setup.py:2954`), mais l'entrypoint ne le transmet jamais.
@@ -124,7 +161,8 @@ core/engines/
    sa copie là (lecture-écriture, pour les marques `.done`), et seulement une fois son propre téléchargement de ces shards
    terminé. Les shards sont récupérés depuis les révisions Hugging Face que Strata épingle (`setup.py:65-70`,
    reproduites dans `core/engines/strata.py`). La couche MTP (~5 GB) et le pack restent préparés dans le conteneur.
-4. **Limite mémoire / memlock.** Setup lit la RAM depuis `/proc/meminfo`, qui est le total de l'hôte, donc un conteneur
+4. **Limite mémoire / memlock.** Le setup de 0.2.x prend le plus petit de `/proc/meminfo` et de la limite cgroup du conteneur
+   (`setup.py` `ram_gb`). Les images plus anciennes ne lisent que `/proc/meminfo`, qui est le total de l'hôte, donc là un conteneur
    plafonné doit demander `LOW_RAM=on` (commentaire du Dockerfile à `:31`, `docs/INSTALL.md:116-118`). Sans cela, setup choisit
    le mode in-RAM et le conteneur sera probablement tué par OOM. llamaMan force `LOW_RAM=on` dès qu'une limite mémoire est
    définie, et l'UI avertit sous 64 GB. `memlock=-1` compte car le moteur verrouille en mémoire (page-lock) une partie de son arena pour le DMA GPU,
@@ -146,11 +184,12 @@ donc le serveur est PID 1 et `docker stop` l'atteint. Un conteneur stoppé en pl
   (premier lancement via llamaMan, ou un volume configuré à la main) réinstalle aussi. Cela coûte une passe de setup qui réutilise les fichiers.
   L'empreinte d'une famille avec chemin propre contient également le chemin, la taille et l'heure de modification du fichier source, et son setup
   reconstruit le tokenizer, de sorte qu'un fine-tune différent de même taille ne soit pas servi avec celui du précédent.
+- **Inkling-2-Mini garde aussi `strata_parallel` dans son fingerprint**, car son setup place les experts avec de la place pour chaque slot.
 - **Une instance active par modèle Strata par node.** Deux instances d'un même modèle exécuteraient le setup sur les mêmes fichiers.
 - **Un lancement est refusé pendant que llamaMan télécharge encore ce modèle**, pour que le conteneur ne le télécharge pas une
   deuxième fois dans son volume.
 - **Les shards pré-téléchargés court-circuitent la provenance du check de mise à jour.** Un fichier épinglé ne doit pas être « mis à jour » vers le `main` du dépôt.
-- **Les modèles virtuels ne sont listés que là où ils peuvent tourner** (`STRATA_ENABLED` plus NVIDIA) : dans `/api/models`,
+- **Les modèles virtuels ne sont listés que là où ils peuvent tourner** (`STRATA_ENABLED` plus un GPU NVIDIA ou ROCm) : dans `/api/models`,
   `/api/tags`, `/v1/models` et la résolution de noms. Les scans de mise à jour et le snapshot de modèles du cluster restent uniquement basés sur les fichiers. Les peers
   apprennent la disponibilité des moteurs depuis `snapshot.system.engines` (imbriqué sous `system`, donc les peers plus anciens l'ignorent).
 - **L'étape de chargement** vient des 64 derniers Ko du log du conteneur : les en-têtes `=== Step N ===` du setup, la ligne de
@@ -171,7 +210,7 @@ donc le serveur est PID 1 et `docker stop` l'atteint. Un conteneur stoppé en pl
 
 ## Limitations connues
 
-- NVIDIA uniquement. Le chemin AMD (HIP) de Strata est un build manuel expérimental upstream et n'est pas proposé.
+- AMD : l'image est choisie à la main (pas encore de détection de l'architecture gfx), rien ne vérifie avant le setup qu'elle correspond à la carte, et une run config créée par une image d'une autre variante sur un volume de données partagé n'est pas détectée.
 - L'encodeur de vision (mmproj) est toujours téléchargé par Strata elle-même, dans le volume.
 - La propre UI web de Strata (`/`, `/settings`, `/load`, `/unload`) est atteignable par le port de l'instance, mais llamaMan
   ne l'utilise ni ne la gère. Sa fonction d'idle-unload est inutilisée ; le sommeil de llamaMan stoppe le conteneur à la place.
@@ -192,8 +231,8 @@ disque libre.
 2. **Activer :** définissez `STRATA_ENABLED=true` et redémarrez llamaMan.
    - `GET /api/engines` montre strata `available: true`, avec ses modèles (12 dans la liste intégrée).
    - Settings → Docker Images → *Manage Strata images* montre `strata:latest` comme **local**.
-3. **Gating :** sur un node non-NVIDIA (ou avec `GPU_TYPE=rocm`), les modèles Strata ne sont pas listés, et
-   `POST /api/instances` pour `/strata/qwen-IQ2_XS` renvoie 400 avec la raison NVIDIA.
+3. **Gating :** sur un node sans GPU NVIDIA ni ROCm (ou avec `GPU_TYPE=intel` / `vulkan`), les modèles Strata ne
+   sont pas listés, et `POST /api/instances` pour `/strata/qwen-IQ2_XS` renvoie 400 avec la raison.
 4. **Lancer depuis l'UI :** sélectionnez `strata/qwen-IQ2_XS`.
    - Les champs propres à llama.cpp sont masqués, la section Strata est affichée, et Max Concurrent est verrouillé à 1.
    - Définissez une limite mémoire de 32g et vérifiez que l'avertissement sous 64 GB apparaît ; retirez-la.
@@ -232,8 +271,9 @@ disque libre.
     - Faites tourner llamaMan avec `python app.py` (`LLAMAMAN_IN_DOCKER=false`) et répétez 4-6.
     - llamaMan atteint le port publié sur `LLAMA_HOST_ADDR`.
 13. **Cluster :**
-    - Ajoutez un peer non-NVIDIA. Les modèles Strata n'apparaissent pour le node NVIDIA que quand c'est le Target node.
-    - Lancer sur le peer NVIDIA depuis l'UI de l'autre node fonctionne.
+    - Ajoutez un peer qui ne peut pas faire tourner Strata (sans GPU NVIDIA ni ROCm). Les modèles Strata n'apparaissent
+      pour le node capable que quand c'est le Target node.
+    - Lancer sur le peer capable depuis l'UI de l'autre node fonctionne.
 14. **llama.cpp inchangé :** lancez un modèle GGUF comme avant.
     - La ligne de commande (Args de `docker inspect`) correspond à celle d'avant la mise à niveau.
     - Les préréglages sauvegardés avant la mise à niveau se chargent et se lancent inchangés.

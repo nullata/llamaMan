@@ -110,9 +110,13 @@ Wenn **Max Concurrent** > 0, setzt llamaMan ein FIFO-Gate vor die Instanz. Über
 **Über Nodes hinweg:** **Queue-Sharing** fasst Instanzen unter einem Namen zusammen. Routing-Reihenfolge, Aufwecken und Fehler sind unter [Queue-Gruppen](CLUSTERING.md#queue-groups) beschrieben.
 
 <a id="image--pdf-input"></a>
+**Loop Count** erscheint bei Looped-Modellen (nur llama.cpp). Leer bleibt der Wert des Modells; eine Zahl ergänzt `--override-kv <arch>.loop.count=int:N` bzw. `<arch>.num_loops`, je nachdem, was die Datei enthält. Ein Override desselben Schlüssels in **Extra Args** hat Vorrang. Manche Modelle sind für eine feste Anzahl von Durchläufen gebaut; eine Änderung kann die Qualität senken oder das Laden verhindern.
+
 ## Bild- & PDF-Input
 
 Aktivieren Sie den **Image & PDF Input**-Umschalter, um den multimodalen Projektor eines Vision-Modells (`--mmproj`) neben seinem Haupt-GGUF zu laden. Das Feld **MMPROJ Model** nimmt das Projektor-GGUF (typischer Dateiname: `mmproj-<model>-<precision>.gguf`).
+
+**Zuordnung.** In der Modellbibliothek erscheint ein Projektor, der aus demselben Repository wie ein Modell geladen wurde, direkt darunter. Über das Menü **Pair with** des Projektors wählen Sie ein Modell von Hand oder mit **No model** keines. Hat das gewählte Modell genau einen zugeordneten Projektor, wird das Feld ausgefüllt; die Bildeingabe bleibt aus, bis Sie sie aktivieren.
 
 **Offload mmproj to GPU** (standardmäßig an): llama.cpp hält den Projektor auf der GPU, außer er bekommt `--no-mmproj-offload`, daher lässt *an* das Flag komplett weg (byte-identische CLI wie vor Einführung dieser Option) und *aus* übergibt `--no-mmproj-offload`, um den Vision-Encoder auf CPU laufen zu lassen — nützlich bei knappen VRAM-Setups, wo der Encoder einige GB festhält.
 

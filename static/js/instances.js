@@ -861,6 +861,9 @@ function readLaunchForm() {
     flash_attn: document.getElementById('f-flash-attn').value,
     reasoning_format: document.getElementById('f-reasoning-format')?.value || 'auto',
     load_mode: document.getElementById('f-load-mode')?.value || 'auto',
+    // llama.cpp only: Strata refuses it, and the hidden field may still hold a value.
+    loop_count: (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== 'llamacpp')
+      ? null : document.getElementById('f-loop-count')?.value.trim() || null,
     cache_type_k: document.getElementById('f-cache-type-k').value.trim(),
     cache_type_v: document.getElementById('f-cache-type-v').value.trim(),
     idle_timeout_min: parseInt(document.getElementById('f-idle-timeout').value) || 0,
@@ -961,6 +964,10 @@ async function submitLaunchForm(btn, status) {
 
   try {
     let body;
+    if (!document.getElementById('f-model-path')?.value.trim()) {
+      toast('Select a model first', 'error');
+      return { invalidForm: true };
+    }
     try {
       body = readLaunchForm();
     } catch (e) {
@@ -1226,7 +1233,7 @@ async function copyLlamaCommand() {
   const btn = document.getElementById('btn-copy-llama-cmd');
   if (btn) btn.disabled = true;
   try {
-    const res = await apiFetch('/api/preview-command', {
+    const res = await _nf(_launchNode(), '/api/preview-command', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

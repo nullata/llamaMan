@@ -1,0 +1,84 @@
+## [2.3.4] - 2026-11-27
+
+### Added
+- **Deleting a model removes its Strata data.** A Strata setup prepares a pack (tens of GB for a Flash-Next model) plus a run config on the Strata data volume, and neither Strata nor deleting the GGUF in llamaMan used to clean them up. Deleting a model's files now removes its setup too - unless another copy is still in the library or an instance is using it - and files a model family shares (the vision encoder, the MTP and DFlash2 drafters) go only when no remaining setup uses them. **Settings → Docker Images → Strata data → Find unused Strata data** lists what older deletions left behind, with sizes, and removes it on confirm. The work runs in a short-lived container of the Strata image, since the volume isn't mounted in llamaMan; a setup whose model Strata downloaded onto the volume itself is never counted as unused. #121
+
+### Fixed
+- **A network blip no longer freezes download auto-retry.** The background poller watches each download's process and auto-retries a failed one (Settings → Download Settings, off by default, up to N attempts each). The retry path reads its settings from the database first - and when the same blip that killed a download briefly made a shared database unreachable, the error escaped the poller and killed its thread: downloads on that node stayed stuck at "downloading" forever, never retried, while the node still looked online. The failure is now logged and the exit handling is retried on the next tick, so the download resumes or fails properly once storage recovers. #122
+- **Downloads always show which node they belong to.** In a cluster, the Downloads tab lists downloads from every node, but the node badge could disappear: it was appended after the name inside the name element, and long GGUF shard names (the ellipsized ones) scrolled it out of view, making local and peer downloads look identical. The badge now sits beside the status, so every row reads name / node / status. #123
+
+### Notes
+- No storage-format or migration changes.
+
+
+## [2.3.1] - 2026-11-26
+
+### Added
+- **Strata: Inkling-2-Mini.** Strata runs Thinking Machines' Inkling-2-Mini (26.4B-A3.4B) on an engine of its own (`strata-inkling`). llamaMan offers every size the image lists: Strata's own `.strata` builds (`SQ-20`, `SQ-15`, `SQ-10`, 10.5-19.3 GB, drafter built in) and Unsloth's GGUFs (`UD-Q8_K_XL` down to `UD-IQ1_S`, 7.8-22.9 GB), each checked by size and SHA-256. Clients address it as `strata/inkling-2-mini-<size>` or `inkling-2-mini-<size>`. Requests at Once runs 1 to 64 (setup sizes the expert placement for that many slots, so changing it runs setup again), context up to 1M tokens, and images work via the 0.64 GB `Inkling-2-Mini-Vision.strata` reader setup downloads the first time images are on. GGUF sizes draft only when a DSpark drafter file sits next to the model. KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden. #120
+- **`.strata` builds in the model library.** Strata's `.strata` files of Inkling-2-Mini are now listed in the library next to GGUFs, so you can launch straight from a downloaded file instead of only through the virtual `/strata/...` path. Only catalogue-known build files are listed - the Vision reader and unknown `.strata` files stay out. Selecting one picks Strata automatically and refuses llama.cpp ("llama.cpp can't read this file"), and a preset remembers it the same way. #120
+
+### Changed
+- **Requests at Once is capped per family.** The field's maximum now follows the family: 1-8 on Qwen3.6-35B-A3B (as before), 1-64 on Inkling-2-Mini. Tooltips explain that Qwen3.6 applies it at every start while Inkling sets up again to plan for it. #120
+- **Docs.** The Strata guide has a new Inkling-2-Mini section (sizes, limits, vision, drafting), the API docs cover Inkling's `strata_parallel` range and the `.strata` launch default, and Troubleshooting mentions `.strata` files. English and all eight translations. #120
+
+### Notes
+- **Needs a recent Strata image.** Inkling-2-Mini is listed and run only by images whose `setup.py` has the family; an older image doesn't offer it, and an attempt to run it says to update the image.
+- **Changing Requests at Once on Inkling-2-Mini runs setup again**, since setup plans the expert placement for that many slots.
+- No storage-format or migration changes.
+
+
+## [2.3.0] - 2026-11-25
+
+### Added
+- **Click a selected model again to deselect it.** In the model library, clicking the already-selected model clears the selection and returns the launch form to its no-model state. This unlocks the Strata engine picker: with nothing selected, Strata is offered freely and its **Models** button opens the catalogue, so you can browse and download Strata models without one already in the library. Previously the Strata option was greyed out while a model it can't run was selected, and the catalogue button only appeared with Strata already picked - a page reload was the only way in. #118
+- **The launch form refuses an empty model path.** Launch and Quick Launch now say "Select a model first" instead of sending an empty path, now that the form can legitimately hold no model. #118
+
+### Changed
+- **The Strata engine option stays selectable with no model selected.** The dropdown no longer disables it with "Select a model first"; the greyed-out reason now appears only for a model Strata can't run, and points at the deselect gesture. Node-level checks (Strata unavailable, image not built) are unchanged. #118
+- **Selecting a Strata-capable model keeps Strata picked.** If you chose Strata deliberately (e.g. from the catalogue flow) and then select a file it can run, the engine no longer flips back to llama.cpp. #118
+- **Toasts sit below the nav at any window width.** The toast container was pinned at a hand-computed 80px from the top; it now tracks the header's measured bottom edge (on load, resize, and whenever the header's own content changes height), so toasts can't cover the nav links even if the header wraps. #119
+- **Docs.** The Strata guide explains when the Inference Engine dropdown offers Strata, the Models catalogue button and the deselect gesture; Troubleshooting gains a row for the greyed-out Strata option. The README and Docker Hub intro now lead with llamaMan as an orchestration engine for local inference servers (launch/sleep/wake/evict, one Ollama/OpenAI endpoint, queue-group load balancing across clustered nodes); Docker Hub mentions Strata for the first time. English and all eight translations. #118
+
+### Notes
+- UI-only changes; no storage-format or migration changes.
+- Deselecting resets the whole launch form, including a loaded preset and unsaved edits on top of it. Clicking the model again re-selects it and reloads the saved preset.
+
+
+## [2.2.9] - 2026-11-20
+
+### Added
+- **Strata: "Skip Rarely Used Experts".** A new launch option (`STRATA_ROUTE_TAIL_SKIP`, ranks 1-9, default Off) for the Flash-Next families. Picking a rank skips the experts that every token in a step routes only at that rank or lower: faster decode (about +29% on an RTX 5090), at the cost of answers that differ slightly from the full model. Rank 7 is Strata's "On" setting. It is written into the model's run config at every start, so changing it needs no re-setup — and setting it back to Off undoes an earlier rank. Not offered for Qwen3.6-35B-A3B, which keeps Strata's own setting. Off is Strata's default since 0.2.17.
+
+### Changed
+- **RAM budgets follow Strata 0.2.17's new rule.** Its setup now leaves 17 GB free instead of 0.2.16's 24 GB for the Unsloth UD-Q4_K_XL / UD-IQ4_XS RAM budget. The container entry script calls Strata's `ram_budget_move` once per install folder at start, so budgets set up under 0.2.16 are moved to the new rule without touching Control. The call is guarded, so images older than 0.2.17 (which lack the module) are unaffected.
+- **The Coder GGUF is re-pinned for 0.2.17.** Strata now pins a new IQ1_M shard 1 for `Qwen3.8-Flash-Next-GSQ-RCO-Coder` (same size as the old one). A Coder download llamaMan made earlier keeps working and serves the old weights, but setup reports it as "not the published file". To move to the new build, delete that model's folder under `MODELS_DIR/strata/`, download it again and relaunch.
+- **Low-RAM comments clarified; the safeguard is unchanged.** 0.2.x setup now takes the smaller of `/proc/meminfo` and the container's cgroup limit, so it can see a memory limit itself. llamaMan still forces `LOW_RAM=on` whenever a System Memory Limit is set, because images before 0.2 read only the host's RAM and would pick the in-RAM mode in a capped container. The UI tooltip and warning text say the same.
+- **Docs.** The Strata guide covers the new option, the RAM-budget move and the Coder re-pin caveat, and `ROUTE_TAIL_SKIP` is in the container env-var table.
+
+### Notes
+- The new option and the RAM-budget move take effect with a Strata 0.2.17 image; older images ignore them.
+- No storage-format or migration changes.
+
+## [2.2.8] - 2026-11-19
+
+### Added
+- **Strata runs on AMD GPUs (ROCm).** Strata is now offered on ROCm nodes as well as NVIDIA ones. Its containers get `/dev/kfd` and `/dev/dri`, the host's render/video groups and `ROCR_VISIBLE_DEVICES`, as llama.cpp's do. GPU pinning works as on NVIDIA: host GPUs `1,3` are `GPUS=0,1` inside the container. Pull the upstream image for your card in Settings → Docker Images, or set it as `STRATA_IMAGE`: `ghcr.io/niko1221/strata:latest-rocm-gfx120x` (RX 9000, Radeon AI PRO R9700), `…-rocm-gfx110x` (RX 7000) or `…-rocm-gfx1151` (Strix Halo). NVIDIA launches are unchanged. #117
+- **Rerank on the main proxy port.** `/v1/rerank`, `/v1/reranking` and `/rerank` route by `model` like `/v1/embeddings`: cluster dispatch, auto-start and wake, request log, then forwarded to the instance's `/v1/rerank`. This lets Open WebUI's hybrid search use a llamaMan-managed reranker such as `bge-reranker-v2-m3`. Start the instance with `--reranking` in Extra Args. If it wasn't, llama-server's own `501` comes back to the client. TEI-style requests (`texts` instead of `documents`) get llama-server's list response unchanged. The three paths also count against the instance's request limit on its own port. #116
+
+### Changed
+- **Strata's "Pull repo & build latest" is hidden on AMD, Intel and Vulkan nodes.** The repository's Dockerfile builds the CUDA engine only. `POST /api/images/strata/build` now returns `400` on those nodes, and the auto-update re-pulls pulled Strata images there but never rebuilds. A node whose GPU vendor can't be detected still builds, as before. #117
+- **Clearer refusal on unsupported nodes.** Strata's reason now reads "needs an NVIDIA or AMD (ROCm) GPU". On a Vulkan node it adds a hint to set `GPU_TYPE=rocm`, because Vulkan mode doesn't pass `/dev/kfd`. #117
+- **Docs.** The Strata guide has a new AMD (ROCm) section with the image for each card family. The README, configuration and API docs cover AMD and the rerank routes, in English and all eight translations.
+
+### Fixed
+- **`/v1/embeddings` no longer crashes on a non-JSON reply.** A plain-text error from the instance (e.g. an older llama-server's `404`) is returned as a JSON error with its status instead of a `500` from llamaMan. #116
+
+### Notes
+- **AMD support has not been tested on AMD hardware yet.** Please report what works and what doesn't on #117.
+- **The Strata image is chosen by hand on AMD.** llamaMan doesn't detect the card's gfx architecture yet, and nothing checks that the image matches the card before setup. A wrong image fails during setup or at engine start.
+- **One image holds one GPU family.** A node with cards from two families (e.g. RX 7900 XTX + RX 9070) needs **GPU Devices** pinned to one family. RX 6000 (RDNA 2) and the 780M have no published image and aren't supported.
+- **The node must run in ROCm mode.** It's detected from an AMD card, or set with `GPU_TYPE=rocm`. Set it explicitly when an Intel iGPU sits next to the AMD card.
+- **Changing the image flavor on a shared data volume isn't detected.** If one Strata data volume is used with images for different cards or vendors, an old run config can point at an engine the new image doesn't have. Relaunch with a changed setting (e.g. context) to force a new setup.
+- **Upgrade the AMD node itself to get Strata there.** Availability is decided by the node that runs the instance, so an older AMD node still refuses Strata. Other nodes need no upgrade to launch on it.
+- **Rerank across a cluster needs 2.2.8 on the target node.** An older peer in a rerank group returns `404` for forwarded rerank requests.
+- No storage-format or migration changes.

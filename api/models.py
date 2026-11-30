@@ -12,6 +12,8 @@ from flask import Blueprint, jsonify, request
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR
 from core.helpers import format_size
+from core.loop_count import loop_info
+from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
 from core.state import instances, instances_lock
 from storage import get_storage
@@ -26,6 +28,15 @@ _QUANT_PATTERN = re.compile(
 def detect_quant(name: str) -> str:
     m = _QUANT_PATTERN.search(name)
     return m.group(1).upper() if m else ""
+
+
+_STRATA_BUILD_RE = re.compile(r"(?i)\bSQ-\d+$")
+
+
+def _strata_build(stem: str) -> str:
+    """A .strata build's size ("Inkling-2-Mini-SQ-20" -> "SQ-20"), else ""."""
+    m = _STRATA_BUILD_RE.search(stem)
+    return m.group(0).upper() if m else ""
 
 
 def _dir_size(path: Path) -> int:
@@ -66,6 +77,25 @@ def discover_models(models_dir: str) -> list[dict]:
             "quant": detect_quant(gguf_file.stem),
             "size_bytes": size,
             "size_display": format_size(size),
+        })
+
+    # Model files only another engine reads (Strata's .strata builds of
+    # Inkling-2-Mini): listed only when an engine claims the file, so its
+    # other files (the Vision shard) and unknown .strata files stay out.
+    from core.engines import file_only_engine
+    for strata_file in base.rglob("*.strata"):
+        engine = file_only_engine(str(strata_file))
+        if not engine:
+            continue
+        size = strata_file.stat().st_size
+        found.append({
+            "name": strata_file.stem,
+            "path": str(strata_file),
+            "type": "strata",
+            "quant": detect_quant(strata_file.stem) or _strata_build(strata_file.stem),
+            "size_bytes": size,
+            "size_display": format_size(size),
+            "engine_only": engine,
         })
 
     seen = set()
@@ -289,6 +319,7 @@ def get_gguf_metadata(filepath: str) -> dict:
         "vocab_size": _intish(full.get(f"{arch}.vocab_size") if arch else None),
         "context_length": _intish(full.get(f"{arch}.context_length") if arch else None),
         **decision_info(full),
+        **loop_info(full),
     }
 
 
@@ -360,6 +391,7 @@ def api_models():
     from api.archive import archived_models
     models = list_models(MODELS_DIR) + archived_models()
     models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
+    models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
     return jsonify(models)
 
 
@@ -549,6 +581,14 @@ def api_models_delete():
             "error": "model is being hashed right now - wait for it to finish"
         }), 409
 
+    # Strata setups of the models it holds (read before the files go: an
+    # unsplit GGUF may be told by its architecture); removed after it.
+    from config import STRATA_ENABLED
+    strata_tags = set()
+    if STRATA_ENABLED:
+        from core.strata_cleanup import model_files_under, tags_for_files
+        strata_tags = tags_for_files(model_files_under(resolved))
+
     try:
         if os.path.isdir(resolved):
             shutil.rmtree(resolved)
@@ -562,8 +602,11 @@ def api_models_delete():
 
     from config import logger
     remove_model_sources_for_path(resolved)
+    forget_pairings(resolved)
     logger.info("Deleted model: %s", resolved)
-    return jsonify({"status": "deleted"})
+    from core.strata_cleanup import cleanup_after_delete
+    started = cleanup_after_delete(strata_tags)
+    return jsonify({"status": "deleted", "strata_cleanup": sorted(strata_tags) if started else []})
 
 
 @bp.route("/api/model-layers")

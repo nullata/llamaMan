@@ -14,6 +14,7 @@ from storage import get_storage
 
 import api.auth as auth
 import api.models as models
+import api.release_notes as release_notes
 import api.engines as engines
 import api.archive as archive_api
 import api.presets as presets
@@ -54,6 +55,7 @@ def create_app() -> Flask:
 
     application.register_blueprint(auth.bp)
     application.register_blueprint(models.bp)
+    application.register_blueprint(release_notes.bp)
     application.register_blueprint(engines.bp)
     application.register_blueprint(archive_api.bp)
     application.register_blueprint(presets.bp)
