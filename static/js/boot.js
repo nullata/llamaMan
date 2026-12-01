@@ -3,8 +3,27 @@
 // -------------------------------------------------------------------------
 // Boot - event wiring, intervals, initial loads
 // -------------------------------------------------------------------------
+// Rescan (launcher library and Models page): spin while scanning, then say
+// what was found, so the click visibly does something.
+async function rescanModels(btn) {
+  if (btn && btn.classList.contains('is-busy')) return;
+  if (btn) { btn.classList.add('is-busy'); btn.disabled = true; }
+  const started = Date.now();
+  try {
+    await loadModels();
+    // Keep the spin visible long enough to register on a fast scan.
+    const left = 500 - (Date.now() - started);
+    if (left > 0) await new Promise(r => setTimeout(r, left));
+    const n = (typeof _modelSets === 'function') ? (_modelSets().present || []).length : (allModels || []).length;
+    toast(`Library rescanned - ${n} model${n === 1 ? '' : 's'}`, 'success');
+  } catch (e) {
+    toast('Rescan failed: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.classList.remove('is-busy'); btn.disabled = false; }
+  }
+}
 const refreshModelsBtn = document.getElementById('btn-refresh-models');
-if (refreshModelsBtn) refreshModelsBtn.addEventListener('click', loadModels);
+if (refreshModelsBtn) refreshModelsBtn.addEventListener('click', () => rescanModels(refreshModelsBtn));
 
 
 const modelSearch = document.getElementById('model-search');
@@ -77,6 +96,8 @@ function updateShareQueueClusterRow() {
   if (!t || !row) return;
   const on = t.checked;
   row.hidden = !on;
+  const fallbackPair = document.getElementById('f-share-queue-fallback-pair');
+  if (fallbackPair) fallbackPair.hidden = !on;
   const groupIn = document.getElementById('f-share-queue-group');
   const fbIn = document.getElementById('f-share-queue-fallback');
   if (groupIn) {

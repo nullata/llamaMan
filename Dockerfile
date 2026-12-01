@@ -12,7 +12,9 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Some index pages are large (sqlalchemy's is several MB); on a slow link the
+# default 15s timeout fails them and pip reports "from versions: none".
+RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
 
 COPY . .
 

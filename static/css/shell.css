@@ -22,6 +22,13 @@
   white-space: nowrap;
 }
 
+/* Theme toggle in the header: icon only, no border */
+#btn-theme-toggle,
+#btn-theme-toggle:hover,
+#btn-theme-toggle:focus {
+  border-color: transparent;
+}
+
 /* ---- Layout: rail + content --------------------------------------------- */
 .layout {
   display: flex;
@@ -40,6 +47,7 @@
   gap: var(--space-5);
   padding: var(--space-4) var(--space-3);
   overflow-y: auto;
+  overflow-x: hidden;  /* nothing in the rail should scroll sideways (the collapsed strip is 58px) */
   transition: width var(--dur-base) var(--ease), min-width var(--dur-base) var(--ease);
 }
 
@@ -1934,6 +1942,9 @@ button.rail-item {
 .launcher-body {
   flex: 1;
   overflow-y: auto;
+  /* Info-tip tooltips are laid out (invisible) beside their icon and would
+     widen the pane; when shown they flip to stay on screen. */
+  overflow-x: hidden;
   padding: var(--space-4) var(--space-5) 0;
   background: transparent;
   border: 0;
@@ -2321,6 +2332,81 @@ button.rail-item {
   border: 0;
   padding: 0;
   margin: var(--space-3) 0 var(--space-1);
+}
+
+/* Strata models dialog */
+.strata-models-search {
+  width: 100%;
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.strata-model-row[hidden],
+.strata-models-empty[hidden] {
+  display: none;
+}
+
+/* Rescan buttons spin their icon while busy */
+.is-busy .fa-arrows-rotate {
+  animation: spin-icon .8s linear infinite;
+}
+
+@keyframes spin-icon {
+  to { transform: rotate(360deg); }
+}
+
+/* A joined button group drawn by its container, so a hidden button (Copy
+   command, llama.cpp only) never leaves a squared-off end */
+.ic-actions.pill-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.ic-actions.pill-group .ic-btn,
+.ic-actions.pill-group .ic-btn:first-child,
+.ic-actions.pill-group .ic-btn:last-child {
+  width: 36px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+
+.ic-actions.pill-group .ic-btn:first-child {
+  border-left: 0;
+}
+
+.ic-actions.pill-group .ic-btn:hover {
+  background: var(--surface-3);
+}
+
+.ic-actions.pill-group .ic-btn[hidden] {
+  display: none;
+}
+
+.launcher-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.launcher-title-row h3 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.launcher-title-row .btn-star {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  flex-shrink: 0;
 }
 
 /* Launch / Save stay in reach at the bottom of the scrolling form */
@@ -2829,7 +2915,750 @@ body.launcher-open {
   }
 }
 
-/* ---- Settings view: vertical tab list ------------------------------------
+/* ---- Settings page: section list + panels of setting rows ------------------ */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.settings-nav-label {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-subtle);
+}
+
+.settings-nav-label:first-child {
+  padding-top: 0;
+}
+
+.settings-nav .settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav .settings-tab i {
+  width: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+.settings-nav .settings-tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.settings-nav .settings-tab.active {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.settings-nav .settings-tab.active i {
+  color: var(--accent);
+}
+
+.settings-panels {
+  min-width: 0;
+  max-width: 920px;
+}
+
+#view-settings [hidden] {
+  display: none !important;
+}
+
+.set-head {
+  margin-bottom: var(--space-5);
+}
+
+.set-head h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.set-head p {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.set-group {
+  margin-bottom: var(--space-6);
+}
+
+.set-group h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-subtle);
+}
+
+.set-group-hint {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.set-rows {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.set-rows:empty,
+.set-rows:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.set-row:last-child {
+  border-bottom: 0;
+}
+
+/* A value that belongs to the toggle above it (age, interval, count) */
+.set-row-sub {
+  padding-top: 0;
+}
+
+/* The toggle row above a dependent value: no divider between them */
+.set-row:has(+ .set-row-sub) {
+  border-bottom: 0;
+}
+
+.set-row-sub .set-text label {
+  padding-left: var(--space-5);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.set-text {
+  min-width: 0;
+}
+
+.set-text label,
+.set-label {
+  display: block;
+  font-size: var(--fs-base);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.set-help {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+.set-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.set-input {
+  height: 36px;
+  padding: 0 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.set-control input.set-input[type="number"] {
+  width: 96px;
+  text-align: right;
+}
+
+.set-select {
+  min-width: 200px;
+}
+
+.set-unit {
+  min-width: 52px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.set-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-code {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.set-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.set-add-row {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.set-add-row .set-input:not(.set-grow):not(.set-select) {
+  flex: 1 1 200px;
+  max-width: 280px;
+}
+
+.set-search {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
+
+.set-pager {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+/* Lists (tokens, API keys, images, cluster nodes) as rows in one box */
+.set-list {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: var(--space-4);
+}
+
+.set-list:empty {
+  display: none;
+}
+
+.set-list .dl-item {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.set-list .dl-item:last-child {
+  border-bottom: 0;
+}
+
+.set-list .list-empty-state {
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+
+.set-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
+}
+
+.set-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+#view-settings .list-empty-state:not(.set-list .list-empty-state):not(.img-table .list-empty-state) {
+  background: var(--surface-1);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+
+/* Number field with its unit inside the box, so it right-aligns with toggles */
+.set-num {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.set-num:focus-within {
+  border-color: var(--accent-border);
+}
+
+.set-num {
+  min-width: 136px;
+  justify-content: flex-end;
+}
+
+.set-num input {
+  width: 64px;
+  flex: 1;
+  height: 100%;
+  padding: 0 8px 0 10px;
+  border: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: right;
+}
+
+.set-num > span {
+  padding: 0 10px 0 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.set-rows-flat {
+  margin-bottom: var(--space-4);
+}
+
+/* ---- Docker images: one card per engine ---- */
+.img-status {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--info-subtle);
+  border: 1px solid var(--border);
+  font-size: var(--fs-md);
+}
+
+.img-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: var(--space-5);
+  overflow: hidden;
+}
+
+.img-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-engine .badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-md);
+  background: var(--surface-2);
+}
+
+.img-card-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.img-th,
+.img-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 80px 170px 76px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+
+.img-th {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+}
+
+.img-row {
+  min-height: 52px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.img-name-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.img-badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.img-badge.is-default {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+
+.img-badge.is-local {
+  color: var(--text);
+}
+
+.img-badge.is-missing {
+  color: var(--warning);
+}
+
+.img-digest {
+  font-size: var(--fs-xs);
+  color: var(--text-subtle);
+}
+
+.img-size,
+.img-when {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.img-row .ic-actions {
+  justify-self: end;
+}
+
+/* Plain tables in settings cards: tokens, API keys, cluster nodes */
+.tbl-th,
+.tbl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 120px 76px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+
+.tbl-th.tbl-nodes,
+.tbl-row.tbl-nodes {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 70px 70px minmax(0, 1fr);
+}
+
+.tbl-th {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-subtle);
+}
+
+.tbl-row {
+  min-height: 50px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tbl-row.is-offline {
+  opacity: .6;
+}
+
+.tbl-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tbl-name .cluster-dot {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.tbl-mono {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.tbl-muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tbl-row .ic-actions {
+  justify-self: end;
+}
+
+.tbl-empty {
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-card > .img-add:last-child,
+.img-card .img-table:last-child .tbl-row:last-child {
+  border-bottom: 0;
+}
+
+.node-reach {
+  font-size: var(--fs-xs);
+}
+
+.set-group:has(#cluster-nodes-list:empty) {
+  display: none;
+}
+
+.node-reach.is-ok { color: var(--accent); }
+.node-reach.is-bad { color: var(--danger); }
+
+.img-add .set-input:not(.set-grow) {
+  width: 220px;
+}
+
+@media (max-width: 900px) {
+  .tbl-th {
+    display: none;
+  }
+
+  .tbl-row,
+  .tbl-row.tbl-nodes {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .tbl-row > :not(.tbl-name):not(.ic-actions) {
+    display: none;
+  }
+}
+
+#view-settings .img-table .list-empty-state {
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+}
+
+.strata-image-rows a,
+.set-help a {
+  color: var(--accent);
+}
+
+.img-table .list-empty-state {
+  padding: var(--space-4) var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-add > i {
+  color: var(--text-subtle);
+  font-size: 12px;
+  width: 14px;
+  text-align: center;
+}
+
+.img-sub {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-sub-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.img-sub-head i {
+  color: var(--text-subtle);
+  margin-right: 4px;
+}
+
+.img-sub-name {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.img-sub .strata-image-rows {
+  margin: 0 0 var(--space-2);
+}
+
+.img-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface-2);
+}
+
+.img-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.img-foot-spacer {
+  flex: 1;
+}
+
+@media (max-width: 900px) {
+  .img-th {
+    display: none;
+  }
+
+  .img-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .img-digest,
+  .img-size,
+  .img-when {
+    display: none;
+  }
+
+  .img-foot {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 4px;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-nav-label {
+    display: none;
+  }
+
+  .settings-nav .settings-tab {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .set-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .set-control {
+    justify-content: flex-start;
+  }
+}
+
+/* ---- Settings view: vertical tab list (pre-redesign; unused) -------------
    The settings card's tab row becomes a left column so each settings page
    gets room for wide tables (API keys, images, cluster) without the pill
    row eating vertical space. Panels keep their existing markup. */

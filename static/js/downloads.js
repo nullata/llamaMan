@@ -29,8 +29,14 @@ function closeDownloadModal() {
   document.getElementById('dl-form-status').textContent = '';
 }
 
+// The launcher library's download button: close the launcher and go to the
+// Models page, where the new download shows up, then open the form.
 const btnOpenDownload = document.getElementById('btn-open-download');
-if (btnOpenDownload) btnOpenDownload.addEventListener('click', openDownloadModal);
+if (btnOpenDownload) btnOpenDownload.addEventListener('click', () => {
+  if (typeof closeLauncher === 'function') closeLauncher();
+  if (typeof gotoView === 'function') gotoView('models');
+  openDownloadModal();
+});
 
 const btnCloseDownload = document.getElementById('btn-close-download');
 if (btnCloseDownload) btnCloseDownload.addEventListener('click', closeDownloadModal);

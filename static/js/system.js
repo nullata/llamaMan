@@ -478,7 +478,7 @@ async function loadHuggingFaceTokens() {
   if (!list) return;
 
   if (huggingFaceTokens.length === 0) {
-    list.innerHTML = '<div class="list-empty-state">No Hugging Face tokens saved.</div>';
+    list.innerHTML = '<div class="tbl-empty">No tokens yet - add one below.</div>';
     return;
   }
 
@@ -490,14 +490,12 @@ async function loadHuggingFaceTokens() {
           : token.created_at).toLocaleDateString()
       : '';
     const item = document.createElement('div');
-    item.className = 'dl-item';
+    item.className = 'tbl-row';
     item.innerHTML = `
-      <div class="dl-item-top">
-        <span class="dl-item-name"><strong>${escHtml(token.name)}</strong></span>
-        <code class="list-meta-code">${escHtml(token.preview)}</code>
-        <span class="list-meta-date">${escHtml(created)}</span>
-        <button class="btn-xs danger btn-hf-token-delete" data-id="${token.id}"><i class="fa-solid fa-trash"></i> Delete</button>
-      </div>
+      <span class="tbl-name">${escHtml(token.name)}</span>
+      <code class="tbl-mono">${escHtml(token.preview)}</code>
+      <span class="tbl-muted">${escHtml(created)}</span>
+      <span class="ic-actions pill-group"><button class="ic-btn ic-btn-danger btn-hf-token-delete" data-id="${token.id}" title="Delete token" aria-label="Delete token"><i class="fa-solid fa-trash"></i></button></span>
     `;
     list.appendChild(item);
   });
@@ -569,7 +567,7 @@ async function loadApiKeys() {
     const res = await apiFetch('/api/api-keys');
     const keys = await res.json();
     if (keys.length === 0) {
-      list.innerHTML = '<div class="list-empty-state">No API keys yet. API is open to all requests.</div>';
+      list.innerHTML = '<div class="tbl-empty">No API keys yet - the API is open to all requests.</div>';
       return;
     }
     list.innerHTML = '';
@@ -580,14 +578,12 @@ async function loadApiKeys() {
             : k.created_at).toLocaleDateString()
         : '';
       const item = document.createElement('div');
-      item.className = 'dl-item';
+      item.className = 'tbl-row';
       item.innerHTML = `
-        <div class="dl-item-top">
-          <span class="dl-item-name"><strong>${escHtml(k.name)}</strong></span>
-          <code class="list-meta-code">${escHtml(k.prefix)}</code>
-          <span class="list-meta-date">${date}</span>
-          <button class="btn-xs danger btn-ak-delete" data-id="${k.id}"><i class="fa-solid fa-trash"></i> Revoke</button>
-        </div>
+        <span class="tbl-name">${escHtml(k.name)}</span>
+        <code class="tbl-mono">${escHtml(k.prefix)}…</code>
+        <span class="tbl-muted">${date}</span>
+        <span class="ic-actions pill-group"><button class="ic-btn ic-btn-danger btn-ak-delete" data-id="${k.id}" title="Revoke key" aria-label="Revoke key"><i class="fa-solid fa-trash"></i></button></span>
       `;
       list.appendChild(item);
     });
@@ -756,7 +752,8 @@ function renderEngineImages(engineImages) {
   if (!img) return;
   const pulledBox = document.getElementById('strata-pulled-list');
   if (pulledBox) {
-    pulledBox.innerHTML = (img.pulled || []).map(p => imageRowHtml(p, 'strata', p.name === img.default_image)).join('');
+    pulledBox.innerHTML = (img.pulled || []).map(p => imageRowHtml(p, 'strata', p.name === img.default_image)).join('')
+      || '<div class="list-empty-state">No pulled Strata images - add one below, or build one from the repository.</div>';
     bindImageRowButtons(pulledBox);
   }
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
@@ -812,11 +809,22 @@ function showStrataBuildState(state) {
   }
 }
 
+// A reply from the images node, which may be a peer on an older llamaMan: a
+// 404/405 there is its HTML error page, not JSON - say what it means.
+async function imagesNodeJson(res) {
+  if (res && (res.status === 404 || res.status === 405)
+      && !(res.headers.get('content-type') || '').includes('application/json')) {
+    const name = (typeof nodeNameById === 'function' && nodeNameById(getImagesNode())) || 'This node';
+    return { error: `${name} runs an older llamaMan without this feature - update it to use this` };
+  }
+  return readApiResponse(res);
+}
+
 async function pollStrataBuild() {
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/status');
     if (!res || !res.ok) return;
-    const state = await res.json();
+    const state = await imagesNodeJson(res);
     showStrataBuildState(state);
     if (state.status === 'fetching' || state.status === 'building') return;
     clearInterval(_strataBuildInterval);
@@ -833,7 +841,7 @@ async function startStrataBuild() {
   if (!ok) return;
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'POST' });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Strata build failed: ${data.error}`, 'error');
       return;
@@ -851,7 +859,7 @@ async function deleteStrataBuild() {
   if (!ok) return;
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'DELETE' });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Delete failed: ${data.error}`, 'error');
       return;
@@ -913,7 +921,7 @@ async function strataCleanup(apply) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apply }),
     });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Strata data: ${data.error}`, 'error');
       return;
@@ -955,25 +963,20 @@ async function saveStrataImageSettings() {
 // One tracked image's row (llama.cpp's list and Strata's pulled list).
 function imageRowHtml(img, engine, isDefault) {
   const digestShort = img.digest ? img.digest.replace('sha256:', '').slice(0, 12) : '-';
-  const sizeMb = img.size_mb ? `${img.size_mb} MB` : '-';
+  const size = img.size_mb ? (img.size_mb >= 1024 ? `${(img.size_mb / 1024).toFixed(1)} GB` : `${img.size_mb} MB`) : '-';
   const pulledAt = img.last_pulled_at ? new Date(img.last_pulled_at * 1000).toLocaleString() : 'Never';
-  const presentBadge = img.present
-    ? '<span class="badge badge-ok">local</span>'
-    : '<span class="badge badge-warn">not pulled</span>';
-  const defaultBadge = isDefault ? '<span class="badge badge-info">default</span>' : '';
-  return `<div class="dl-item">
-    <div class="dl-item-top">
-      <span class="dl-item-name"><strong>${escHtml(img.name)}</strong> ${defaultBadge} ${presentBadge}</span>
-      <code class="list-meta-code" title="${escHtml(img.digest || '')}">${escHtml(digestShort)}</code>
-      <span class="list-meta-date">${escHtml(sizeMb)}</span>
-      <span class="list-meta-date">pulled: ${escHtml(pulledAt)}</span>
-      <button class="btn-xs btn-image-pull" data-image="${escHtml(img.name)}" data-engine="${engine}">
-        <i class="fa-solid fa-arrow-down"></i> Pull
-      </button>
-      <button class="btn-xs danger btn-image-delete" data-image="${escHtml(img.name)}" title="Delete (blocked while a running instance uses it)">
-        <i class="fa-solid fa-trash"></i>
-      </button>
-    </div>
+  const badges = (isDefault ? '<span class="img-badge is-default">Default</span>' : '')
+    + (img.present ? '<span class="img-badge is-local">Local</span>' : '<span class="img-badge is-missing">Not pulled</span>');
+  const pullLabel = img.present ? 'Pull again (update)' : 'Pull';
+  return `<div class="img-row${img.present ? '' : ' is-missing'}">
+    <span class="img-name"><span class="img-name-text" title="${escHtml(img.name)}">${escHtml(img.name)}</span>${badges}</span>
+    <code class="img-digest" title="${escHtml(img.digest || '')}">${escHtml(digestShort)}</code>
+    <span class="img-size">${escHtml(size)}</span>
+    <span class="img-when">${escHtml(pulledAt)}</span>
+    <span class="ic-actions pill-group">
+      <button class="ic-btn btn-image-pull" data-image="${escHtml(img.name)}" data-engine="${engine}" title="${pullLabel}" aria-label="${pullLabel}"><i class="fa-solid ${img.present ? 'fa-rotate' : 'fa-arrow-down'}"></i></button>
+      <button class="ic-btn ic-btn-danger btn-image-delete" data-image="${escHtml(img.name)}" title="Delete (blocked while a running instance uses it)" aria-label="Delete image"><i class="fa-solid fa-trash"></i></button>
+    </span>
   </div>`;
 }
 
@@ -1006,7 +1009,7 @@ async function loadImages() {
     updateImagePullPlaceholder();
 
     if (!data.images || data.images.length === 0) {
-      list.innerHTML = '<div class="list-empty-state">No images tracked yet.</div>';
+      list.innerHTML = '<div class="list-empty-state">No images yet - add one below.</div>';
     } else {
       list.innerHTML = data.images.map(img => imageRowHtml(img, 'llamacpp', img.name === data.current_image)).join('');
       bindImageRowButtons(list);
@@ -1223,12 +1226,29 @@ if (btnRestoreModelsJson && fileRestoreModels) {
   });
 }
 
+// Strata's own add row (the llama.cpp card has the original one).
+const btnStrataPullByName = document.getElementById('btn-strata-pull-by-name');
+if (btnStrataPullByName) btnStrataPullByName.addEventListener('click', () => {
+  const input = document.getElementById('strata-pull-name');
+  const name = input ? input.value.trim() : '';
+  if (!name) { toast('Enter an image name first', 'error'); return; }
+  triggerImagePull(name, 'strata');
+  if (input) input.value = '';
+});
+['f-image-pull-name', 'strata-pull-name'].forEach(id => {
+  document.getElementById(id)?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById(id === 'f-image-pull-name' ? 'btn-pull-by-name' : 'btn-strata-pull-by-name')?.click();
+    }
+  });
+});
+
 const btnPullByName = document.getElementById('btn-pull-by-name');
 if (btnPullByName) btnPullByName.addEventListener('click', () => {
   const input = document.getElementById('f-image-pull-name');
   const name = input ? input.value.trim() : '';
   if (!name) { toast('Enter an image name first', 'error'); return; }
-  const engineSel = document.getElementById('f-image-pull-engine');
-  triggerImagePull(name, engineSel ? engineSel.value : 'llamacpp');
+  triggerImagePull(name, 'llamacpp');
   if (input) input.value = '';
 });

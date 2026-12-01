@@ -322,493 +322,592 @@
             <p class="page-desc">Application behaviour, credentials, images, cluster and MCP.</p>
           </div>
         </div>
-        <div class="card tabbed-card settings-vertical" data-tab-group="settings"
-          data-default-tab="appsettings" data-active-tab="appsettings">
-          <div class="section-heading collapsible-heading" data-section="settings">
-            <h2>Configuration</h2>
-            <span class="heading-actions">
-              <span class="chevron"><i class="fa-solid fa-chevron-down"></i></span>
-            </span>
-          </div>
-          <div class="collapsible-body" data-section="settings">
-            <div class="settings-tabs" role="tablist" aria-label="Settings sections">
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cleanup"
-                aria-controls="settings-tab-cleanup" aria-selected="false" tabindex="-1" data-tab="cleanup">Cleanup</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-appsettings"
-                aria-controls="settings-tab-appsettings" aria-selected="false" tabindex="-1" data-tab="appsettings">Application</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-downloads"
-                aria-controls="settings-tab-downloads" aria-selected="false" tabindex="-1" data-tab="downloads">Downloads</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-huggingface"
-                aria-controls="settings-tab-huggingface" aria-selected="false" tabindex="-1" data-tab="huggingface">Hugging Face</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-apikeys"
-                aria-controls="settings-tab-apikeys" aria-selected="false" tabindex="-1" data-tab="apikeys">API
-                Keys</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-images"
-                aria-controls="settings-tab-images" aria-selected="false" tabindex="-1" data-tab="images">Docker
-                Images</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cluster"
-                aria-controls="settings-tab-cluster" aria-selected="false" tabindex="-1" data-tab="cluster">Cluster</button>
-              <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-knowledge"
-                aria-controls="settings-tab-knowledge" aria-selected="false" tabindex="-1" data-tab="knowledge">MCP</button>
-            </div>
-          <div class="tab-panel" id="settings-tab-cleanup" role="tabpanel"
-            aria-labelledby="settings-tab-btn-cleanup" data-tab-panel="cleanup" hidden>
-            <div class="cleanup-settings-grid">
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-dl-cleanup-enabled">Auto-clean completed/failed downloads</label>
-                <label class="toggle-switch" for="s-dl-cleanup-enabled"
-                  aria-label="Auto-clean completed or failed downloads">
-                  <input id="s-dl-cleanup-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-dl-cleanup-age">Download cleanup age (hours)</label>
-                <input id="s-dl-cleanup-age" class="cleanup-settings-input" type="number" value="24" min="1" />
-                <p class="hint-text cleanup-last-ran">Last ran: <span id="s-dl-cleanup-last-ran">Never</span></p>
-              </div>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-inst-cleanup-enabled">Auto-clean stopped instances</label>
-                <label class="toggle-switch" for="s-inst-cleanup-enabled" aria-label="Auto-clean stopped instances">
-                  <input id="s-inst-cleanup-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-inst-cleanup-age">Instance cleanup age (hours)</label>
-                <input id="s-inst-cleanup-age" class="cleanup-settings-input" type="number" value="24" min="1" />
-                <p class="hint-text cleanup-last-ran">Last ran: <span id="s-inst-cleanup-last-ran">Never</span></p>
-              </div>
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-orphan-containers-enabled">Remove orphaned stopped containers</label>
-                <label class="toggle-switch" for="s-orphan-containers-enabled" aria-label="Remove orphaned stopped containers">
-                  <input id="s-orphan-containers-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <p class="hint-text cleanup-last-ran">Deletes exited llama-server containers with no matching instance record. Last ran: <span id="s-orphan-containers-last-ran">Never</span></p>
-              </div>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-stale-records-enabled">Auto-remove stale instance records</label>
-                <label class="toggle-switch" for="s-stale-records-enabled" aria-label="Auto-remove stale instance records">
-                  <input id="s-stale-records-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-stale-records-interval">Stale record check interval (minutes)</label>
-                <input id="s-stale-records-interval" class="cleanup-settings-input" type="number" value="5" min="1" />
-                <p class="hint-text cleanup-last-ran">Last ran: <span id="s-stale-records-last-ran">Never</span></p>
-              </div>
-            </div>
-            <p class="hint-text">Stale record check marks running/sleeping instance records as stopped when their backing process is no longer alive.</p>
-            <div class="form-actions">
-              <button class="btn btn-secondary" type="button" id="btn-save-settings"><i
-                  class="fa-solid fa-floppy-disk"></i>
-                Save</button>
-              <span id="settings-status" class="status-text"></span>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="settings-tab-appsettings" role="tabpanel"
+        <div class="settings-layout tabbed-card" data-tab-group="settings" data-default-tab="appsettings" data-active-tab="appsettings">
+          <nav class="settings-nav settings-tabs" role="tablist" aria-label="Settings sections">
+            <span class="settings-nav-label">General</span>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-appsettings"
+              aria-controls="settings-tab-appsettings" aria-selected="false" tabindex="-1" data-tab="appsettings"><i class="fa-solid fa-sliders"></i><span>Application</span></button>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cleanup"
+              aria-controls="settings-tab-cleanup" aria-selected="false" tabindex="-1" data-tab="cleanup"><i class="fa-solid fa-broom"></i><span>Cleanup</span></button>
+            <span class="settings-nav-label">Models</span>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-downloads"
+              aria-controls="settings-tab-downloads" aria-selected="false" tabindex="-1" data-tab="downloads"><i class="fa-solid fa-download"></i><span>Downloads</span></button>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-huggingface"
+              aria-controls="settings-tab-huggingface" aria-selected="false" tabindex="-1" data-tab="huggingface"><i class="fa-solid fa-key"></i><span>Hugging Face</span></button>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-images"
+              aria-controls="settings-tab-images" aria-selected="false" tabindex="-1" data-tab="images"><i class="fa-solid fa-box"></i><span>Docker Images</span></button>
+            <span class="settings-nav-label">Access</span>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-apikeys"
+              aria-controls="settings-tab-apikeys" aria-selected="false" tabindex="-1" data-tab="apikeys"><i class="fa-solid fa-lock"></i><span>API Keys</span></button>
+            <span class="settings-nav-label">Integrations</span>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cluster"
+              aria-controls="settings-tab-cluster" aria-selected="false" tabindex="-1" data-tab="cluster"><i class="fa-solid fa-server"></i><span>Cluster</span></button>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-knowledge"
+              aria-controls="settings-tab-knowledge" aria-selected="false" tabindex="-1" data-tab="knowledge"><i class="fa-solid fa-book"></i><span>MCP</span></button>
+          </nav>
+          <div class="settings-panels">
+          <div class="tab-panel set-panel" id="settings-tab-appsettings" role="tabpanel"
             aria-labelledby="settings-tab-btn-appsettings" data-tab-panel="appsettings" hidden>
-            <div class="cleanup-settings-grid">
-              <div class="form-group cleanup-toggle-grid">
-                <span class="label-row">
+            <div class="set-head">
+              <h3>Application</h3>
+              <p>Model limits, request recording and backups.</p>
+            </div>
+            <section class="set-group">
+              <h4>Model limits</h4>
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
                   <label for="s-admin-ui-enforce-max-models">Enforce <code>LLAMAMAN_MAX_MODELS</code> for admin UI launches</label>
-                  <span id="admin-ui-eviction-hint" class="info-tip" tabindex="0" role="button" aria-label="Enforce LLAMAMAN_MAX_MODELS help" data-tip="Admin UI launches can go beyond the cap after a confirmation prompt instead of evicting an existing model."><i class="fa-solid fa-circle-info"></i></span>
-                </span>
-                <label class="toggle-switch" for="s-admin-ui-enforce-max-models"
-                  aria-label="Enforce LLAMAMAN_MAX_MODELS for admin UI launches">
-                  <input id="s-admin-ui-enforce-max-models" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-toggle-grid">
-                <span class="label-row">
-                  <label for="s-allow-ollama-override-admin">Allow Ollama API to evict admin-launched models</label>
-                  <span class="info-tip" tabindex="0" role="button" aria-label="Allow Ollama API eviction help" data-tip="When off (default), the API cannot load models if admin-launched models fill the cap. When on, the API may evict admin-launched models using LRU."><i class="fa-solid fa-circle-info"></i></span>
-                </span>
-                <label class="toggle-switch" for="s-allow-ollama-override-admin"
-                  aria-label="Allow Ollama API to evict admin-launched models">
-                  <input id="s-allow-ollama-override-admin" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-toggle-grid">
-                <span class="label-row">
-                  <label for="s-allow-openai-override-admin">Allow OpenAI API to evict admin-launched models</label>
-                  <span class="info-tip" tabindex="0" role="button" aria-label="Allow OpenAI API eviction help" data-tip="When off (default), the OpenAI API never evicts running models - it only loads a model if a slot is free, otherwise returns 503. When on, the OpenAI API may evict the least-recently-used models (Ollama-managed first, then admin-launched) to make room."><i class="fa-solid fa-circle-info"></i></span>
-                </span>
-                <label class="toggle-switch" for="s-allow-openai-override-admin"
-                  aria-label="Allow OpenAI API to evict admin-launched models">
-                  <input id="s-allow-openai-override-admin" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-toggle-grid" id="db-mirror-row" hidden>
-                <span class="label-row">
-                  <label for="s-db-mirror-enabled">Keep a local mirror of the database</label>
-                  <span class="info-tip" tabindex="0" role="button" aria-label="Local database mirror help" data-tip="Mirrors the database into this node's DATA_DIR so it keeps working if the database becomes unreachable - inference, launches, presets and API keys all keep working, and offline changes sync back on reconnect. Requires a persistent DATA_DIR volume. Note: settings are mirrored verbatim, and Hugging Face tokens are stored there in plaintext."><i class="fa-solid fa-circle-info"></i></span>
-                </span>
-                <label class="toggle-switch" for="s-db-mirror-enabled"
-                  aria-label="Keep a local mirror of the database">
-                  <input id="s-db-mirror-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-recording-mode">Request recording</label>
-                <select id="s-recording-mode" class="download-settings-input">
-                  <option value="off">Off</option>
-                  <option value="per_request">Per request</option>
-                  <option value="per_conversation">Per conversation</option>
-                </select>
-                <p class="hint-text">Records inference traffic (Ollama and OpenAI APIs, plus the per-instance proxy) to the configured storage backend. Per-conversation groups turns by content hash.</p>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-recording-retention-days">Retention (days, 0 = keep forever)</label>
-                <input id="s-recording-retention-days" class="download-settings-input" type="number" value="30" min="0" step="1" />
-              </div>
-            </div>
-            <div class="form-actions">
-              <button class="btn btn-secondary" type="button" id="btn-download-models-json"><i
-                  class="fa-solid fa-download"></i>
-                Download Stored Models JSON</button>
-              <button class="btn btn-secondary" type="button" id="btn-restore-models-json"><i
-                  class="fa-solid fa-upload"></i>
-                Restore from JSON</button>
-              <input id="f-restore-models-file" type="file" accept=".json" hidden />
-            </div>
-            <div id="restore-results" hidden>
-              <p class="hint-text">Restore results:</p>
-              <div id="restore-results-list"></div>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="settings-tab-downloads" role="tabpanel"
-            aria-labelledby="settings-tab-btn-downloads" data-tab-panel="downloads" hidden>
-            <div class="cleanup-settings-grid">
-              <div class="form-group cleanup-input-row">
-                <label for="s-global-speed-limit">Global speed limit (Mbps, 0 = unlimited)</label>
-                <input id="s-global-speed-limit" class="download-settings-input" type="number" value="0" min="0" step="1" />
-                <p class="hint-text">Overrides per-model speed limits for all active and future downloads.</p>
-              </div>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-auto-retry-failed-downloads">Auto-retry failed downloads</label>
-                <label class="toggle-switch" for="s-auto-retry-failed-downloads"
-                  aria-label="Auto-retry failed downloads">
-                  <input id="s-auto-retry-failed-downloads" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-retry-count-per-failed-download">Retry count per failed download</label>
-                <input id="s-retry-count-per-failed-download" class="download-settings-input" type="number" value="3" min="1" step="1" />
-              </div>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-auto-update-scan-enabled">Check models for updates in the background</label>
-                <label class="toggle-switch" for="s-auto-update-scan-enabled"
-                  aria-label="Check models for updates in the background">
-                  <input id="s-auto-update-scan-enabled" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-auto-update-scan-interval">Update check interval (hours)</label>
-                <input id="s-auto-update-scan-interval" class="download-settings-input" type="number" value="24" min="1" step="1" />
-                <p class="hint-text">Asks each model's source repo whether the file has been republished, and computes a checksum for any model that doesn't have one yet so later checks are instant. Checksums are a full read of the model file, so it does one at a time and never while a download is running.</p>
-              </div>
-            </div>
-            <div class="form-actions">
-              <button class="btn btn-secondary" type="button" id="btn-save-download-settings"><i
-                  class="fa-solid fa-floppy-disk"></i>
-                Save</button>
-              <span id="download-settings-status" class="status-text"></span>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="settings-tab-huggingface" role="tabpanel"
-            aria-labelledby="settings-tab-btn-huggingface" data-tab-panel="huggingface" hidden>
-            <p class="hint-text">Save Hugging Face access tokens here, then pick one when starting a download for gated or private repos.</p>
-            <div class="form-actions form-actions-compact">
-              <input id="hf-token-name" type="text" placeholder="Token name (e.g. Personal)" class="input-narrow" />
-              <input id="hf-token-value" type="password" placeholder="hf_..." autocomplete="new-password" class="input-narrow" />
-              <button class="btn btn-primary" type="button" id="btn-save-hf-token"><i class="fa-solid fa-plus"></i>
-                Save Token</button>
-            </div>
-            <div id="hf-tokens-list"></div>
-          </div>
-
-          <div class="tab-panel" id="settings-tab-images" role="tabpanel"
-            aria-labelledby="settings-tab-btn-images" data-tab-panel="images" hidden>
-            <p class="hint-text">Docker images instances are launched from. The defaults are set by <code>LLAMA_IMAGE</code> (llama.cpp) and <code>STRATA_IMAGE</code> (Strata).</p>
-            <div class="form-group node-select-row" hidden>
-              <label for="images-node">Node</label>
-              <select id="images-node" class="node-select"></select>
-            </div>
-            <div class="form-actions image-pull-row">
-              <select id="f-image-pull-engine" class="form-input" aria-label="Engine the image is for">
-                <option value="llamacpp">llama.cpp</option>
-                <option value="strata" hidden>Strata</option>
-              </select>
-              <input id="f-image-pull-name" class="form-input" type="text"
-                placeholder="ghcr.io/ggml-org/llama.cpp:server-cuda" style="flex:1" />
-              <button class="btn btn-secondary" type="button" id="btn-pull-by-name">
-                <i class="fa-solid fa-arrow-down"></i> Pull image
-              </button>
-            </div>
-            <div id="image-pull-status" class="hint-text" hidden></div>
-            <p aria-hidden="true">&nbsp;</p>
-            <div class="cleanup-section-divider" aria-hidden="true"></div>
-            <div class="cluster-section-label">Manage llama.cpp Docker images</div>
-            <div class="cleanup-settings-grid">
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-image-auto-update">Auto-update llama.cpp images periodically</label>
-                <label class="toggle-switch" for="s-image-auto-update" aria-label="Auto-update llama.cpp images periodically">
-                  <input id="s-image-auto-update" type="checkbox" />
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-              <div class="form-group cleanup-input-row">
-                <label for="s-image-update-interval">Update interval (hours)</label>
-                <input id="s-image-update-interval" class="cleanup-settings-input" type="number" value="24" min="1" />
-              </div>
-            </div>
-            <div class="form-actions">
-              <button class="btn btn-secondary" type="button" id="btn-save-image-settings"><i
-                  class="fa-solid fa-floppy-disk"></i> Save</button>
-              <span id="image-settings-status" class="status-text"></span>
-            </div>
-            <p class="hint-text" style="margin-top: 12px;">Changes take effect on the next instance launch.</p>
-            <div id="images-list"><div class="list-empty-state">Loading…</div></div>
-            <div id="strata-images-section" hidden>
-              <p aria-hidden="true">&nbsp;</p>
-              <div class="cleanup-section-divider" aria-hidden="true"></div>
-              <div class="cluster-section-label">Manage Strata images</div>
-              <div class="cleanup-settings-grid">
-                <div class="form-group cleanup-toggle-grid">
-                  <label for="s-strata-auto-update">Auto-update Strata images periodically</label>
-                  <label class="toggle-switch" for="s-strata-auto-update" aria-label="Auto-update Strata images periodically">
-                    <input id="s-strata-auto-update" type="checkbox" />
+                  <p class="set-help"><span id="admin-ui-eviction-hint">Admin UI launches can go beyond the cap after a confirmation prompt instead of evicting an existing model.</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-admin-ui-enforce-max-models" aria-label="Enforce LLAMAMAN_MAX_MODELS for admin UI launches">
+                    <input id="s-admin-ui-enforce-max-models" type="checkbox" />
                     <span class="toggle-slider"></span>
                   </label>
                 </div>
-                <div class="form-group cleanup-input-row">
-                  <label for="s-strata-update-interval">Update interval (hours)</label>
-                  <input id="s-strata-update-interval" class="cleanup-settings-input" type="number" value="24" min="1" />
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-allow-ollama-override-admin">Allow the Ollama API to evict admin-launched models</label>
+                  <p class="set-help">Off: the API cannot load models while admin-launched models fill the cap. On: it may evict them, least recently used first.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-allow-ollama-override-admin" aria-label="Allow Ollama API to evict admin-launched models">
+                    <input id="s-allow-ollama-override-admin" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
                 </div>
               </div>
-              <div class="form-actions">
-                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings"><i
-                    class="fa-solid fa-floppy-disk"></i> Save</button>
-                <span id="strata-image-settings-status" class="status-text"></span>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-allow-openai-override-admin">Allow the OpenAI API to evict admin-launched models</label>
+                  <p class="set-help">Off: the OpenAI API only loads a model when a slot is free, otherwise 503. On: it may evict the least recently used models (Ollama-managed first, then admin-launched).</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-allow-openai-override-admin" aria-label="Allow OpenAI API to evict admin-launched models">
+                    <input id="s-allow-openai-override-admin" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
               </div>
-              <p class="hint-text" style="margin-top: 12px;">Pulled images are pulled again; the built image is rebuilt when its repository has a newer commit. The repository is only downloaded by the build button.</p>
-              <div id="strata-pulled-list"></div>
-              <div class="dl-item strata-image-card">
-                <div class="dl-item-top">
-                  <span class="dl-item-name"><strong id="strata-image-name"></strong> <span id="strata-image-badge"></span></span>
+              <div class="set-row" id="db-mirror-row" hidden>
+                <div class="set-text">
+                  <label for="s-db-mirror-enabled">Keep a local mirror of the database</label>
+                  <p class="set-help">Mirrors the database into this node's DATA_DIR so inference, launches, presets and API keys keep working if it becomes unreachable; changes sync back on reconnect. Needs a persistent DATA_DIR. Hugging Face tokens are stored there in plaintext.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-db-mirror-enabled" aria-label="Keep a local mirror of the database">
+                    <input id="s-db-mirror-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              </div>
+            </section>
+            <section class="set-group">
+              <h4>Request recording</h4>
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-recording-mode">Recording</label>
+                  <p class="set-help">Records inference traffic (Ollama and OpenAI APIs, plus the per-instance proxy) to the storage backend. Per conversation groups turns by content hash. Browse it on the Logging page.</p>
+                </div>
+                <div class="set-control">
+                  <select id="s-recording-mode" class="set-input set-select">
+                    <option value="off">Off</option>
+                    <option value="per_request">Per request</option>
+                    <option value="per_conversation">Per conversation</option>
+                  </select>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-recording-retention-days">Retention</label>
+                  <p class="set-help">0 keeps everything.</p>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-recording-retention-days" type="number" value="30" min="0" step="1" /><span>days</span></span>
+                </div>
+              </div>
+              </div>
+            </section>
+            <section class="set-group">
+              <h4>Backup</h4>
+              <div class="set-rows">
+              <div class="set-row set-row-actions">
+                <div class="set-text">
+                  <span class="set-label">Stored models</span>
+                  <p class="set-help">Export the list of downloaded models and their presets, or restore it on a fresh install (models are downloaded again).</p>
+                </div>
+                <div class="set-control">
+                  <button class="btn btn-secondary" type="button" id="btn-download-models-json"><i class="fa-solid fa-download"></i> Export JSON</button>
+                  <button class="btn btn-secondary" type="button" id="btn-restore-models-json"><i class="fa-solid fa-upload"></i> Restore</button>
+                  <input id="f-restore-models-file" type="file" accept=".json" hidden />
+                </div>
+              </div>
+              <div id="restore-results" hidden>
+                <p class="set-help">Restore results:</p>
+                <div id="restore-results-list"></div>
+              </div>
+              </div>
+            </section>
+          </div>
+          <div class="tab-panel set-panel" id="settings-tab-cleanup" role="tabpanel"
+            aria-labelledby="settings-tab-btn-cleanup" data-tab-panel="cleanup" hidden>
+            <div class="set-head">
+              <h3>Cleanup</h3>
+              <p>Housekeeping that runs in the background on this node.</p>
+            </div>
+            <section class="set-group">
+              
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-dl-cleanup-enabled">Remove finished downloads</label>
+                  <p class="set-help">Clears completed and failed downloads from the list. Last ran: <span id="s-dl-cleanup-last-ran">Never</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-dl-cleanup-enabled" aria-label="Auto-clean completed or failed downloads">
+                    <input id="s-dl-cleanup-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row set-row-sub">
+                <div class="set-text">
+                  <label for="s-dl-cleanup-age">Download age</label>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-dl-cleanup-age" type="number" value="24" min="1" /><span>hours</span></span>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-inst-cleanup-enabled">Remove stopped instances</label>
+                  <p class="set-help">Last ran: <span id="s-inst-cleanup-last-ran">Never</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-inst-cleanup-enabled" aria-label="Auto-clean stopped instances">
+                    <input id="s-inst-cleanup-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row set-row-sub">
+                <div class="set-text">
+                  <label for="s-inst-cleanup-age">Instance age</label>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-inst-cleanup-age" type="number" value="24" min="1" /><span>hours</span></span>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-orphan-containers-enabled">Remove orphaned stopped containers</label>
+                  <p class="set-help">Deletes exited llama-server containers with no matching instance record. Last ran: <span id="s-orphan-containers-last-ran">Never</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-orphan-containers-enabled" aria-label="Remove orphaned stopped containers">
+                    <input id="s-orphan-containers-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-stale-records-enabled">Mark dead instances as stopped</label>
+                  <p class="set-help">Marks running or sleeping instance records as stopped when their process is gone. Last ran: <span id="s-stale-records-last-ran">Never</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-stale-records-enabled" aria-label="Auto-remove stale instance records">
+                    <input id="s-stale-records-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row set-row-sub">
+                <div class="set-text">
+                  <label for="s-stale-records-interval">Check every</label>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-stale-records-interval" type="number" value="5" min="1" /><span>minutes</span></span>
+                </div>
+              </div>
+              </div>
+            <div class="set-actions"><button class="btn btn-primary" type="button" id="btn-save-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              <span id="settings-status" class="status-text"></span></div>
+            </section>
+          </div>
+          <div class="tab-panel set-panel" id="settings-tab-downloads" role="tabpanel"
+            aria-labelledby="settings-tab-btn-downloads" data-tab-panel="downloads" hidden>
+            <div class="set-head">
+              <h3>Downloads</h3>
+              <p>Speed, retries and update checks for model downloads.</p>
+            </div>
+            <section class="set-group">
+              
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-global-speed-limit">Global speed limit</label>
+                  <p class="set-help">0 is unlimited. Overrides per-model limits for all active and future downloads.</p>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-global-speed-limit" type="number" value="0" min="0" step="1" /><span>Mbps</span></span>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-auto-retry-failed-downloads">Retry failed downloads</label>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-auto-retry-failed-downloads" aria-label="Auto-retry failed downloads">
+                    <input id="s-auto-retry-failed-downloads" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row set-row-sub">
+                <div class="set-text">
+                  <label for="s-retry-count-per-failed-download">Retries per download</label>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-retry-count-per-failed-download" type="number" value="3" min="1" step="1" /><span>times</span></span>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-auto-update-scan-enabled">Check models for updates</label>
+                  <p class="set-help">Asks each model's source repo whether the file was republished, and computes a checksum for models without one so later checks are instant. One full read per model, one at a time, never during a download.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-auto-update-scan-enabled" aria-label="Check models for updates in the background">
+                    <input id="s-auto-update-scan-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row set-row-sub">
+                <div class="set-text">
+                  <label for="s-auto-update-scan-interval">Check every</label>
+                </div>
+                <div class="set-control">
+                  <span class="set-num"><input id="s-auto-update-scan-interval" type="number" value="24" min="1" step="1" /><span>hours</span></span>
+                </div>
+              </div>
+              </div>
+            <div class="set-actions"><button class="btn btn-primary" type="button" id="btn-save-download-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              <span id="download-settings-status" class="status-text"></span></div>
+            </section>
+          </div>
+          <div class="tab-panel set-panel" id="settings-tab-huggingface" role="tabpanel"
+            aria-labelledby="settings-tab-btn-huggingface" data-tab-panel="huggingface" hidden>
+            <div class="set-head">
+              <h3>Hugging Face</h3>
+              <p>Access tokens for gated or private repositories. Pick one when starting a download.</p>
+            </div>
+            <section class="img-card">
+              <div class="img-table">
+                <div class="tbl-th"><span>Name</span><span>Token</span><span>Added</span><span></span></div>
+                <div id="hf-tokens-list"></div>
+              </div>
+              <div class="img-add">
+                <i class="fa-solid fa-plus"></i>
+                <input id="hf-token-name" type="text" placeholder="Name (e.g. Personal)" class="set-input" aria-label="Token name" />
+                <input id="hf-token-value" type="password" placeholder="hf_..." autocomplete="new-password" class="set-input set-grow" aria-label="Token" />
+                <button class="btn btn-secondary" type="button" id="btn-save-hf-token"><i class="fa-solid fa-plus"></i> Add token</button>
+              </div>
+            </section>
+          </div>
+          <div class="tab-panel set-panel" id="settings-tab-images" role="tabpanel"
+            aria-labelledby="settings-tab-btn-images" data-tab-panel="images" hidden>
+            <div class="set-head">
+              <h3>Docker Images</h3>
+              <p>The images instances run in, per engine. The default comes from <code>LLAMA_IMAGE</code> / <code>STRATA_IMAGE</code>; a launch can pick any pulled image. Changes apply on the next launch.</p>
+            </div>
+            <div class="set-rows set-rows-flat">
+              <div class="set-row node-select-row" hidden>
+                <div class="set-text"><label for="images-node">Node</label><p class="set-help">Whose images to show and manage.</p></div>
+                <div class="set-control"><select id="images-node" class="node-select set-input set-select"></select></div>
+              </div>
+            </div>
+            <div id="image-pull-status" class="img-status" hidden></div>
+
+            <!-- llama.cpp -->
+            <section class="img-card">
+              <div class="img-card-head">
+                <span class="img-engine"><span class="badge badge-engine badge-engine-llamacpp">llama.cpp</span></span>
+                <span class="img-card-sub">llama-server images</span>
+              </div>
+              <div class="img-table">
+                <div class="img-th"><span>Image</span><span>Digest</span><span>Size</span><span>Last pulled</span><span></span></div>
+                <div id="images-list"><div class="list-empty-state">Loading…</div></div>
+              </div>
+              <div class="img-add">
+                <select id="f-image-pull-engine" hidden aria-hidden="true">
+                  <option value="llamacpp">llama.cpp</option>
+                  <option value="strata" hidden>Strata</option>
+                </select>
+                <i class="fa-solid fa-plus"></i>
+                <input id="f-image-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. ghcr.io/ggml-org/llama.cpp:server-cuda" aria-label="Image to pull" />
+                <button class="btn btn-secondary" type="button" id="btn-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
+              </div>
+              <div class="img-foot">
+                <label class="img-auto" for="s-image-auto-update">
+                  <span class="toggle-switch"><input id="s-image-auto-update" type="checkbox" aria-label="Auto-update llama.cpp images periodically" /><span class="toggle-slider"></span></span>
+                  Pull updates automatically every
+                </label>
+                <span class="set-num"><input id="s-image-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
+                <span class="img-foot-spacer"></span>
+                <span id="image-settings-status" class="status-text"></span>
+                <button class="btn btn-secondary" type="button" id="btn-save-image-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              </div>
+            </section>
+
+            <!-- Strata -->
+            <section class="img-card" id="strata-images-section" hidden>
+              <div class="img-card-head">
+                <span class="img-engine"><span class="badge badge-engine badge-engine-strata">Strata</span></span>
+                <span class="img-card-sub">pulled images, or one built from the Strata repository</span>
+              </div>
+              <div class="img-table">
+                <div class="img-th"><span>Image</span><span>Digest</span><span>Size</span><span>Last pulled</span><span></span></div>
+                <div id="strata-pulled-list"></div>
+              </div>
+              <div class="img-add">
+                <i class="fa-solid fa-plus"></i>
+                <input id="strata-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. registry/owner/strata:tag" aria-label="Strata image to pull" />
+                <button class="btn btn-secondary" type="button" id="btn-strata-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
+              </div>
+              <div class="img-sub strata-image-card">
+                <div class="img-sub-head">
+                  <span><i class="fa-solid fa-hammer"></i> Built image</span>
+                  <span class="img-sub-name"><strong id="strata-image-name"></strong> <span id="strata-image-badge"></span></span>
                   <span class="list-meta-date" id="strata-image-size"></span>
                 </div>
                 <dl class="strata-image-rows">
                   <dt>Source</dt><dd id="strata-image-source"></dd>
                   <dt>Built</dt><dd id="strata-image-built"></dd>
                 </dl>
-                <div class="form-actions">
-                  <button class="btn btn-secondary" type="button" id="btn-strata-build">
-                    <i class="fa-solid fa-hammer"></i> Pull repo &amp; build latest
-                  </button>
-                  <button class="btn btn-danger" type="button" id="btn-strata-build-delete"
-                    title="Delete the built image and the downloaded repository">
-                    <i class="fa-solid fa-trash"></i> Delete image &amp; repo
-                  </button>
+                <div class="set-actions">
+                  <button class="btn btn-secondary" type="button" id="btn-strata-build"><i class="fa-solid fa-hammer"></i> Pull repo &amp; build latest</button>
+                  <button class="btn btn-danger" type="button" id="btn-strata-build-delete" title="Delete the built image and the downloaded repository"><i class="fa-solid fa-trash"></i> Delete image &amp; repo</button>
                 </div>
-                <div id="strata-build-status" class="hint-text" hidden></div>
+                <div id="strata-build-status" class="set-help" hidden></div>
               </div>
-              <div class="dl-item strata-image-card">
-                <div class="dl-item-top">
-                  <span class="dl-item-name"><strong>Strata data</strong></span>
+              <div class="img-sub">
+                <div class="img-sub-head"><span><i class="fa-solid fa-broom"></i> Unused Strata data</span></div>
+                <p class="set-help">Packs, run configs and shared files Strata prepared for models no longer in the library. Deleting a model removes its own; this finds what is left over from before.</p>
+                <div class="set-actions">
+                  <button class="btn btn-secondary" type="button" id="btn-strata-cleanup-scan"><i class="fa-solid fa-magnifying-glass"></i> Find unused data</button>
+                  <button class="btn btn-danger" type="button" id="btn-strata-cleanup-apply" hidden><i class="fa-solid fa-trash"></i> <span id="strata-cleanup-apply-label">Remove</span></button>
                 </div>
-                <p class="hint-text">Packs, run configs and shared files Strata prepared for models that are no longer in the library. Deleting a model removes its own; this finds what is left over from before.</p>
-                <div class="form-actions">
-                  <button class="btn btn-secondary" type="button" id="btn-strata-cleanup-scan">
-                    <i class="fa-solid fa-magnifying-glass"></i> Find unused Strata data
-                  </button>
-                  <button class="btn btn-danger" type="button" id="btn-strata-cleanup-apply" hidden>
-                    <i class="fa-solid fa-trash"></i> <span id="strata-cleanup-apply-label">Remove</span>
-                  </button>
-                </div>
-                <div id="strata-cleanup-status" class="hint-text" hidden></div>
+                <div id="strata-cleanup-status" class="set-help" hidden></div>
               </div>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="settings-tab-apikeys" role="tabpanel"
-            aria-labelledby="settings-tab-btn-apikeys" data-tab-panel="apikeys" hidden>
-            <div class="cleanup-settings-grid cleanup-settings-grid-spaced">
-              <div class="form-group cleanup-toggle-grid">
-                <label for="s-require-auth">Require authentication for all endpoints</label>
-                <label class="toggle-switch" for="s-require-auth" aria-label="Require authentication for all endpoints">
-                  <input id="s-require-auth" type="checkbox" checked />
-                  <span class="toggle-slider"></span>
+              <div class="img-foot">
+                <label class="img-auto" for="s-strata-auto-update">
+                  <span class="toggle-switch"><input id="s-strata-auto-update" type="checkbox" aria-label="Auto-update Strata images periodically" /><span class="toggle-slider"></span></span>
+                  Update automatically every
                 </label>
+                <span class="set-num"><input id="s-strata-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
+                <span class="img-foot-spacer"></span>
+                <span id="strata-image-settings-status" class="status-text"></span>
+                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
-            </div>
-            <p id="auth-hint" class="hint-text">
-              All API requests (including model loading) require a valid bearer token.
-            </p>
-            <div class="form-actions form-actions-compact">
-              <input id="ak-name" type="text" placeholder="Key name (e.g. OpenWebUI)" class="input-narrow" />
-              <button class="btn btn-primary" type="button" id="btn-create-api-key"><i class="fa-solid fa-plus"></i>
-                Create Key</button>
-            </div>
-            <div id="api-keys-list"></div>
+            </section>
           </div>
 
-          <div class="tab-panel" id="settings-tab-cluster" role="tabpanel"
+          <div class="tab-panel set-panel" id="settings-tab-apikeys" role="tabpanel"
+            aria-labelledby="settings-tab-btn-apikeys" data-tab-panel="apikeys" hidden>
+            <div class="set-head">
+              <h3>API Keys</h3>
+              <p>Bearer tokens for the Ollama and OpenAI APIs and the MCP endpoint.</p>
+            </div>
+            <section class="set-group">
+              
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-require-auth">Require authentication for all endpoints</label>
+                  <p class="set-help"><span id="auth-hint">All API requests (including model loading) require a valid bearer token.</span></p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-require-auth" aria-label="Require authentication for all endpoints">
+                    <input id="s-require-auth" type="checkbox" checked />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              </div>
+            </section>
+            <section class="img-card">
+              <div class="img-table">
+                <div class="tbl-th"><span>Name</span><span>Key</span><span>Created</span><span></span></div>
+                <div id="api-keys-list"></div>
+              </div>
+              <div class="img-add">
+                <i class="fa-solid fa-plus"></i>
+                <input id="ak-name" type="text" placeholder="New key name (e.g. OpenWebUI)" class="set-input set-grow" aria-label="Key name" />
+                <button class="btn btn-secondary" type="button" id="btn-create-api-key"><i class="fa-solid fa-plus"></i> Create key</button>
+              </div>
+            </section>
+          </div>
+          <div class="tab-panel set-panel" id="settings-tab-cluster" role="tabpanel"
             aria-labelledby="settings-tab-btn-cluster" data-tab-panel="cluster" hidden>
-            <p class="hint-text">Run several llamaMan deployments as one cluster. Nodes discover each other through the shared storage backend and trust one <code>CLUSTER_SECRET</code>.</p>
-            <p class="hint-text">Set <code>CLUSTER_ENABLED</code>, <code>CLUSTER_SECRET</code> and <code>CLUSTER_ADVERTISE_URL</code> on each node, then point them all at the same database.</p>
+            <div class="set-head">
+              <h3>Cluster</h3>
+              <p>Run several llamaMan deployments as one. Nodes find each other through the shared database and trust one <code>CLUSTER_SECRET</code>; set <code>CLUSTER_ENABLED</code>, <code>CLUSTER_SECRET</code> and <code>CLUSTER_ADVERTISE_URL</code> on each node.</p>
+            </div>
             <div id="cluster-disabled-hint" class="list-empty-state" hidden>
               Clustering is not enabled on this node. Set <code>CLUSTER_ENABLED=true</code>, a shared <code>CLUSTER_SECRET</code>, and this node's <code>CLUSTER_ADVERTISE_URL</code>, then restart.
             </div>
             <div id="cluster-self-card" hidden></div>
-            <div class="form-group cleanup-toggle-grid" style="margin-top: 16px;">
-              <span class="label-row">
-                <label for="s-cluster-hide-offline-monitoring">Hide long-offline nodes from resource monitors</label>
-                <span class="info-tip" tabindex="0" role="button" aria-label="Hide long-offline nodes help" data-tip="When on, a node silent for over 10 minutes is dropped from the System and GPU monitoring cards only. It stays listed under Cluster nodes below, in the node selectors, and remains reachable for inference."><i class="fa-solid fa-circle-info"></i></span>
-              </span>
-              <label class="toggle-switch" for="s-cluster-hide-offline-monitoring"
-                aria-label="Hide long-offline nodes from resource monitors">
-                <input id="s-cluster-hide-offline-monitoring" type="checkbox" />
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-            <div class="cluster-section-label" id="cluster-nodes-label" hidden>Cluster nodes</div>
-            <div id="cluster-nodes-list"></div>
+            <section class="set-group">
+              
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-cluster-hide-offline-monitoring">Hide long-offline nodes from monitors</label>
+                  <p class="set-help">A node silent for over 10 minutes is dropped from the dashboard's system and GPU cards only. It stays listed below, in node pickers, and reachable for inference.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-cluster-hide-offline-monitoring" aria-label="Hide long-offline nodes from resource monitors">
+                    <input id="s-cluster-hide-offline-monitoring" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              </div>
+            </section>
+            <section class="set-group">
+              <h4 id="cluster-nodes-label" hidden>Nodes</h4>
+              <div class="img-card">
+                <div class="img-table">
+                  <div class="tbl-th tbl-nodes"><span>Node</span><span>Address</span><span>GPU</span><span>Running</span><span>Heartbeat</span></div>
+                  <div id="cluster-nodes-list"></div>
+                </div>
+              </div>
+            </section>
           </div>
-          <div class="tab-panel" id="settings-tab-knowledge" role="tabpanel"
+          <div class="tab-panel set-panel" id="settings-tab-knowledge" role="tabpanel"
             aria-labelledby="settings-tab-btn-knowledge" data-tab-panel="knowledge" hidden>
+            <div class="set-head">
+              <h3>MCP</h3>
+              <p>A knowledge base of documents, searchable by MCP clients.</p>
+            </div>
             <div id="kb-banner" class="list-empty-state" hidden></div>
             <div id="kb-body" hidden>
-              <div class="form-group full launch-settings-section" style="margin-top: 12px;">
-                <div class="launch-settings-section-header">
-                  <h3>Knowledge base</h3>
+              <section class="set-group">
+                <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-enabled">Knowledge base</label>
+                  <p class="set-help">Stores documents grouped by topic, chunked and embedded through the selected instance. The first embedding pins the vector size; a model with a different size needs <strong>Re-embed everything</strong>. Needs MariaDB 11.8+ (VECTOR).</p>
+                </div>
+                <div class="set-control">
                   <label class="toggle-switch" for="kb-enabled" aria-label="Enable knowledge base">
                     <input id="kb-enabled" type="checkbox" />
                     <span class="toggle-slider"></span>
                   </label>
                 </div>
-                <div class="launch-settings-reveal" id="kb-enabled-reveal">
-                  <div class="launch-settings-reveal-inner">
-                    <p class="hint-text" style="margin-top: 12px;">Store documents grouped by topics; the KB chunks them and embeds via the selected instance. First embedding pins the vector dimensions in <code>kb_meta</code>; a different-dimension model requires <strong>Re-embed everything</strong>. Requires MariaDB 11.8+ (VECTOR).</p>
-                    <div class="form-group cleanup-toggle-grid" style="margin-top: 8px;">
-                      <span class="label-row">
-                        <label for="kb-mcp-enabled">Expose over MCP</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="MCP endpoint help"
-                          data-tip="Serves this knowledge base at POST /mcp/knowledge on this node's client-facing port (42069 by default). In Global access mode it follows Require Authentication (API Keys tab): on = API key required, off = open. In Per API key mode an API key is always required."><i
-                            class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <label class="toggle-switch" for="kb-mcp-enabled" aria-label="Expose over MCP">
-                        <input id="kb-mcp-enabled" type="checkbox" />
-                        <span class="toggle-slider"></span>
-                      </label>
+              </div>
+                </div>
+              </section>
+              <div class="launch-settings-reveal" id="kb-enabled-reveal">
+                <div class="launch-settings-reveal-inner">
+            <section class="set-group">
+              <h4>Access</h4>
+              <div class="set-rows">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-mcp-enabled">Expose over MCP</label>
+                  <p class="set-help">Serves this knowledge base at POST /mcp/knowledge on this node's client port (42069 by default). Global access follows Require authentication; per API key always needs a key.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="kb-mcp-enabled" aria-label="Expose over MCP">
+                    <input id="kb-mcp-enabled" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row" id="kb-endpoint-row" hidden>
+                <div class="set-text"><span class="set-label">MCP endpoint</span><p class="set-help">Click to copy.</p></div>
+                <div class="set-control"><code id="kb-endpoint-url" title="Click to copy" class="set-code"></code>
+                  <button class="btn btn-secondary" id="kb-btn-copy-config" style="display: none;" title="Copy an mcpServers config block for this endpoint"><i class="fa-solid fa-copy"></i> Copy config.json</button></div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-mcp-access">Access mode</label>
+                  <p class="set-help">Global: everyone works on the shared pool. Per API key: every request needs a key; topics a key creates are private to it, and the shared pool is read-only to it. Switching never moves or deletes data.</p>
+                </div>
+                <div class="set-control">
+                  <select id="kb-mcp-access" class="set-input set-select">
+                    <option value="global">Global (shared knowledge base)</option>
+                    <option value="per_key">Per API key (private topics + shared pool)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-embedding-model">Embedding model</label>
+                  <p class="set-help">Any node running this model handles embedding (this node first). Changing it needs Re-embed everything if the vector size differs.</p>
+                </div>
+                <div class="set-control">
+                  <select id="kb-embedding-model" class="set-input set-select">
+                    <option value="">&mdash; none (start an instance with an embedding model) &mdash;</option>
+                  </select>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-mcp-ingest">Allow ingest over MCP</label>
+                  <p class="set-help">Adds kb_ingest_document so clients can add documents (200 KB max per call).</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="kb-mcp-ingest" aria-label="Allow ingest over MCP">
+                    <input id="kb-mcp-ingest" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="kb-mcp-delete">Allow delete over MCP</label>
+                  <p class="set-help">Adds kb_delete_document and kb_delete_topic. Deleting a topic removes all its chunks.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="kb-mcp-delete" aria-label="Allow delete over MCP">
+                    <input id="kb-mcp-delete" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              </div>
+            </section>
+                  <div id="kb-meta-line" class="set-help"></div>
+                  <section class="set-group">
+                    <h4>Topics</h4>
+                    <label class="dash-search set-search"><i class="fa-solid fa-magnifying-glass"></i>
+                      <input id="kb-topics-filter" type="search" placeholder="Filter topics" aria-label="Filter topics" /></label>
+                    <div id="kb-topics-list" class="set-list"></div>
+                    <div id="kb-topics-pager" class="set-help set-pager"></div>
+                  </section>
+                  <section class="set-group">
+                    <h4>Search</h4>
+                    <p class="set-group-hint">Semantic search over the chunks, embedded with the same model; the embedding instance has to be running.</p>
+                    <div class="set-add-row">
+                      <input id="kb-search-query" class="set-input set-grow" placeholder="Ask the knowledge base..." />
+                      <button class="btn btn-secondary" id="kb-btn-search"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
                     </div>
-                    <div class="form-group" id="kb-endpoint-row" hidden>
-                      <label>MCP endpoint</label>
-                      <code id="kb-endpoint-url" title="Click to copy" style="cursor: pointer;"></code>
+                    <div id="kb-search-results"></div>
+                  </section>
+                  <section class="set-group">
+                    <div class="set-actions">
+                      <button class="btn btn-secondary" id="kb-btn-reembed"><i class="fa-solid fa-rotate"></i> Re-embed everything</button>
+                      <span id="kb-reembed-status" class="set-help"></span>
                     </div>
-                    <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
-                      <div class="form-group">
-                        <span class="label-row">
-                          <label for="kb-mcp-access">MCP access</label>
-                          <span class="info-tip" tabindex="0" role="button" aria-label="MCP access help"
-                            data-tip="Global: every client works on the shared pool — sees it and (if ingest/delete are allowed) edits it; authentication follows Require Authentication. Per API key: every request needs an API key, even with Require Authentication off. Topics a key creates are private to it; each key also sees the shared pool (topics created in Global mode or here in the UI) read-only. Private topics stay private in both modes — Global never shows them. Switching modes never moves or deletes data."><i
-                              class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <select id="kb-mcp-access" class="form-control">
-                          <option value="global">Global (shared knowledge base)</option>
-                          <option value="per_key">Per API key (private topics + shared pool)</option>
-                        </select>
-                      </div>
-                      <div class="form-group">
-                        <span class="label-row">
-                          <label for="kb-embedding-model">Embedding model</label>
-                          <span class="info-tip" tabindex="0" role="button" aria-label="Embedding model help"
-                            data-tip="Cluster-wide selection: any node with a running instance of this model handles embed calls (this node preferred; peers used if it isn't local). Populated from every embedding-marked instance across the cluster, deduplicated by filename. Change requires Re-embed everything if vector dimensions differ."><i
-                              class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <select id="kb-embedding-model" class="form-control">
-                          <option value="">&mdash; none (start an instance with an embedding model) &mdash;</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
-                      <div class="form-group cleanup-toggle-grid">
-                        <span class="label-row">
-                          <label for="kb-mcp-ingest">Allow ingest over MCP</label>
-                          <span class="info-tip" tabindex="0" role="button" aria-label="Ingest help"
-                            data-tip="Adds the kb_ingest_document tool so MCP clients can add documents (200 KB max per call, idempotent). Off by default: search-only access."><i
-                              class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <label class="toggle-switch" for="kb-mcp-ingest" aria-label="Allow ingest over MCP">
-                          <input id="kb-mcp-ingest" type="checkbox" />
-                          <span class="toggle-slider"></span>
-                        </label>
-                      </div>
-                      <div class="form-group cleanup-toggle-grid">
-                        <span class="label-row">
-                          <label for="kb-mcp-delete">Allow delete over MCP</label>
-                          <span class="info-tip" tabindex="0" role="button" aria-label="Delete help"
-                            data-tip="Adds the kb_delete_document and kb_delete_topic tools so MCP clients can remove documents or entire topics (cascades to chunks — irreversible). Off by default."><i
-                              class="fa-solid fa-circle-info"></i></span>
-                        </span>
-                        <label class="toggle-switch" for="kb-mcp-delete" aria-label="Allow delete over MCP">
-                          <input id="kb-mcp-delete" type="checkbox" />
-                          <span class="toggle-slider"></span>
-                        </label>
-                      </div>
-                    </div>
-                    <div id="kb-meta-line" class="hint-text"></div>
-                    <div class="cluster-section-label" style="margin-top: 16px;">Topics</div>
-                    <div class="form-group">
-                      <span class="label-row">
-                        <label for="kb-topics-filter">Filter</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Filter help"
-                          data-tip="Filters the topic list below by a case-insensitive substring match on the topic name. This is a client-side filter over the topics you already see; it does not search inside document contents."><i
-                            class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <input id="kb-topics-filter" class="form-control" placeholder="Filter topics&hellip;" />
-                    </div>
-                    <div id="kb-topics-list" style="margin-top: 8px;"></div>
-                    <div id="kb-topics-pager" class="hint-text" style="margin-top: 6px; display: flex; gap: 8px; align-items: center;"></div>
-                    <div class="form-group" style="margin-top: 16px;">
-                      <span class="label-row">
-                        <label for="kb-search-query">Search</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Search help"
-                          data-tip="Semantic search over document chunks: your query is embedded with the same model that indexed the KB, and the top matches (by cosine similarity, clamped to 0-1) come back with a preview. Requires the embedding instance to be running — the query has to be embedded on every search."><i
-                            class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <div style="display: flex; gap: 8px;">
-                        <input id="kb-search-query" class="form-control" placeholder="Ask the knowledge base..." />
-                        <button class="btn btn-secondary" id="kb-btn-search">Search</button>
-                      </div>
-                    </div>
-                    <div id="kb-search-results" style="margin-top: 8px;"></div>
-                    <div style="margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                      <button class="btn btn-secondary" id="kb-btn-reembed">Re-embed everything</button>
-                      <span id="kb-reembed-status" class="hint-text"></span>
-                      <button class="btn btn-secondary" id="kb-btn-copy-config" style="margin-left: auto; display: none;"
-                        title="Copy an mcpServers config block for this endpoint"><i class="fa-solid fa-copy"></i> Copy config.json</button>
-                    </div>
-                  </div>
+                  </section>
                 </div>
               </div>
             </div>
@@ -846,6 +945,11 @@
       <div class="modal-body">
         <p class="hint-text">Strata runs only these quants. A download goes to the target node&#39;s models folder and shows in the Downloads panel; when it finishes the model appears in the library - select it and choose Strata as the Inference Engine.</p>
         <p class="hint-text">The same quants can also be downloaded manually with the Hugging Face downloader, even from another upload or under other file names, as long as they are split into the same number of files. Other quants of the same architecture (K-quants, other i-quants) do not run on Strata.</p>
+        <label class="dash-search strata-models-search">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" id="strata-models-search" placeholder="Search Strata models" autocomplete="off"
+            spellcheck="false" aria-label="Search Strata models" />
+        </label>
         <div id="strata-models-list" class="strata-models-list"></div>
       </div>
     </div>
@@ -970,15 +1074,17 @@
     <section class="launcher-pane launcher-settings" aria-label="Launch settings">
       <div class="launcher-pane-head">
         <div class="launcher-titles">
-          <h3 id="launcher-title">Launch instance</h3>
+          <div class="launcher-title-row">
+            <button type="button" class="btn-star settings-tab-star" id="f-favorite" title="Toggle favorite" aria-label="Toggle favorite" hidden>
+              <i class="fa-star fa-regular"></i>
+            </button>
+            <h3 id="launcher-title">Launch instance</h3>
+          </div>
           <div class="launch-context">
                         <span class="settings-tab-repo" id="f-repo-info" hidden></span>
                         <button type="button" class="settings-tab-update" id="f-update-check"
               title="Check whether the source repo has republished this model" hidden>
               <i class="fa-solid fa-rotate"></i><span id="f-update-label">Check for updates</span>
-            </button>
-                        <button type="button" class="btn-star settings-tab-star" id="f-favorite" title="Toggle favorite" hidden>
-              <i class="fa-star fa-regular"></i>
             </button>
           </div>
         </div>
@@ -1723,6 +1829,17 @@
                       <span class="toggle-slider"></span>
                     </label>
                   </div>
+                  <!-- Shown while Queue sharing is on (boot.js updateShareQueueClusterRow) -->
+                  <div class="launch-toggle-pair toggle-right" id="f-share-queue-fallback-pair" hidden>
+                    <span class="label-row">
+                      <label for="f-share-queue-fallback">Fallback only</label>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Fallback only help" data-tip="Serve only when every non-fallback instance in the group is at capacity or unreachable."><i class="fa-solid fa-circle-info"></i></span>
+                    </span>
+                    <label class="toggle-switch" for="f-share-queue-fallback" aria-label="Fallback only">
+                      <input id="f-share-queue-fallback" type="checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
                 </div>
                 <!-- Cluster grouping: revealed only when Queue sharing is on. The
                      group name overrides the implicit "same filename" key, so
@@ -1736,18 +1853,6 @@
                     </span>
                     <input id="f-share-queue-group" type="text" placeholder="my-cluster-group" />
                   </div>
-                  <div class="form-group launch-toggle-table" style="margin-top: 8px;">
-                    <div class="launch-toggle-pair">
-                      <span class="label-row">
-                        <label for="f-share-queue-fallback">Fallback only</label>
-                        <span class="info-tip" tabindex="0" role="button" aria-label="Fallback only help" data-tip="Serve only when every non-fallback instance in the group is at capacity or unreachable."><i class="fa-solid fa-circle-info"></i></span>
-                      </span>
-                      <label class="toggle-switch" for="f-share-queue-fallback" aria-label="Fallback only">
-                        <input id="f-share-queue-fallback" type="checkbox" />
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                  </div>
                 </div>
               </div>
               <div class="form-actions form-actions-split">
@@ -1759,25 +1864,25 @@
                     Save Preset</button>
                   <span id="launch-status" class="status-text"></span>
                 </div>
-                <div class="form-actions-secondary" role="group" aria-label="Preset tools">
-                  <button class="btn btn-tool" type="button" id="btn-clear-preset"
-                    title="Reset the form to the defaults for this model (does not save)">
+                <div class="form-actions-secondary ic-actions pill-group" role="group" aria-label="Preset tools">
+                  <button class="ic-btn" type="button" id="btn-clear-preset"
+                    title="Reset the form to the defaults for this model (does not save)" aria-label="Reset to defaults">
                     <i class="fa-solid fa-eraser"></i>
                   </button>
-                  <button class="btn btn-tool" type="button" id="btn-export-preset"
-                    title="Export this preset as a JSON file">
+                  <button class="ic-btn" type="button" id="btn-export-preset"
+                    title="Export this preset as a JSON file" aria-label="Export preset">
                     <i class="fa-solid fa-file-arrow-down"></i>
                   </button>
-                  <button class="btn btn-tool" type="button" id="btn-import-preset"
-                    title="Import a preset JSON into the form (does not save)">
+                  <button class="ic-btn" type="button" id="btn-import-preset"
+                    title="Import a preset JSON into the form (does not save)" aria-label="Import preset">
                     <i class="fa-solid fa-file-arrow-up"></i>
                   </button>
-                  <button class="btn btn-tool" type="button" id="btn-copy-llama-cmd" data-engine-only="llamacpp"
-                    title="Copy the equivalent llama-server command to the clipboard">
+                  <button class="ic-btn" type="button" id="btn-copy-llama-cmd" data-engine-only="llamacpp"
+                    title="Copy the equivalent llama-server command to the clipboard" aria-label="Copy llama-server command">
                     <i class="fa-solid fa-terminal"></i>
                   </button>
-                  <input type="file" id="import-preset-file" accept="application/json,.json" hidden />
                 </div>
+                <input type="file" id="import-preset-file" accept="application/json,.json" hidden />
               </div>
             </form>
       </div>

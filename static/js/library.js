@@ -375,7 +375,7 @@
     if (typeof onLaunchNodeChanged === 'function') await onLaunchNodeChanged();
     if (typeof loadModels === 'function') await loadModels();
   });
-  $('lib-rescan').addEventListener('click', () => { if (typeof loadModels === 'function') loadModels(); });
+  $('lib-rescan').addEventListener('click', () => { if (typeof rescanModels === 'function') rescanModels($('lib-rescan')); });
   $('lib-drawer-close').addEventListener('click', () => setDrawerOpen(false));
   $('lib-drawer-star').addEventListener('click', async () => {
     const found = findModel(openKey || '');

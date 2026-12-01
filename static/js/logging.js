@@ -76,7 +76,7 @@
       if (!d.recording) {
         banner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Request recording is <strong>off</strong>, '
           + 'so nothing new is being collected.</span>'
-          + '<a href="#/settings" class="log-banner-link" data-settings-tab="application">Turn it on in Settings</a>';
+          + '<a href="#/settings/appsettings" class="log-banner-link">Turn it on in Settings</a>';
       }
 
       const total = (d.prompt_tokens || 0) + (d.completion_tokens || 0);
@@ -361,10 +361,6 @@
   $('log-drawer-prev').addEventListener('click', () => step(-1));
   $('log-drawer-next').addEventListener('click', () => step(1));
   $('log-clear-all').addEventListener('click', clearAll);
-  $('log-recording-banner').addEventListener('click', (e) => {
-    if (!e.target.closest('.log-banner-link')) return;
-    setTimeout(() => document.querySelector('.settings-tab[data-tab="application"]')?.click(), 0);
-  });
   document.addEventListener('keydown', (e) => {
     if (!isVisible() || !openId) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');

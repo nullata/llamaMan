@@ -479,8 +479,9 @@ header span {
   display: contents;
 }
 
-/* breathing room between the two toggle columns */
-.launch-toggle-pair.toggle-right > label:not(.toggle-switch) {
+/* breathing room between the two toggle columns - on the pair's first item,
+   whether that's a bare label or a label-row (label + info tip) */
+.launch-toggle-pair.toggle-right > :first-child {
   padding-left: 36px;
 }
 
@@ -2541,7 +2542,7 @@ body.login-page {
   .launch-toggle-table {
     grid-template-columns: 1fr 40px;
   }
-  .launch-toggle-pair.toggle-right > label:not(.toggle-switch) {
+  .launch-toggle-pair.toggle-right > :first-child {
     padding-left: 0;
   }
 

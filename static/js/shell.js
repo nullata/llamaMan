@@ -50,6 +50,9 @@ function redirectLegacyViews() {
 function showView(view) {
   _lastView = view;
   if (typeof closeLauncher === 'function') closeLauncher();
+  // #/settings/<section> opens that section of Settings.
+  const sub = (window.location.hash.match(/^#\/settings\/([a-z]+)/) || [])[1];
+  if (view === 'settings' && sub && typeof setActiveTab === 'function') setActiveTab('settings', sub);
   document.querySelectorAll('.view').forEach(sec => {
     sec.hidden = sec.dataset.view !== view;
   });
