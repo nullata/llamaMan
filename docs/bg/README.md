@@ -1,12 +1,39 @@
 <p align="center">
-  <img src="../llamaman-logo.svg" alt="llamaMan" width="1000">
+  <img src="../llamaman-logo.svg" alt="llamaMan" width="720">
 </p>
 
-# <img src="../../static/images/logo.svg" alt="logo" width="24"> llamaMan
+<h3 align="center">Една крайна точка за всичките ви локални модели.</h3>
 
-[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Deutsch](../de/README.md) · [Français](../fr/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md) · **Български**
+<p align="center">
+  Стартира, приспива, събужда и изключва контейнери на <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> и <a href="STRATA.md">Strata</a> на една машина или в цял клъстер,<br>зад един-единствен Ollama- и OpenAI-съвместим API, управляван от браузърен интерфейс.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nullata/llamaMan/releases"><img src="https://img.shields.io/github/v/release/nullata/llamaMan?style=flat-square&color=10b981&label=release" alt="Release"></a>
+  <a href="https://hub.docker.com/r/nullata/llamaman"><img src="https://img.shields.io/docker/pulls/nullata/llamaman?style=flat-square&color=10b981&logo=docker&logoColor=white" alt="Docker pulls"></a>
+  <a href="https://github.com/nullata/llamaMan/pkgs/container/llamaman"><img src="https://img.shields.io/badge/ghcr.io-nullata%2Fllamaman-10b981?style=flat-square&logo=github" alt="GHCR"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-Elastic%202.0-10b981?style=flat-square" alt="License"></a>
+  <a href="https://github.com/nullata/llamaMan/stargazers"><img src="https://img.shields.io/github/stars/nullata/llamaMan?style=flat-square&color=10b981" alt="Stars"></a>
+</p>
+
+<p align="center">
+  <a href="#-бърз-старт"><b>Бърз старт</b></a> ·
+  <a href="#-документация"><b>Документация</b></a> ·
+  <a href="https://hub.docker.com/r/nullata/llamaman"><b>Docker Hub</b></a> ·
+  <a href="https://github.com/nullata/llamaMan/releases"><b>Издания</b></a>
+</p>
+
+<p align="center">
+  <sub><a href="../../README.md">English</a> · <a href="../zh-CN/README.md">简体中文</a> · <a href="../ja/README.md">日本語</a> · <a href="../de/README.md">Deutsch</a> · <a href="../fr/README.md">Français</a> · <a href="../es/README.md">Español</a> · <a href="../pt-BR/README.md">Português</a> · <a href="../ru/README.md">Русский</a> · <b>Български</b></sub>
+</p>
+
+<p align="center">
+  <img src="../images/dashboard.png" alt="llamaMan dashboard" width="900">
+</p>
 
 > **Забележка:** това е превод и може да изостава от [английската версия](../../README.md), която е водеща.
+
+## 🦙 Какво представлява
 
 llamaMan е двигател за оркестрация на локални сървъри за инференция. Той стартира, приспива, събужда и измества контейнери на [llama.cpp](https://github.com/ggml-org/llama.cpp) и [Strata](STRATA.md) на една или няколко машини и ги поставя всички зад една обща крайна точка, съвместима с Ollama и OpenAI — управлявана от браузърен UI и REST API. Готов Docker образ е публикуван в Docker Hub: **[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**.
 
@@ -14,20 +41,95 @@ llamaMan е двигател за оркестрация на локални с�
 
 > Семантиката на флаговете на llama-server се определя от страната на llama.cpp: **[CLI справочник на сървъра](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)**.
 
-## Възможности
+## ✨ Възможности
 
-- **Универсален GPU образ** - един и същ поток за NVIDIA, AMD (ROCm), Intel Arc, CPU; производителят се разпознава автоматично (Vulkan е по избор чрез **GPU type** `vulkan` (Settings → Node & limits))
-- **Библиотека с модели + изтегляне** - изтегляне от HuggingFace с лимити на скоростта, продължаване, автоматичен повторен опит, засичане на повторно публикуване с атомарно повторно изтегляне
-- **Стартиране с едно щракване + пресети** - всяка настройка на llama.cpp (spec-decoding, MoE offload, KV квантуване, mmproj, вход с PDF…) е пълноценно поле в UI, с обновяване на пресетите на живо за полетата, които не изискват рестарт
-- **Ollama + OpenAI прокси на `:42069`** - Open WebUI се включва директно; моделите стартират автоматично при поискване и се изместват по LRU, щом се достигне **Max models loaded at once** (Settings → Node & limits)
-- **Вход с изображения и PDF** - vision модели с `--mmproj`; PDF файловете се растеризират страница по страница
-- **Наблюдение на инстанциите** - VRAM по GPU, CPU/RAM на контейнера, TTFT / пропускателна способност / латентност по инстанция
-- **Удостоверяване** - потребителски акаунти, API ключове (bearer токени), превключвател за удостоверяване по ендпойнти
-- **Клъстер от няколко възела** *(по избор)* - разнородни възли като един логически клъстер; обединено табло; балансиране на натоварването чрез обща опашка
-- 🆕 **Двигател Strata** *(по избор, NVIDIA или AMD)* - стартирайте инстанции на [Strata](https://github.com/Niko1221/Strata) до llama.cpp инстанциите
-- 🆕 **База знания + MCP сървър** *(по избор, бекенд MariaDB)* - съхранявайте документи като теми, търсете в тях по смисъл със собствен ембединг модел и предоставете всичко на всеки MCP клиент — изцяло локално
+<table>
+<tr>
+<td width="50%" valign="top">
 
-## Изисквания
+**🎛️ Универсален GPU образ**<br>
+един и същ поток за NVIDIA, AMD (ROCm), Intel Arc, CPU; производителят се разпознава автоматично (Vulkan е по избор чрез **GPU type** `vulkan` (Settings → Node & limits))
+
+</td>
+<td width="50%" valign="top">
+
+**🔌 Ollama + OpenAI прокси на `:42069`**<br>
+Open WebUI се включва директно; моделите стартират автоматично при поискване и се изместват по LRU, щом се достигне **Max models loaded at once** (Settings → Node & limits)
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**📚 Библиотека с модели + изтегляне**<br>
+изтегляне от HuggingFace с лимити на скоростта, продължаване, автоматичен повторен опит, засичане на повторно публикуване с атомарно повторно изтегляне
+
+</td>
+<td valign="top">
+
+**🚀 Стартиране с едно щракване + пресети**<br>
+всяка настройка на llama.cpp (spec-decoding, MoE offload, KV квантуване, mmproj, вход с PDF…) е пълноценно поле в UI, с обновяване на пресетите на живо за полетата, които не изискват рестарт
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**📈 Наблюдение на инстанциите**<br>
+VRAM по GPU, CPU/RAM на контейнера, TTFT / пропускателна способност / латентност по инстанция
+
+</td>
+<td valign="top">
+
+**🖼️ Вход с изображения и PDF**<br>
+vision модели с `--mmproj`; PDF файловете се растеризират страница по страница
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🌐 Клъстер от няколко възела** <sub>по избор</sub><br>
+разнородни възли като един логически клъстер; обединено табло; балансиране на натоварването чрез обща опашка
+
+</td>
+<td valign="top">
+
+**🔐 Удостоверяване**<br>
+потребителски акаунти, API ключове (bearer токени), превключвател за удостоверяване по ендпойнти
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**⚡ Двигател Strata** <sub>по избор · NVIDIA или AMD</sub><br>
+стартирайте инстанции на [Strata](https://github.com/Niko1221/Strata) до llama.cpp инстанциите
+
+</td>
+<td valign="top">
+
+**🧠 База знания + MCP сървър** <sub>по избор · бекенд MariaDB</sub><br>
+съхранявайте документи като теми, търсете в тях по смисъл със собствен ембединг модел и предоставете всичко на всеки MCP клиент — изцяло локално
+
+</td>
+</tr>
+</table>
+
+## 📸 Екранни снимки
+
+<table>
+<tr>
+<td width="50%"><img src="../images/models.png" alt="Models"><p align="center"><sub><b>Models</b>: библиотека, квантизации, възможности и изтегляния</sub></p></td>
+<td width="50%"><img src="../images/launcher.png" alt="Launcher"><p align="center"><sub><b>Launcher</b>: избор на модел и всяка опция на llama.cpp</sub></p></td>
+</tr>
+<tr>
+<td><img src="../images/logging.png" alt="Logging"><p align="center"><sub><b>Logging</b>: пропускателна способност, латентност, токени и разговори</sub></p></td>
+<td><img src="../images/settings.png" alt="Settings"><p align="center"><sub><b>Settings</b>: хардуер и лимити за всеки възел, таймаути за целия клъстер</sub></p></td>
+</tr>
+</table>
+
+## 📋 Изисквания
 
 - Docker с достъп до `/var/run/docker.sock`
 - **Едно** от:
@@ -36,7 +138,7 @@ llamaMan е двигател за оркестрация на локални с�
   - Intel Arc с достъп до `/dev/dri`
   - Само CPU
 
-## Бърз старт
+## 🚀 Бърз старт
 
 Първо редактирайте `docker-compose.yml`:
 
@@ -61,10 +163,23 @@ llamaMan разпознава GPU-то и избира съответния llam
 
 Работите директно на хоста (разработка, WSL)? Вижте [Работа директно на хоста](CONFIGURATION.md#running-bare-metal).
 
-## Вашият първи модел
+## 🧩 Минимална compose конфигурация
 
-1. **Сдобийте се с модел.** Или поставете `.gguf` в директорията с модели, или отворете UI, изберете HuggingFace хранилище в **Downloads** и оставете llamaMan да го изтегли.
-2. **Стартирайте го.** Изберете модела в страничната лента и щракнете **Launch**. llamaMan стартира контейнер с llama-server и инстанцията се появява със значка за статус. Стойностите по подразбиране (ctx 4096, автоматични GPU слоеве) работят за повечето модели; **Save Preset** запомня настройките ви. Всяко поле за стартиране е описано в [Настройки при стартиране](LAUNCH-SETTINGS.md).
+Задължителни са три променливи; всичко останало има стойност по подразбиране или се задава в приложението:
+
+| Променлива | Описание |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | Уникално, постоянно име на това разгръщане - изберете веднъж и го запазете |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | Реалните пътища на хоста зад томовете за модели и логове (Docker daemon ги монтира в llama-server контейнерите) |
+
+По избор: `DATABASE_URL` (MariaDB вместо JSON файлове), `SECRET_KEY` и `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL` за клъстер. Docker мрежата и архивният том се разпознават от контейнера.
+
+Лимитът на моделите, таймаутите, типът и устройствата на GPU, образите по подразбиране и опциите на Strata са преместени в **Settings → Node & limits** и **Settings → Docker Images**. Старите им променливи на средата важат, докато стойността не бъде запазена в Settings, но са остарели - интерфейсът и стартовият лог изброяват онези, които още се ползват. Пълен справочник: [Променливи на средата](CONFIGURATION.md#environment-variables).
+
+## 🏁 Вашият първи модел
+
+1. **Сдобийте се с модел.** Или поставете `.gguf` в директорията с модели, или отворете UI, изберете HuggingFace хранилище в **Models → Download** и оставете llamaMan да го изтегли.
+2. **Стартирайте го.** Натиснете **Launch** в таблото, изберете модела от библиотеката и го стартирайте. llamaMan стартира контейнер с llama-server и инстанцията се появява със значка за статус. Стойностите по подразбиране (ctx 4096, автоматични GPU слоеве) работят за повечето модели; **Save Preset** запомня настройките ви. Всяко поле за стартиране е описано в [Настройки при стартиране](LAUNCH-SETTINGS.md).
 3. **Създайте API ключ.** В **API Keys** създайте ключ (`llm-xxxxxxxxxx`). По подразбиране ендпойнтите за модели изискват bearer токен.
 4. **Насочете клиента си към него.** Всеки OpenAI или Ollama клиент работи с `:42069`. За Open WebUI:
 
@@ -80,9 +195,9 @@ Open WebUI изброява моделите ви чрез `/api/tags` (по о�
 
 > **Уговорка за лимита:** Лимитът на моделите по подразбиране е 1 (**Settings → Node & limits**). При зададен лимит Ollama връзката измества LRU модела, когато е пълно, но OpenAI връзката (`OPENAI_API_BASE_URLS`) по подразбиране връща **503** - изберете един от двата пътя или вдигнете лимита. Правила: [Изместване на модели](MODELS.md#model-eviction).
 
-Ако нещо се обърка, [Отстраняване на проблеми](#отстраняване-на-проблеми) по-долу покрива честите неуспехи при първо стартиране.
+Ако нещо се обърка, [Отстраняване на проблеми](#-отстраняване-на-проблеми) по-долу покрива честите неуспехи при първо стартиране.
 
-## Удостоверяване
+## 🔐 Удостоверяване
 
 Два вида идентификационни данни:
 
@@ -91,12 +206,12 @@ Open WebUI изброява моделите ви чрез `/api/tags` (по о�
 
 Превключвателят **"Require authentication for all endpoints"** (включен по подразбиране) определя дали ендпойнтите, обслужващи модели, изискват bearer токен. Подробности: [Удостоверяване](CONFIGURATION.md#authentication-detail).
 
-## Архитектура
+## 🏗️ Архитектура
 
 llamaMan е малко Python приложение, което никога не докосва директно кода на llama.cpp. То стартира всеки `llama-server` като съседен контейнер през Docker сокета, наблюдава всички тях и предоставя входна врата, съвместима с OpenAI/Ollama.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, sans-serif', 'fontSize': '14px', 'primaryColor': '#eef2ff', 'primaryBorderColor': '#6366f1', 'primaryTextColor': '#1e1b4b', 'lineColor': '#64748b', 'clusterBkg': '#f8fafc', 'clusterBorder': '#cbd5e1', 'edgeLabelBackground': '#f8fafc'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 40, 'rankSpacing': 60}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, sans-serif', 'fontSize': '14px', 'primaryColor': '#ecfdf5', 'primaryBorderColor': '#10b981', 'primaryTextColor': '#064e3b', 'lineColor': '#64748b', 'clusterBkg': '#f8fafc', 'clusterBorder': '#cbd5e1', 'edgeLabelBackground': '#f8fafc'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 40, 'rankSpacing': 60}}}%%
 flowchart LR
   client[Client<br/>Open WebUI / any OpenAI or Ollama client]
 
@@ -127,8 +242,8 @@ flowchart LR
   lmA <-.-> db
   lmB <-.-> db
 
-  classDef core fill:#4f46e5,stroke:#312e81,color:#fff
-  classDef worker fill:#0d9488,stroke:#134e4a,color:#fff
+  classDef core fill:#059669,stroke:#064e3b,color:#fff
+  classDef worker fill:#0891b2,stroke:#164e63,color:#fff
   classDef ext fill:#64748b,stroke:#334155,color:#fff
   class lmA,lmB core
   class wA1,wA2,wB1,wB2 worker
@@ -138,7 +253,7 @@ flowchart LR
 
 Как работи в дълбочина - поток на заявките, разпределение според опашките, поведение при откази, проектни компромиси: [Архитектура](ARCHITECTURE.md).
 
-## Документация
+## 📖 Документация
 
 | Ръководство | Съдържание |
 |---|---|
@@ -151,20 +266,7 @@ flowchart LR
 | [REST API](API.md) | Основни ендпойнти: инстанции, изтегляния, пресети, настройки, журнал на заявките, особености на тялото на стартирането |
 | [Отстраняване на проблеми](TROUBLESHOOTING.md) | Пълната таблица симптом → решение |
 
-## Минимална compose конфигурация
-
-Задължителни са три променливи; всичко останало има стойност по подразбиране или се задава в приложението:
-
-| Променлива | Описание |
-|---|---|
-| `LLAMAMAN_NODE_NAME` | Уникално, постоянно име на това разгръщане - изберете веднъж и го запазете |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | Реалните пътища на хоста зад томовете за модели и логове (Docker daemon ги монтира в llama-server контейнерите) |
-
-По избор: `DATABASE_URL` (MariaDB вместо JSON файлове), `SECRET_KEY` и `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL` за клъстер. Docker мрежата и архивният том се разпознават от контейнера.
-
-Лимитът на моделите, таймаутите, типът и устройствата на GPU, образите по подразбиране и опциите на Strata са преместени в **Settings → Node & limits** и **Settings → Docker Images**. Старите им променливи на средата важат, докато стойността не бъде запазена в Settings, но са остарели - интерфейсът и стартовият лог изброяват онези, които още се ползват. Пълен справочник: [Променливи на средата](CONFIGURATION.md#environment-variables).
-
-## Отстраняване на проблеми
+## 🩺 Отстраняване на проблеми
 
 | Симптом | Решение |
 |---|---|
@@ -180,11 +282,11 @@ flowchart LR
 
 Пълна таблица: [Отстраняване на проблеми](TROUBLESHOOTING.md).
 
-## Благодарности
+## 🙏 Благодарности
 
-Тази работа не би била възможна без [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+Тази работа не би била възможна без [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) и [Strata](https://github.com/Niko1221/Strata).
 
-## Лиценз
+## 📄 Лиценз
 
 llamaMan е лицензиран под [Elastic License 2.0](../../LICENSE). Можете да използвате, копирате, разпространявате и променяте софтуера при следните условия:
 
