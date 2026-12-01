@@ -16,10 +16,10 @@ Il n'a ni code d'inférence ni dépendance GPU propres : les moteurs tournent en
 
 ## Fonctionnalités
 
-- **Image GPU universelle** - un seul parcours pour NVIDIA, AMD (ROCm), Intel Arc, CPU ; fabricant auto-détecté (Vulkan est opt-in via `GPU_TYPE=vulkan`)
+- **Image GPU universelle** - un seul parcours pour NVIDIA, AMD (ROCm), Intel Arc, CPU ; fabricant auto-détecté (Vulkan est opt-in via **GPU type** `vulkan` (Settings → Node & limits))
 - **Bibliothèque de modèles + downloader** - pulls HuggingFace avec plafonds de vitesse, reprise, auto-retry, détection de republication avec re-pull atomique
 - **Lancement en un clic + préréglages** - chaque réglage llama.cpp (spec-decoding, MoE offload, quant KV, mmproj, entrée PDF…) est un champ UI de premier plan, avec des mises à jour live de préréglage pour les champs qui n'ont pas besoin d'un relancement
-- **Proxy Ollama + OpenAI sur `:42069`** - Open WebUI s'y branche directement ; les modèles s'auto-démarrent à la demande et sont évincés en LRU une fois `LLAMAMAN_MAX_MODELS` atteint
+- **Proxy Ollama + OpenAI sur `:42069`** - Open WebUI s'y branche directement ; les modèles s'auto-démarrent à la demande et sont évincés en LRU une fois **Max models loaded at once** (Settings → Node & limits) atteint
 - **Entrée image & PDF** - modèles de vision avec `--mmproj` ; PDF rastérisés page par page
 - **Surveillance d'instances** - VRAM par GPU, CPU/RAM du conteneur, TTFT / débit / latence par instance
 - **Auth** - comptes utilisateurs, clés API (jetons bearer), interrupteur d'auth par endpoint
@@ -43,27 +43,19 @@ Il n'a ni code d'inférence ni dépendance GPU propres : les moteurs tournent en
 - Définissez `HOST_MODELS_DIR` / `HOST_LOGS_DIR` aux **vrais chemins hôtes** qui soutiennent vos montages de volumes (llamaMan les passe au démon Docker en spawnant les conteneurs frères).
 - `LLAMAMAN_NODE_NAME` (`srv1` dans le compose d'exemple ; il n'y a **aucun défaut intégré** - l'appli refuse de démarrer sans lui) est **requis pour toute installation** - c'est la clé de partition de l'état stocké de ce déploiement. Choisissez une fois, gardez (le changer plus tard rend orphelin l'état stocké).
 
-Tirez l'image llama.cpp pour votre GPU et démarrez :
-
-| GPU | `LLAMA_IMAGE` |
-|---|---|
-| NVIDIA | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
-| AMD (ROCm) | `ghcr.io/ggml-org/llama.cpp:server-rocm` |
-| Intel Arc | `ghcr.io/ggml-org/llama.cpp:server-sycl` |
-| Vulkan (repli AMD/Intel) | `ghcr.io/ggml-org/llama.cpp:server-vulkan` (définissez `GPU_TYPE=vulkan`) |
-| CPU seulement | `ghcr.io/ggml-org/llama.cpp:server` |
+Démarrez :
 
 ```bash
-docker pull <LLAMA_IMAGE>          # from the table above
-# For non-CUDA: also set LLAMA_IMAGE=... in docker-compose.yml
 docker compose up --build
 ```
+
+llamaMan détecte le GPU et choisit l'image llama.cpp correspondante (CUDA, ROCm, SYCL ou CPU). Pour imposer une autre image, ou utiliser Vulkan, réglez-la dans **Settings → Docker Images** et **Settings → Node & limits**, sans modifier le compose.
 
 Pour la surveillance native de la VRAM NVIDIA, décommentez aussi `deploy.resources.reservations` dans `docker-compose.yml`.
 
 - **UI de gestion** : <http://localhost:5000> (créez l'admin sur `/setup`)
 - **API compatible Ollama** : <http://localhost:42069>
-- **Ports d'instances llama-server** : 8000-8020
+- **Ports d'instances llama-server** : 8000-8020 (avec le compose d'exemple, les instances derrière le proxy de llamaMan sont joignables sur les ports hôte 18000-18020)
 
 > **Note de sécurité :** le `/var/run/docker.sock` monté donne au conteneur le contrôle total de Docker sur l'hôte. Les implications standards d'un accès au socket Docker s'appliquent.
 
@@ -86,7 +78,7 @@ open-webui:
 
 Open WebUI liste vos modèles via `/api/tags` (par racine de nom de fichier GGUF sauf si vous définissez un **Display Name**) ; en choisir un l'auto-démarre, attend qu'il soit healthy, puis relaie les requêtes. Définissez un **Display Name** par modèle pour afficher un nom convivial au lieu du nom de fichier quant brut.
 
-> **Avertissement plafond :** le compose d'exemple livre `LLAMAMAN_MAX_MODELS=1`. Avec un plafond défini, la connexion Ollama évince le modèle LRU quand elle est pleine, mais la connexion OpenAI (`OPENAI_API_BASE_URLS`) renvoie **503** par défaut - choisissez un des deux chemins ou augmentez le plafond. Règles : [Éviction de modèles](MODELS.md#model-eviction).
+> **Avertissement plafond :** La limite de modèles vaut 1 par défaut (**Settings → Node & limits**). Avec un plafond défini, la connexion Ollama évince le modèle LRU quand elle est pleine, mais la connexion OpenAI (`OPENAI_API_BASE_URLS`) renvoie **503** par défaut - choisissez un des deux chemins ou augmentez le plafond. Règles : [Éviction de modèles](MODELS.md#model-eviction).
 
 Si quelque chose tourne mal, [Dépannage](#dépannage) ci-dessous couvre les échecs de premier lancement courants.
 
@@ -160,17 +152,18 @@ Le fonctionnement en profondeur - flux de requêtes, dispatch conscient des file
 | [REST API](API.md) | Endpoints cœur : instances, téléchargements, préréglages, réglages, request log, particularités du corps de lancement |
 | [Troubleshooting](TROUBLESHOOTING.md) | Le tableau complet symptôme → correctif |
 
-## Variables d'environnement
+## Configuration compose minimale
 
-Celles que vous toucherez au premier jour (référence complète : [Variables d'environnement](CONFIGURATION.md#environment-variables)) :
+Trois variables sont obligatoires ; tout le reste a une valeur par défaut ou se règle dans l'application :
 
-| Variable | Défaut | Description |
-|---|---|---|
-| `LLAMAMAN_NODE_NAME` | *(requis)* | Identité unique stable - choisissez une fois, gardez |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | *(= chemins conteneur)* | Vrais chemins hôtes derrière les montages de volumes |
-| `LLAMA_IMAGE` | *(auto)* | Image llama.cpp ; auto-sélectionnée depuis le fabricant GPU, définissez pour épingler. Le compose d'exemple épingle `server-cuda` - changez-le pour les GPUs non-NVIDIA |
-| `LLAMAMAN_MAX_MODELS` | `0` | Max de modèles de chat concurrents via le proxy (éviction LRU ; 0 = illimité). Le compose d'exemple définit `1` |
-| `DATABASE_URL` | *(non défini)* | Chaîne de connexion MariaDB/MySQL. Non défini = fichiers JSON |
+| Variable | Description |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | Nom unique et stable de ce déploiement : choisissez-le une fois et gardez-le |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | Chemins réels sur l'hôte derrière les volumes des modèles et des logs (le démon Docker les monte dans les conteneurs llama-server) |
+
+Facultatif : `DATABASE_URL` (MariaDB au lieu de fichiers JSON), `SECRET_KEY`, et `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL` pour le clustering. Le réseau Docker et le volume d'archive sont détectés depuis le conteneur.
+
+La limite de modèles, les timeouts, le type et les périphériques GPU, les images par défaut et les options Strata sont désormais dans **Settings → Node & limits** et **Settings → Docker Images**. Leurs anciennes variables d'environnement s'appliquent tant qu'aucune valeur n'est enregistrée dans Settings, mais sont dépréciées : l'interface et le log de démarrage listent celles encore utilisées. Référence complète : [Variables d'environnement](CONFIGURATION.md#environment-variables).
 
 ## Dépannage
 
@@ -183,7 +176,7 @@ Celles que vous toucherez au premier jour (référence complète : [Variables d'
 | Stats GPU indisponibles | NVIDIA : décommentez le bloc `deploy.resources.reservations`. AMD/Intel : vérifiez que `/sys/class/drm:ro` est monté |
 | Modèle absent d'OpenWebUI | Vérifiez que `OLLAMA_BASE_URL=http://llamaman:42069`. Vérifiez que `/api/tags` renvoie des modèles |
 | OpenWebUI reçoit 401 | `require_auth` est activé (défaut). Créez une clé API et définissez `OPENAI_API_KEYS` dans OpenWebUI |
-| Un client OpenAI reçoit 503 quand les modèles sont pleins | Plafond `LLAMAMAN_MAX_MODELS` atteint et l'API OpenAI ne peut pas évincer par défaut. Augmentez le plafond ou activez les interrupteurs d'éviction : [Éviction de modèles](MODELS.md#model-eviction) |
+| Un client OpenAI reçoit 503 quand les modèles sont pleins | Plafond **Max models loaded at once** (Settings → Node & limits) atteint et l'API OpenAI ne peut pas évincer par défaut. Augmentez le plafond ou activez les interrupteurs d'éviction : [Éviction de modèles](MODELS.md#model-eviction) |
 | Conflit de port | Le formulaire suggère automatiquement un port libre ; ajustez si besoin |
 
 Tableau complet : [Troubleshooting](TROUBLESHOOTING.md).

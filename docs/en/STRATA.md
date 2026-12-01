@@ -8,7 +8,7 @@
 
 ## Getting started
 
-**1. Get an image.** On AMD, see [AMD (ROCm)](#amd-rocm) below. On NVIDIA (the host needs driver **580+**, i.e. CUDA 13, and the NVIDIA Container Toolkit), after enabling Strata (step 2), either pull one you trust by name in **Settings → Docker Images** (the Strata card's add row), or use **Pull repo & build latest** in that card, which downloads the repository into `STRATA_SRC_DIR` and builds the *Built image name* through the Docker socket for the node's GPU generations (read from the driver; all supported ones if that fails), or build it by hand:
+**1. Get an image.** On AMD, see [AMD (ROCm)](#amd-rocm) below. On NVIDIA (the host needs driver **580+**, i.e. CUDA 13, and the NVIDIA Container Toolkit), after enabling Strata (step 2), either pull one you trust by name in **Settings → Docker Images** (the Strata card's add row), or use **Pull repo & build latest** in that card, which downloads the repository into `STRATA_SRC_DIR` and builds the *Name of the image built from the repository* through the Docker socket for the node's GPU generations (read from the driver; all supported ones if that fails), or build it by hand:
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata
@@ -18,7 +18,7 @@ docker build -t strata --build-arg CUDA_ARCHITECTURES=89 .      # RTX 40 only (f
 
 ### AMD (ROCm)
 
-Upstream publishes one ROCm image per GPU family. Pull the one for your card in **Settings → Docker Images** (the Strata card), and set it as that card's default image:
+Upstream publishes one ROCm image per GPU family. Pull the one for your card in **Settings → Docker Images** (the Strata card), and set it as **Default Strata image**:
 
 | Card | Image |
 |---|---|
@@ -32,7 +32,7 @@ Upstream publishes one ROCm image per GPU family. Pull the one for your card in 
 - RX 6000 (RDNA 2) and the 780M have no published image and aren't supported.
 - Not yet verified on AMD hardware; please report what works.
 
-**2. Enable it** on the llamaMan node: `STRATA_ENABLED=true` (see [Strata variables](CONFIGURATION.md#strata)). Settings → Docker Images then shows *Manage Strata images*: the pulled Strata images, the built one (downloaded and built commits, the build button) and their auto-update. The launch form offers Strata once one of them is on the node.
+**2. Enable it** on the llamaMan node: turn on **Strata engine** in **Settings → Node & limits**. Settings → Docker Images then shows the Strata card: the pulled Strata images, the built one (downloaded and built commits, the build button) and their auto-update. The launch form offers Strata once one of them is on the node.
 
 **3. Launch.** The model library gains one virtual entry per family × size: `strata/qwen-Q2_0`, `strata/qwen-IQ2_XS`, `strata/qwen-IQ3_XXS`, `strata/qwen-IQ3_S`, `strata/swift-IQ2_XS`, `strata/swift-IQ3_XXS`, `strata/coder-IQ1_M`, `strata/unsloth-UD-Q4_K_XL` *(experimental)*, `strata/unsloth-UD-IQ4_XS`, `strata/qwen36-UD-Q4_K_XL`, `strata/qwen36-UD-Q6_K_XL`, `strata/qwen36-Q8_0`. Each is its own instance and container, so switching models works like llama.cpp: launch or wake another instance, with the usual [eviction](MODELS.md#model-eviction) rules (a Strata instance is one chat model). The entries also appear in `/api/tags` and `/v1/models`, and requests may use the id (`strata/qwen-IQ2_XS`, any case, `:tag` ignored) or Strata's own served name (`qwen3.8-flash-next-iq2_xs`).
 
@@ -89,7 +89,7 @@ Download a size from the **Models** catalogue, then launch it from the model lib
 - **Coder re-pin (0.2.17).** Strata now pins a new IQ1_M shard 1 for the Coder model, the same size as the old one. A Coder download llamaMan made earlier keeps working, but setup reports it as "not the published file" and serves the old weights. To move to the new build, delete that model's folder under `MODELS_DIR/strata/`, download it again and relaunch.
 - **Settings are baked into Strata's setup.** Context / image input / KV / Low-RAM / GPU pinning are recorded per model on the data volume. llamaMan remembers the settings each model last came up healthy with and passes `REINSTALL=1` only when they change (the files are reused).
 - **Deleting a model removes its Strata data.** Setup prepares a pack on the data volume (`Strata-data/packs/<tag>/`, tens of GB for a Flash-Next model) plus a run config (`install/strata-<tag>.json`). When you delete the model's files in the library, llamaMan removes these too, unless another copy of the model is still in the library or an instance is using it. Files a model family shares (the vision encoder, the MTP and DFlash2 drafters) are removed only when no remaining setup uses them. The work runs in a short-lived container of the Strata image, because the volume isn't mounted in llamaMan. **Settings → Docker Images → Strata data → Find unused Strata data** lists what is left from models deleted earlier, with sizes, and removes it. A setup whose model Strata downloaded itself (onto the volume) is never counted as unused.
-- **Idle timeout** works (sleep stops the container; the next request wakes it), but a cold start takes minutes and the waking request waits for it (`STRATA_LOAD_TIMEOUT`).
+- **Idle timeout** works (sleep stops the container; the next request wakes it), but a cold start takes minutes and the waking request waits for it (**Strata load timeout** in Settings).
 - **One instance per Strata model per node** (instances of one model share its setup on the volume).
 - **NVIDIA or AMD (ROCm) only.** The option is unavailable, with the reason, on Intel / Vulkan / CPU nodes and when **Strata engine** is off (**Settings -> Node & limits**). In a cluster each node advertises its engines, so only capable nodes offer Strata models.
 - Bare-metal llamaMan reaches Strata the same way as llama-server (published port on `LLAMA_HOST_ADDR`).
@@ -128,7 +128,7 @@ core/engines/
 
   | | |
   |---|---|
-  | image | the Strata card's default image (else the built, then a pulled Strata image) |
+  | image | **Default Strata image** (else the built, then a pulled Strata image) |
   | entrypoint | `sh -c ENTRY_SCRIPT` (`core/engines/strata.py`), under Docker's init; not the image's own (see 2.) |
   | command | none (the script reads env vars only) |
   | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `GGUF_DIR=/models`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `ROUTE_TAIL_SKIP` (Flash-Next families; written into the run config's `env` as `STRATA_ROUTE_TAIL_SKIP`), `STRATA_ALLOWED_HOSTS`, `SERVE_PORT=8081`, `RELAY_SCRIPT`, `REINSTALL=1`?, `PARALLEL`? (own-path families only; requests at once. Inkling-2-Mini's setup also gets it as `--parallel`) |
@@ -225,7 +225,7 @@ on the next start.
   doesn't use or manage it. Its idle-unload feature is unused; llamaMan's sleep stops the container instead.
 - Changing a setting that is recorded in the setup re-runs Strata's setup pass on the next start (the files are reused).
 - A first start can take longer than an HTTP client's own timeout (Open WebUI and others). llamaMan keeps waiting up
-  to `STRATA_LOAD_TIMEOUT`, but the client may give up first. Pre-download, or launch once from the UI before serving.
+  to the Strata load timeout, but the client may give up first. Pre-download, or launch once from the UI before serving.
 - The catalogue (families, sizes, pinned revisions, file names) is a mirror of Strata's `setup.py`. A new upstream
   family or size needs a matching edit in `core/engines/strata.py`.
 

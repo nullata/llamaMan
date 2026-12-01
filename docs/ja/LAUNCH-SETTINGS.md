@@ -50,7 +50,7 @@
 | **Idle Timeout min** | `0` | - | N分間アイドル状態が続いた後に自動スリープ。`0` = オフ。プリセットからリアルタイム更新可能（再起動不要）。[アイドルタイムアウト](#アイドルタイムアウト) を参照 |
 | **Max Concurrent** | `0` | - | 処理中の最大推論リクエスト数。超過分はキューイング。`0` = 制限なし。[並行性とキューイング](#並行性とキューイング) を参照 |
 | **Max Queue Depth** | `200` | - | HTTP 429 を返す前のキュー上限 |
-| **Exclude from Max Models** | off | - | `LLAMAMAN_MAX_MODELS` にカウントされず、エビクションもされません。[Model Eviction](MODELS.md#model-eviction) を参照。プリセットからリアルタイム更新可能 |
+| **Exclude from Max Models** | off | - | **Max models loaded at once** (Settings → Node & limits) にカウントされず、エビクションもされません。[Model Eviction](MODELS.md#model-eviction) を参照。プリセットからリアルタイム更新可能 |
 
 **GPU 設定 (GPU Settings)**
 
@@ -126,7 +126,7 @@
 
 **リクエストごとの上限:** `PDF DPI`（72〜600、デフォルト 200）および `Max PDF Pages`（1〜200、デフォルト 20）。上限を超える PDF は切り捨てられるのではなく、HTTP 400 を返します。
 
-**ラスタライズの並行性:** PDF のレンダリングは CPU と RAM の負荷が高く、インスタンスごとのゲートの前に gunicorn ワーカープロセスのスレッドで実行されます。プロセス全体のセマフォが同時ラスタライズ数を制限します。`LLAMAMAN_PDF_MAX_CONCURRENT`（デフォルト 4）で調整可能です。
+**ラスタライズの並行性:** PDF のレンダリングは CPU と RAM の負荷が高く、インスタンスごとのゲートの前に gunicorn ワーカープロセスのスレッドで実行されます。プロセス全体のセマフォが同時ラスタライズ数を制限します。**PDF pages rasterized at once** (Settings → Node & limits)（デフォルト 4）で調整可能です。
 
 <a id="anti-loop"></a>
 ## ループ防止
@@ -186,4 +186,4 @@
 
 起動フォームで **Idle Timeout min** を設定します（0 = 無効）。有効にすると、リクエストがない状態が N 分間続いた後に llama-server コンテナが停止して VRAM が解放されます。次のリクエストで同じ設定の新しいコンテナが起動します。クライアント側からは同じポートが見え、コールドスタートの遅延のみが発生します。キューグループのスリープ中のメンバーは、グループが飽和し続けると、リクエストが届かなくてもウェイクすることがあります: [負荷時のウェイク](CLUSTERING.md#waking-under-load) を参照してください。
 
-プロキシ管理（OpenWebUI）のインスタンスの場合は、代わりに `LLAMAMAN_IDLE_TIMEOUT` を使用してください。
+プロキシ管理（OpenWebUI）のインスタンスの場合は、代わりに **Idle timeout for API-loaded models** (Settings → Node & limits) を使用してください。

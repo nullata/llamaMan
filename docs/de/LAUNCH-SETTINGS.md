@@ -51,7 +51,7 @@ Jede Instanz stellt eine OpenAI-kompatible API auf ihrem zugewiesenen Port berei
 | **Idle Timeout min** | `0` | - | Auto-Sleep nach N Minuten Inaktivität. `0` = aus. Live aus dem Preset aktualisiert (kein Relaunch). Siehe [Idle-Timeout](#idle-timeout) |
 | **Max Concurrent** | `0` | - | Maximale In-Flight-Inferenz-Requests; der Überschuss steht in der Warteschlange. `0` = kein Gating. Siehe [Nebenläufigkeit & Queueing](#concurrency--queueing) |
 | **Max Queue Depth** | `200` | - | Queue-Obergrenze vor HTTP 429 |
-| **Exclude from Max Models** | aus | - | Zählt nicht zu `LLAMAMAN_MAX_MODELS`, wird nie verdrängt. Siehe [Modell-Eviction](MODELS.md#model-eviction). Live aus dem Preset aktualisiert |
+| **Exclude from Max Models** | aus | - | Zählt nicht zu **Max models loaded at once** (Settings → Node & limits), wird nie verdrängt. Siehe [Modell-Eviction](MODELS.md#model-eviction). Live aus dem Preset aktualisiert |
 
 **GPU Settings**
 
@@ -129,7 +129,7 @@ Aktivieren Sie den **Image & PDF Input**-Umschalter, um den multimodalen Projekt
 
 **Obergrenzen pro Request:** `PDF DPI` (72-600, Standard 200) und `Max PDF Pages` (1-200, Standard 20). PDFs über der Grenze liefern HTTP 400, statt gekürzt zu werden.
 
-**Rasterisierungs-Nebenläufigkeit:** PDF-Rendering ist CPU- und RAM-hungrig und läuft im gunicorn-Worker-Thread vor jedem Instanz-Gate. Ein prozessweites Semaphore begrenzt gleichzeitige Rasterungen; abstimmbar über `LLAMAMAN_PDF_MAX_CONCURRENT` (Standard 4).
+**Rasterisierungs-Nebenläufigkeit:** PDF-Rendering ist CPU- und RAM-hungrig und läuft im gunicorn-Worker-Thread vor jedem Instanz-Gate. Ein prozessweites Semaphore begrenzt gleichzeitige Rasterungen; abstimmbar über **PDF pages rasterized at once** (Settings → Node & limits) (Standard 4).
 
 ## Anti-Loop
 
@@ -190,4 +190,4 @@ Wenn **Idle Timeout**, **Max Concurrent** oder **Proxy Sampling Overrides** für
 
 Setzen Sie **Idle Timeout min** im Launch-Formular (0 = deaktiviert). Wenn aktiviert, wird der llama-server-Container nach N Minuten ohne Requests gestoppt, um VRAM freizugeben; der nächste Request weckt einen neuen Container mit derselben Konfiguration. Clients sehen denselben Port mit einer Cold-Start-Verzögerung. Ein schlafendes Warteschlangengruppen-Mitglied kann auch ohne eintreffenden Request aufwachen, wenn seine Gruppe ausgelastet bleibt: siehe [Aufwecken unter Last](CLUSTERING.md#waking-under-load).
 
-Für proxy-verwaltete (OpenWebUI-)Instanzen stattdessen `LLAMAMAN_IDLE_TIMEOUT` verwenden.
+Für proxy-verwaltete (OpenWebUI-)Instanzen stattdessen **Idle timeout for API-loaded models** (Settings → Node & limits) verwenden.

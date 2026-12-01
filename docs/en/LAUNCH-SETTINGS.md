@@ -122,7 +122,7 @@ Enable the **Image & PDF Input** toggle to load a vision model's multimodal proj
 
 **Per-request caps:** `PDF DPI` (72-600, default 200) and `Max PDF Pages` (1-200, default 20). Over-cap PDFs return HTTP 400 rather than being truncated.
 
-**Rasterization concurrency:** PDF rendering is CPU- and RAM-heavy and runs in the gunicorn worker thread before any per-instance gate. A process-wide semaphore caps concurrent rasters; tune via `LLAMAMAN_PDF_MAX_CONCURRENT` (default 4).
+**Rasterization concurrency:** PDF rendering is CPU- and RAM-heavy and runs in the gunicorn worker thread before any per-instance gate. A process-wide limit caps concurrent rasters; tune it with **PDF pages rasterized at once** in **Settings -> Node & limits** (default 4).
 
 ## Anti-Loop
 

@@ -55,7 +55,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## Modell-Eviction
 
-`LLAMAMAN_MAX_MODELS` begrenzt gleichzeitige **Chat**-Modelle über den Proxy. Ist das Cap voll und ein neues Chat-Modell angefragt, wird das LRU-Chat-Modell verdrängt:
+**Max models loaded at once** (Settings → Node & limits) begrenzt gleichzeitige **Chat**-Modelle über den Proxy. Ist das Cap voll und ein neues Chat-Modell angefragt, wird das LRU-Chat-Modell verdrängt:
 
 | Launcher | Verdrängt | Kann nicht verdrängen |
 |---|---|---|
@@ -65,7 +65,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 Drei Umschalter unter **Settings → App Settings** lockern diese Defaults:
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - stille LRU-Eviction vor dem Launch (Ollama-verwaltete zuerst). Standardmäßig aus → das UI fragt erst nach.
+- **Enforce the model limit for admin UI launches** - stille LRU-Eviction vor dem Launch (Ollama-verwaltete zuerst). Standardmäßig aus → das UI fragt erst nach.
 - **Allow Ollama API to evict admin-launched models** - Fallback, wenn keine Ollama-verwalteten Modelle verfügbar sind. Standardmäßig aus.
 - **Allow OpenAI API to evict admin-launched models** - gewährt der OpenAI-API dieselbe LRU-Eviction wie Ollama. Standardmäßig aus.
 
@@ -74,7 +74,7 @@ Weitere Details:
 - Alle laufenden Chat-Instanzen zählen (sowohl Admin-UI- als auch proxy-verwaltete).
 - **Schlafende Instanzen zählen weiterhin** (die Slot-Belegung bleibt über die Idle-Pause bestehen) - aber das Wecken eines Schläfers für sein eigenes Modell wird niemals durch das Cap blockiert. Das schließt ein Warteschlangengruppen-Mitglied ein, das [unter Last aufwacht](CLUSTERING.md#waking-under-load).
 - Instanzen mit **Exclude from Max Models** an (Launch-Formular) zählen nicht und werden nie verdrängt: Embedding-Modelle, Decision Models, alles Kleine, das dauerhaft laufen soll. **Embedding Model** einzuschalten schaltet es ebenfalls ein, und Presets, die vor Einführung des Umschalters gespeichert wurden, erhalten ihn aus ihrer Embedding-Model-Einstellung.
-- `LLAMAMAN_MAX_MODELS=0` deaktiviert die Eviction vollständig.
+- Ein Modell-Limit von `0` deaktiviert die Eviction vollständig.
 
 <a id="download-settings"></a>
 ## Download-Einstellungen
@@ -88,23 +88,21 @@ Unter **Settings → Download Settings**:
 <a id="docker-image-management"></a>
 ## Docker-Image-Verwaltung
 
-**Settings → Docker Images**: beliebige llama.cpp-Images per Namen ziehen, alte lokale Images löschen (deaktiviert für das aktive `LLAMA_IMAGE`, und liefert einen Fehler, wenn Docker ablehnt, weil ein Container es nutzt), und optional die llama.cpp-Images des Nodes (`LLAMA_IMAGE` und jedes dort gezogene Image) zeitgesteuert automatisch aktualisieren. Die Pull-Zeile hat einen Engine-Wähler: mit `STRATA_ENABLED` geht ein als *Strata* gezogenes Image zu *Manage Strata images* (es gibt keine Standard-Strata-Quelle; den Namen eintippen). **Pull repo & build latest** lädt den neuesten Commit des Strata-Repositorys herunter (ein GitHub-Tarball, nach `STRATA_SRC_DIR`) und baut `STRATA_BUILD_IMAGE` mit BuildKit über den Docker-Socket. Stratas eigene Auto-Aktualisierung zieht die gezogenen Strata-Images erneut und holt, wenn das Repository heruntergeladen wurde, dessen neuesten Commit und baut neu, wenn er sich geändert hat (oder das Image fehlt); sie lädt das Repository niemals von selbst herunter. **Delete image & repo** entfernt das gebaute Image (abgelehnt, solange eine laufende Instanz es nutzt) und das heruntergeladene Repository, für einen Node, der ein gezogenes Image betreibt. Strata-Launches nutzen `STRATA_IMAGE`, wenn es auf dem Node ist, sonst das gebaute, sonst ein gezogenes. Siehe [Strata](STRATA.md).
+**Settings → Docker Images**: beliebige llama.cpp-Images per Namen ziehen, alte lokale Images löschen (deaktiviert für das Standard-Image; liefert einen Fehler, wenn Docker ablehnt, weil ein Container es nutzt) und optional die llama.cpp-Images des Nodes (das Standard-Image und jedes dort gezogene Image) zeitgesteuert aktualisieren. Jede Engine hat eine eigene Karte mit ihren Images, einer Zeile zum Hinzufügen, ihrem Standard-Image und Auto-Update; die Strata-Karte erscheint, wenn **Strata engine** an ist (es gibt keine Standard-Strata-Quelle; den Namen eintippen). **Pull repo & build latest** lädt den neuesten Commit des Strata-Repositorys herunter (ein GitHub-Tarball, nach `STRATA_SRC_DIR`) und baut *Name of the image built from the repository* mit BuildKit über den Docker-Socket. Stratas eigenes Auto-Update zieht die gezogenen Strata-Images erneut und holt, wenn das Repository heruntergeladen wurde, dessen neuesten Commit und baut neu, wenn er sich geändert hat (oder das Image fehlt); das Repository lädt es nie von selbst herunter. **Delete image & repo** entfernt das gebaute Image (abgelehnt, solange eine laufende Instanz es nutzt) und das heruntergeladene Repository, für einen Node, der ein gezogenes Image betreibt. Strata-Launches nutzen **Default Strata image**, wenn es auf dem Node ist, sonst das gebaute, sonst ein gezogenes. Siehe [Strata](STRATA.md).
 
 <a id="model-archive"></a>
 ## Modell-Archiv
 
 *(opt-in)* Modelle per UI von schnellem Speicher auf ein zweites Volume und zurück verschieben, statt Dateien auf dem Host von Hand zu schieben.
 
-**Aktivieren**, indem Sie das Archiv-Volume in den llamaMan-Container mounten und `ARCHIVE_DIR` darauf zeigen lassen:
+**Aktivieren**, indem Sie das Archiv-Volume unter `/archive` in den llamaMan-Container mounten:
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-Nicht gesetzt ist das Feature verborgen. llamaMan verschiebt die Dateien selbst, daher wird kein `HOST_`-Pfad benötigt.
+Das genügt: Ein unter `/archive` gemountetes Volume schaltet die Funktion ein (`ARCHIVE_DIR` nur für einen anderen Container-Pfad setzen). Ohne Volume ist die Funktion ausgeblendet. llamaMan verschiebt die Dateien selbst, daher ist kein `HOST_`-Pfad nötig.
 
 **Nutzung.**
 

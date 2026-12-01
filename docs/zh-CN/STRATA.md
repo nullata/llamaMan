@@ -10,7 +10,7 @@
 
 ## 快速入门
 
-**1. 获取镜像。** AMD 请参见下文的 [AMD (ROCm)](#amd-rocm)。NVIDIA 的情况下（宿主机需要 NVIDIA 驱动 **580+**，即 CUDA 13，以及 NVIDIA Container Toolkit）。在启用 Strata（步骤 2）后，可以在 **Settings → Docker Images** 中按名称拉取你信任的镜像（拉取行中选择引擎 *Strata*），或者使用 **Manage Strata images → Pull repo & build latest**，该操作会将仓库下载到 `STRATA_SRC_DIR` 中并通过 Docker socket 针对当前节点的 GPU 架构代数（从驱动读取；若读取失败则包含所有受支持的架构）构建 `STRATA_BUILD_IMAGE`，亦可手动构建：
+**1. 获取镜像。** AMD 请参见下文的 [AMD (ROCm)](#amd-rocm)。NVIDIA 的情况下（宿主机需要 NVIDIA 驱动 **580+**，即 CUDA 13，以及 NVIDIA Container Toolkit）。在启用 Strata（步骤 2）后，可以在 **Settings → Docker Images** 中按名称拉取你信任的镜像（拉取行中选择引擎 *Strata*），或者使用 **Pull repo & build latest**，该操作会将仓库下载到 `STRATA_SRC_DIR` 中并通过 Docker socket 针对当前节点的 GPU 架构代数（从驱动读取；若读取失败则包含所有受支持的架构）构建 **Name of the image built from the repository**，亦可手动构建：
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata
@@ -20,7 +20,7 @@ docker build -t strata --build-arg CUDA_ARCHITECTURES=89 .      # RTX 40 only (f
 
 ### AMD (ROCm)
 
-上游为每个 GPU 系列发布一个 ROCm 镜像。在 **Settings → Docker Images**（引擎 *Strata*）中拉取适合你显卡的镜像，或将其设为 `STRATA_IMAGE`：
+上游为每个 GPU 系列发布一个 ROCm 镜像。在 **Settings → Docker Images**（引擎 *Strata*）中拉取适合你显卡的镜像，或将其设为 **Default Strata image**：
 
 | 显卡 | 镜像 |
 |---|---|
@@ -28,13 +28,13 @@ docker build -t strata --build-arg CUDA_ARCHITECTURES=89 .      # RTX 40 only (f
 | RX 7000 系列 (RDNA 3) | `ghcr.io/niko1221/strata:latest-rocm-gfx110x` |
 | Ryzen AI Max "Strix Halo" (Radeon 8060S) | `ghcr.io/niko1221/strata:latest-rocm-gfx1151` |
 
-- 节点必须以 ROCm 模式运行：通过 AMD 显卡自动检测，或设置 `GPU_TYPE=rocm`。设置 `GPU_TYPE=vulkan` 时 Strata 会被拒绝，因为 Vulkan 模式不会传入 `/dev/kfd`。当 AMD 显卡旁边还有 Intel 核显时，也请设置 `GPU_TYPE=rocm`。
+- 节点必须以 ROCm 模式运行：通过 AMD 显卡自动检测，或设置 **GPU type** `rocm` (Settings → Node & limits)。设置 **GPU type** `vulkan` 时 Strata 会被拒绝，因为 Vulkan 模式不会传入 `/dev/kfd`。当 AMD 显卡旁边还有 Intel 核显时，也请设置 **GPU type** `rocm`。
 - AMD 节点上会隐藏 *Pull repo & build latest*：仓库的 Dockerfile 只构建 CUDA 引擎。
 - 一个镜像只包含一个 GPU 系列，因此装有两个系列显卡的节点（例如 RX 7900 XTX + RX 9070）需要将 **GPU Devices** 固定到其中一个系列。
 - RX 6000 (RDNA 2) 和 780M 没有已发布的镜像，暂不支持。
 - 尚未在 AMD 硬件上验证；欢迎反馈哪些可以正常工作。
 
-**2. 启用功能** 在 llamaMan 节点上设置：`STRATA_ENABLED=true`（参见 [Strata variables](CONFIGURATION.md#strata)）。Settings → Docker Images 随后会显示 *Manage Strata images*：已拉取的 Strata 镜像、已构建的镜像（下载和构建的 commit，以及构建按钮）和它们的自动更新选项。一旦节点上存在其中一个镜像，启动表单就会提供 Strata 选项。
+**2. 启用**（在 llamaMan 节点上）：在 **Settings → Node & limits** 中开启 **Strata engine**。之后 Settings → Docker Images 会显示 Strata 卡片：已拉取的 Strata 镜像、构建的镜像（已下载和已构建的提交、构建按钮）及其自动更新。只要节点上有其中之一，启动表单就会提供 Strata。
 
 **3. 启动实例。** 模型库按“系列 × 尺寸”增加对应的虚拟条目：`strata/qwen-Q2_0`、`strata/qwen-IQ2_XS`、`strata/qwen-IQ3_XXS`、`strata/qwen-IQ3_S`、`strata/swift-IQ2_XS`、`strata/swift-IQ3_XXS`、`strata/coder-IQ1_M`、`strata/unsloth-UD-Q4_K_XL` *(实验性)*、`strata/unsloth-UD-IQ4_XS`、`strata/qwen36-UD-Q4_K_XL`、`strata/qwen36-UD-Q6_K_XL`、`strata/qwen36-Q8_0`。每个条目都是独立的实例和容器，因此切换模型的逻辑与 llama.cpp 相同：启动或唤醒另一个实例，并遵循常规的[逐出](MODELS.md#model-eviction)规则（一个 Strata 实例就是一个 chat 模型）。这些条目也会出现在 `/api/tags` 和 `/v1/models` 中，请求可以使用其 id（`strata/qwen-IQ2_XS`，不区分大小写，忽略 `:tag`）或 Strata 自身对外服务的名称（`qwen3.8-flash-next-iq2_xs`）。
 
@@ -91,9 +91,9 @@ Strata 使用自己的引擎（镜像中 `shapes/inkling2` 下的 `strata-inklin
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）自 Strata 0.2.17 起默认关闭。选择一个等级（7 即 Strata 的“On”）可加快解码，但回答会与完整模型略有不同。该值在每次启动时写入模型的 run config，因此修改它无需重新 setup。Qwen3.6-35B-A3B 不提供此选项。
 - **Coder 重新固定版本（0.2.17）。** Strata 现在为 Coder 模型固定了新的 IQ1_M 分片 1，大小与旧文件相同。llamaMan 之前下载的 Coder 仍可运行，但 setup 会报告其为“not the published file”并使用旧权重。要切换到新版本，请删除 `MODELS_DIR/strata/` 下该模型的文件夹，重新下载并重新启动。
 - **设置已固化至 Strata setup 中。** Context / 图像输入 / KV / Low-RAM / GPU 绑定均按模型记录在数据卷上。llamaMan 会记住每个模型上次健康运行时使用的设置，仅在设置变更时才传入 `REINSTALL=1`（文件会被复用）。
-- **空闲超时正常生效**（休眠会停止容器；下一个请求将其唤醒），但冷启动需要数分钟，唤醒请求需要等待其完成（`STRATA_LOAD_TIMEOUT`）。
+- **空闲超时正常生效**（休眠会停止容器；下一个请求将其唤醒），但冷启动需要数分钟，唤醒请求需要等待其完成（**Strata load timeout**, Settings → Node & limits）。
 - **每个节点每种 Strata 模型仅限一个实例**（同模型的实例共享卷上的 setup 产物）。
-- **仅限 NVIDIA 或 AMD (ROCm)。** 在 Intel / Vulkan / CPU 节点上以及当 `STRATA_ENABLED` 关闭时，该选项不可用并会显示原因。在集群中，每个节点都会宣告其支持的引擎，因此仅具备能力的节点才会提供 Strata 模型。
+- **仅限 NVIDIA 或 AMD (ROCm)。** 在 Intel / Vulkan / CPU 节点上以及当 **Strata engine** (Settings → Node & limits) 关闭时，该选项不可用并会显示原因。在集群中，每个节点都会宣告其支持的引擎，因此仅具备能力的节点才会提供 Strata 模型。
 - 裸机运行的 llamaMan 访问 Strata 的方式与 llama-server 相同（通过 `LLAMA_HOST_ADDR` 上的映射端口）。
 
 ---
@@ -122,11 +122,11 @@ core/engines/
 
   | | |
   |---|---|
-  | image | `STRATA_IMAGE`（否则为已构建的镜像，再否则为已拉取的 Strata 镜像） |
+  | image | **Default Strata image** (Settings → Docker Images)（否则为已构建的镜像，再否则为已拉取的 Strata 镜像） |
   | command | 无（entrypoint 仅读取环境变量） |
   | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`?（挂起看门狗 / 慢速存储宽限期）, `ROUTE_TAIL_SKIP`（Flash-Next 系列；以 `STRATA_ROUTE_TAIL_SKIP` 写入 run config 的 `env`）, `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`?（仅限独立路径系列；同时请求数；Inkling-2-Mini 的 setup 还会以 `--parallel` 接收它） |
   | ulimits | `memlock=-1` |
-  | GPU | NVIDIA `device_requests`，AMD 上为 `/dev/kfd` + `/dev/dri`、宿主机的 render/video GID 和 `ROCR_VISIBLE_DEVICES`（`gpu_devices` / `LLAMA_GPU_DEVICES`） |
+  | GPU | NVIDIA `device_requests`，AMD 上为 `/dev/kfd` + `/dev/dri`、宿主机的 render/video GID 和 `ROCR_VISIBLE_DEVICES`（`gpu_devices` / **GPUs instances may use** (Settings → Node & limits)） |
   | mounts | 数据卷 → `/data`；日志；当 llamaMan 持有完整分片时，`MODELS_DIR/strata/<tag>[/<SIZE>]` → `/data/models/<SIZE>`（非 qwen 为 `<family>-<SIZE>`；setup.py 区分大小写的分片文件夹）(rw)；从模型库启动的单文件模型也一样，无论其名称如何 |
   | mem_limit | 来自 System Memory Limit（强制 `LOW_RAM=on`） |
   | network / ports / labels | 与 llama-server 相同（`llamaman-net`，`8080 → host port`，`llamaman.*`） |
@@ -148,7 +148,7 @@ core/engines/
 - **每个节点每种 Strata 模型仅限一个活跃实例。** 同一模型的两个实例会在相同的文件上并发运行 setup。
 - **当 llamaMan 仍在下载该模型时拒绝启动**，避免容器在其卷中重复下载一次。
 - **预下载的分片跳过更新检查溯源。** 固定的文件绝不能“更新”为仓库的 `main` 分支。
-- **虚拟模型仅在能够运行的环境中列出**（`STRATA_ENABLED` 加上 NVIDIA 或 ROCm GPU）：在 `/api/models`、`/api/tags`、`/v1/models` 以及名称解析中。更新扫描和集群模型快照仅针对实体文件。对等节点从 `snapshot.system.engines`（嵌套在 `system` 下，因此较旧的对等节点会忽略它）获取引擎可用性信息。
+- **虚拟模型仅在能够运行的环境中列出**（**Strata engine**, Settings → Node & limits 加上 NVIDIA 或 ROCm GPU）：在 `/api/models`、`/api/tags`、`/v1/models` 以及名称解析中。更新扫描和集群模型快照仅针对实体文件。对等节点从 `snapshot.system.engines`（嵌套在 `system` 下，因此较旧的对等节点会忽略它）获取引擎可用性信息。
 - **加载阶段** 从容器日志的最后 64 KB 中提取：setup 的 `=== Step N ===` 标头、下载的 `\r` 进度行，以及服务端的 "loading the model"。该解析为尽力而为（best-effort），解析不到时优雅退化为无阶段显示。
 - **vLLM (#53)** 将作为另一个 `Engine`：拥有独立的镜像、命令、端口（`internal_port`）、健康检查机制和启动字段。届时只需对假定两个引擎均使用 8080 端口的地方（`resolve_llama_endpoint` 调用方）进行参数化改造即可。
 
@@ -165,7 +165,7 @@ core/engines/
 - 视觉编码器（mmproj）始终由 Strata 自身下载至数据卷中。
 - Strata 自身的 Web UI（`/`, `/settings`, `/load`, `/unload`）可以通过实例端口访问，但 llamaMan 不使用也不管理它。其空闲卸载功能未被使用；llamaMan 的休眠机制通过停止容器来替代。
 - 修改 setup 中记录的设置会在下次启动时重新触发 Strata 的 setup 流程（文件会被复用）。
-- 首次启动耗时可能超过 HTTP 客户端自身的超时限制（Open WebUI 等）。llamaMan 会持续等待最长达 `STRATA_LOAD_TIMEOUT`，但客户端可能提前放弃。建议预先下载，或在对外提供服务前先通过 UI 启动一次。
+- 首次启动耗时可能超过 HTTP 客户端自身的超时限制（Open WebUI 等）。llamaMan 会持续等待最长达 **Strata load timeout** (Settings → Node & limits)，但客户端可能提前放弃。建议预先下载，或在对外提供服务前先通过 UI 启动一次。
 - 模型目录（系列、尺寸、固定 revisions、文件名）是 Strata `setup.py` 的镜像映射。上游新增系列或尺寸需要对 `core/engines/strata.py` 进行对应修改。
 
 ## 手动验证清单（NVIDIA 宿主机）
@@ -173,10 +173,10 @@ core/engines/
 前置条件：NVIDIA 驱动 580+，可用的 `docker run --gpus all`，建议 64 GB RAM，以及约 150 GB 空闲磁盘空间。
 
 1. **构建：** `git clone https://github.com/Niko1221/Strata && cd Strata && docker build -t strata .`。可选择添加 `--build-arg CUDA_ARCHITECTURES=<your arch>`。或者在完成步骤 2 之后，前往 Settings → Docker Images → *Manage Strata images* → **Pull repo & build latest**。该操作仅针对当前节点的 GPU 架构代数进行构建。
-2. **启用：** 设置 `STRATA_ENABLED=true` 并重启 llamaMan。
+2. **启用：** 在 **Settings → Node & limits** 中开启 **Strata engine**（无需重启）。
    - `GET /api/engines` 显示 strata 的 `available: true`，并列出其模型（内置列表中有 12 个模型）。
    - Settings → Docker Images → *Manage Strata images* 显示 `strata:latest` 为 **local**。
-3. **门禁校验：** 在既没有 NVIDIA 也没有 ROCm GPU 的节点上（或设置了 `GPU_TYPE=intel` / `vulkan`），不会列出 Strata 模型，针对 `/strata/qwen-IQ2_XS` 调用 `POST /api/instances` 会返回 400 并提示原因。
+3. **门禁校验：** 在既没有 NVIDIA 也没有 ROCm GPU 的节点上（或设置了 **GPU type** `intel` / `vulkan` (Settings → Node & limits)），不会列出 Strata 模型，针对 `/strata/qwen-IQ2_XS` 调用 `POST /api/instances` 会返回 400 并提示原因。
 4. **从 UI 启动：** 选择 `strata/qwen-IQ2_XS`。
    - 隐藏仅限 llama.cpp 的字段，显示 Strata 区域，且 Max Concurrent 锁定为 1。
    - 设置 32g 内存限制并确认出现低于 64 GB 警告；随后重新清除限制。

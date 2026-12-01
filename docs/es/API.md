@@ -83,7 +83,7 @@ Cuando un modelo no se puede servir, las rutas de Ollama devuelven `{"error": "<
 | `503` | `model_stopping` | El miembro se está apagando |
 | `503` | `wake_failed` | El modelo no pudo despertar |
 | `503` | `wake_timeout` | El modelo no llegó al estado healthy a tiempo |
-| `503` | `model_limit` | Se ha alcanzado `LLAMAMAN_MAX_MODELS` y nada se puede desalojar |
+| `503` | `model_limit` | Se ha alcanzado **Max models loaded at once** (Settings → Node & limits) y nada se puede desalojar |
 
 Un modelo que simplemente no se conoce devuelve `model '<name>' not found`, como `500` en rutas de Ollama y `503` en rutas de OpenAI, sin código. Una petición reenviada que agota el tiempo de espera en un peer devuelve `504`. Un modelo que se lanzó o que ya se estaba cargando pero nunca llega a estar listo devuelve `500`, sin código, y la petición no prueba con otro miembro.
 

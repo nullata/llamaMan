@@ -50,7 +50,7 @@
 | **Idle Timeout min** | `0` | - | 空闲 N 分钟后自动休眠。`0` = 关闭。支持从预设实时更新（无需重启）。参见[空闲超时](#空闲超时) |
 | **Max Concurrent** | `0` | - | 最大在处理推理请求数；超出的请求排队。`0` = 不限流。参见[并发与排队](#并发与排队) |
 | **Max Queue Depth** | `200` | - | 返回 HTTP 429 前的最大排队深度上限 |
-| **Exclude from Max Models** | off | - | 不计入 `LLAMAMAN_MAX_MODELS` 配额，永不被逐出。参见[模型逐出](MODELS.md#model-eviction)。支持从预设实时更新 |
+| **Exclude from Max Models** | off | - | 不计入 **Max models loaded at once** (Settings → Node & limits) 配额，永不被逐出。参见[模型逐出](MODELS.md#model-eviction)。支持从预设实时更新 |
 
 **GPU 设置 (GPU Settings)**
 
@@ -126,7 +126,7 @@
 
 **单次请求上限：** `PDF DPI`（72-600，默认 200）和 `Max PDF Pages`（1-200，默认 20）。超出上限的 PDF 会返回 HTTP 400，而不是被截断。
 
-**光栅化并发：** PDF 渲染非常消耗 CPU 和 RAM，并且在任何每实例 gate 之前于 gunicorn worker 线程中运行。进程级信号量会限制并发光栅化任务数；可通过 `LLAMAMAN_PDF_MAX_CONCURRENT`（默认 4）进行调整。
+**光栅化并发：** PDF 渲染非常消耗 CPU 和 RAM，并且在任何每实例 gate 之前于 gunicorn worker 线程中运行。进程级信号量会限制并发光栅化任务数；可通过 **PDF pages rasterized at once** (Settings → Node & limits)（默认 4）进行调整。
 
 <a id="anti-loop"></a>
 ## 防循环
@@ -186,4 +186,4 @@
 
 在启动表单中设置 **Idle Timeout min**（0 = 禁用）。启用后，若在 N 分钟内没有请求，llama-server 容器将被停止以释放显存；下一个请求会使用相同配置唤醒新容器。客户端看到的是相同的端口，仅伴随一次冷启动延迟。当分组持续饱和时，队列分组的休眠成员也可能在没有请求到达的情况下唤醒：参见[负载下唤醒](CLUSTERING.md#waking-under-load)。
 
-对于由 proxy 管理（OpenWebUI）的实例，请改用 `LLAMAMAN_IDLE_TIMEOUT`。
+对于由 proxy 管理（OpenWebUI）的实例，请改用 **Idle timeout for API-loaded models** (Settings → Node & limits)。

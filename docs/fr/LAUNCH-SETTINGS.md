@@ -51,7 +51,7 @@ Chaque instance expose une API compatible OpenAI sur son port attribué. Quand u
 | **Idle Timeout min** | `0` | - | Auto-sommeil après N minutes d'inactivité. `0` = désactivé. Mis à jour en direct depuis le préréglage (pas de relancement). Voir [Délai d'inactivité (Idle Timeout)](#idle-timeout) |
 | **Max Concurrent** | `0` | - | Max de requêtes d'inférence en vol ; l'excédent est mis en file. `0` = pas de gating. Voir [Concurrence et mise en file](#concurrency--queueing) |
 | **Max Queue Depth** | `200` | - | Plafond de la file avant un HTTP 429 |
-| **Exclude from Max Models** | off | - | Ne compte pas dans `LLAMAMAN_MAX_MODELS`, jamais évincé. Voir [Éviction de modèles](MODELS.md#model-eviction). Mis à jour en direct depuis le préréglage |
+| **Exclude from Max Models** | off | - | Ne compte pas dans **Max models loaded at once** (Settings → Node & limits), jamais évincé. Voir [Éviction de modèles](MODELS.md#model-eviction). Mis à jour en direct depuis le préréglage |
 
 **GPU Settings**
 
@@ -129,7 +129,7 @@ Les **PDF** sont pris en charge en rastérisant chaque page en PNG **avant** le 
 
 **Plafonds par requête :** `PDF DPI` (72-600, défaut 200) et `Max PDF Pages` (1-200, défaut 20). Les PDF au-delà du plafond renvoient un HTTP 400 au lieu d'être tronqués.
 
-**Concurrence de rastérisation :** le rendu PDF est gourmand en CPU et en RAM et s'exécute dans le thread worker gunicorn avant toute gate par instance. Un sémaphore à l'échelle du processus plafonne les rastérisations concurrentes ; réglez via `LLAMAMAN_PDF_MAX_CONCURRENT` (4 par défaut).
+**Concurrence de rastérisation :** le rendu PDF est gourmand en CPU et en RAM et s'exécute dans le thread worker gunicorn avant toute gate par instance. Un sémaphore à l'échelle du processus plafonne les rastérisations concurrentes ; réglez via **PDF pages rasterized at once** (Settings → Node & limits) (4 par défaut).
 
 ## Anti-Loop
 
@@ -190,4 +190,4 @@ Quand **Idle Timeout**, **Max Concurrent**, ou **Proxy Sampling Overrides** sont
 
 Définissez **Idle Timeout min** dans le formulaire de lancement (0 = désactivé). Quand activé, après N minutes sans requêtes le conteneur llama-server est stoppé pour libérer la VRAM ; la requête suivante réveille un nouveau conteneur avec la même config. Les clients voient le même port avec un délai de cold-start. Un membre endormi d'un groupe de files peut également se réveiller sans qu'aucune requête ne l'atteigne, lorsque son groupe reste saturé : voir [Réveil sous charge](CLUSTERING.md#waking-under-load).
 
-Pour les instances gérées par proxy (OpenWebUI), utilisez `LLAMAMAN_IDLE_TIMEOUT` à la place.
+Pour les instances gérées par proxy (OpenWebUI), utilisez **Idle timeout for API-loaded models** (Settings → Node & limits) à la place.

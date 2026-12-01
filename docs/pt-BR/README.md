@@ -16,10 +16,10 @@ Ele não tem código de inferência nem dependência de GPU próprios: os motore
 
 ## Recursos
 
-- **Imagem GPU universal** - um fluxo para NVIDIA, AMD (ROCm), Intel Arc, CPU; fabricante autodetectado (Vulkan é opt-in via `GPU_TYPE=vulkan`)
+- **Imagem GPU universal** - um fluxo para NVIDIA, AMD (ROCm), Intel Arc, CPU; fabricante autodetectado (Vulkan é opt-in via **GPU type** `vulkan` (Settings → Node & limits))
 - **Biblioteca de modelos + baixador** - pulls do HuggingFace com limites de velocidade, retomada, auto-retry, detecção de republicação com re-pull atômico
 - **Lançamento em um clique + presets** - cada ajuste do llama.cpp (spec-decoding, MoE offload, KV quant, mmproj, PDF input…) é um campo de primeira classe na UI, com atualizações ao vivo de preset para campos que não exigem relançamento
-- **Proxy Ollama + OpenAI em `:42069`** - o Open WebUI se conecta diretamente; os modelos auto-iniciam sob demanda e são desalojados por LRU ao atingir `LLAMAMAN_MAX_MODELS`
+- **Proxy Ollama + OpenAI em `:42069`** - o Open WebUI se conecta diretamente; os modelos auto-iniciam sob demanda e são desalojados por LRU ao atingir **Max models loaded at once** (Settings → Node & limits)
 - **Entrada de imagem & PDF** - modelos de visão com `--mmproj`; PDFs rasterizados página por página
 - **Monitoramento de instâncias** - VRAM por GPU, CPU/RAM de container, TTFT / throughput / latência por instância
 - **Auth** - contas de usuário, chaves de API (tokens bearer), toggle de auth por endpoint
@@ -43,27 +43,19 @@ Edite o `docker-compose.yml` primeiro:
 - Defina `HOST_MODELS_DIR` / `HOST_LOGS_DIR` para os **caminhos reais do host** que embasam seus mounts de volume (o llamaMan os passa ao daemon Docker ao spawnar containers irmãos).
 - O `LLAMAMAN_NODE_NAME` (`srv1` no compose de exemplo; **não há padrão embutido** - a app recusa iniciar sem ele) é **obrigatório em toda instalação** - é a chave de partição do estado armazenado desta implantação. Escolha uma vez, mantenha (mudá-lo depois deixa o estado armazenado órfão).
 
-Puxe a imagem llama.cpp para sua GPU e inicie:
-
-| GPU | `LLAMA_IMAGE` |
-|---|---|
-| NVIDIA | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
-| AMD (ROCm) | `ghcr.io/ggml-org/llama.cpp:server-rocm` |
-| Intel Arc | `ghcr.io/ggml-org/llama.cpp:server-sycl` |
-| Vulkan (fallback AMD/Intel) | `ghcr.io/ggml-org/llama.cpp:server-vulkan` (defina `GPU_TYPE=vulkan`) |
-| Só CPU | `ghcr.io/ggml-org/llama.cpp:server` |
+Inicie:
 
 ```bash
-docker pull <LLAMA_IMAGE>          # from the table above
-# For non-CUDA: also set LLAMA_IMAGE=... in docker-compose.yml
 docker compose up --build
 ```
+
+O llamaMan detecta a GPU e escolhe a imagem llama.cpp correspondente (CUDA, ROCm, SYCL ou CPU). Para fixar outra imagem, ou usar Vulkan, configure em **Settings → Docker Images** e **Settings → Node & limits**, sem mudar o compose.
 
 Para monitoramento nativa de VRAM NVIDIA, descomente também `deploy.resources.reservations` no `docker-compose.yml`.
 
 - **UI de gerenciamento**: <http://localhost:5000> (crie o admin em `/setup`)
 - **API compatível com Ollama**: <http://localhost:42069>
-- **Portas de instância llama-server**: 8000-8020
+- **Portas de instância llama-server**: 8000-8020 (com o compose de exemplo, instâncias atrás do proxy do llamaMan são acessadas nas portas do host 18000-18020)
 
 > **Nota de segurança:** o `/var/run/docker.sock` montado dá ao container controle total do Docker no host. Aplicam-se as implicações padrão de acesso ao socket Docker.
 
@@ -86,7 +78,7 @@ open-webui:
 
 O Open WebUI lista seus modelos via `/api/tags` (pelo radical do nome de arquivo GGUF a menos que você defina um **Display Name**); escolher um o auto-inicia, espera ficar healthy e então faz o proxy das requisições. Defina um **Display Name** por modelo para mostrar um nome amigável em vez do nome de arquivo de quant bruto.
 
-> **Ressalva do teto:** o compose de exemplo vem com `LLAMAMAN_MAX_MODELS=1`. Com um teto definido, a conexão Ollama desaloja o modelo LRU quando cheio, mas a conexão OpenAI (`OPENAI_API_BASE_URLS`) retorna **503** por padrão - escolha um caminho ou aumente o teto. Regras: [Desalojo de modelos](MODELS.md#model-eviction).
+> **Ressalva do teto:** O limite de modelos é 1 por padrão (**Settings → Node & limits**). Com um teto definido, a conexão Ollama desaloja o modelo LRU quando cheio, mas a conexão OpenAI (`OPENAI_API_BASE_URLS`) retorna **503** por padrão - escolha um caminho ou aumente o teto. Regras: [Desalojo de modelos](MODELS.md#model-eviction).
 
 Se algo der errado, [Solução de problemas](#solução-de-problemas) abaixo cobre as falhas comuns da primeira inicialização.
 
@@ -160,17 +152,18 @@ Como funciona em profundidade - fluxo de requisição, despacho consciente de fi
 | [REST API](API.md) | Endpoints centrais: instâncias, downloads, presets, configurações, request log, esquisitices do corpo de lançamento |
 | [Troubleshooting](TROUBLESHOOTING.md) | A tabela completa sintoma → correção |
 
-## Variáveis de Ambiente
+## Configuração mínima do compose
 
-As que você mexerá no primeiro dia (referência completa: [Variáveis de ambiente](CONFIGURATION.md#environment-variables)):
+Três variáveis são obrigatórias; todo o resto tem um padrão ou é configurado no app:
 
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `LLAMAMAN_NODE_NAME` | *(obrigatório)* | Identidade estável única - escolha uma vez, mantenha |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | *(= caminhos do container)* | Caminhos reais do host por trás dos mounts de volume |
-| `LLAMA_IMAGE` | *(auto)* | Imagem llama.cpp; auto-selecionada do fabricante GPU, defina para fixar. O compose de exemplo fixa `server-cuda` - mude-o para GPUs não-NVIDIA |
-| `LLAMAMAN_MAX_MODELS` | `0` | Máximo de modelos de chat concorrentes via o proxy (desalojo LRU; 0 = ilimitado). O compose de exemplo define `1` |
-| `DATABASE_URL` | *(não definida)* | String de conexão MariaDB/MySQL. Não definida = arquivos JSON |
+| Variável | Descrição |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | Nome único e estável deste deployment - escolha uma vez e mantenha |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | Caminhos reais no host por trás dos volumes de modelos e logs (o daemon do Docker os monta nos contêineres llama-server) |
+
+Opcional: `DATABASE_URL` (MariaDB em vez de arquivos JSON), `SECRET_KEY`, e `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL` para cluster. A rede Docker e o volume de arquivo são detectados a partir do contêiner.
+
+O limite de modelos, os timeouts, o tipo e os dispositivos de GPU, as imagens padrão e as opções do Strata foram para **Settings → Node & limits** e **Settings → Docker Images**. As variáveis de ambiente antigas continuam valendo até que um valor seja salvo em Settings, mas estão obsoletas - a UI e o log de inicialização listam as que ainda estão em uso. Referência completa: [Variáveis de ambiente](CONFIGURATION.md#environment-variables).
 
 ## Solução de problemas
 
@@ -183,7 +176,7 @@ As que você mexerá no primeiro dia (referência completa: [Variáveis de ambie
 | Estatísticas GPU indisponíveis | NVIDIA: descomente o bloco `deploy.resources.reservations`. AMD/Intel: garanta que `/sys/class/drm:ro` está montado |
 | Modelo não aparece no OpenWebUI | Garanta `OLLAMA_BASE_URL=http://llamaman:42069`. Confira que `/api/tags` retorna modelos |
 | OpenWebUI recebe 401 | `require_auth` está ligado (padrão). Crie uma chave de API e defina `OPENAI_API_KEYS` no OpenWebUI |
-| Cliente OpenAI recebe 503 com modelos cheios | Teto `LLAMAMAN_MAX_MODELS` atingido e a API OpenAI não pode desalojar por padrão. Aumente o teto ou habilite os toggles de desalojo: [Desalojo de modelos](MODELS.md#model-eviction) |
+| Cliente OpenAI recebe 503 com modelos cheios | Teto **Max models loaded at once** (Settings → Node & limits) atingido e a API OpenAI não pode desalojar por padrão. Aumente o teto ou habilite os toggles de desalojo: [Desalojo de modelos](MODELS.md#model-eviction) |
 | Conflito de porta | O formulário auto-sugere uma porta livre; ajuste se preciso |
 
 Tabela completa: [Troubleshooting](TROUBLESHOOTING.md).

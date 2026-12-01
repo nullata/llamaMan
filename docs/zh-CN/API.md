@@ -80,7 +80,7 @@
 | `503` | `model_stopping` | 该成员正在关闭 |
 | `503` | `wake_failed` | 模型唤醒失败 |
 | `503` | `wake_timeout` | 模型未能及时变为 healthy |
-| `503` | `model_limit` | 已达到 `LLAMAMAN_MAX_MODELS`，且没有可逐出的模型 |
+| `503` | `model_limit` | 已达到 **Max models loaded at once** (Settings → Node & limits)，且没有可逐出的模型 |
 
 仅仅是未知的模型会返回 `model '<name>' not found`，在 Ollama 路由上为 `500`，在 OpenAI 路由上为 `503`，不带错误码。转发的请求在对等节点上超时会返回 `504`。已启动或已在加载、但始终未就绪的模型会返回不带错误码的 `500`，且该请求不会尝试其他成员。
 

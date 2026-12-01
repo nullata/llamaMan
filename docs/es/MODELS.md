@@ -55,7 +55,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## Desalojo de modelos
 
-`LLAMAMAN_MAX_MODELS` limita los modelos de **chat** concurrentes vía el proxy. Cuando el tope está lleno y se pide un modelo de chat nuevo, se desaloja el modelo de chat LRU:
+**Max models loaded at once** (Settings → Node & limits) limita los modelos de **chat** concurrentes vía el proxy. Cuando el tope está lleno y se pide un modelo de chat nuevo, se desaloja el modelo de chat LRU:
 
 | Lanzador | Desaloja | No puede desalojar |
 |---|---|---|
@@ -65,7 +65,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 Tres interruptores bajo **Settings → App Settings** relajan estos valores por defecto:
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - desalojo LRU silencioso antes del lanzamiento (gestionados por Ollama primero). Desactivado por defecto → la UI pregunta primero.
+- **Enforce the model limit for admin UI launches** - desalojo LRU silencioso antes del lanzamiento (gestionados por Ollama primero). Desactivado por defecto → la UI pregunta primero.
 - **Allow Ollama API to evict admin-launched models** - repliegue cuando no hay modelos gestionados por Ollama disponibles. Desactivado por defecto.
 - **Allow OpenAI API to evict admin-launched models** - concede a la API OpenAI el mismo desalojo LRU que Ollama. Desactivado por defecto.
 
@@ -74,7 +74,7 @@ Otros detalles:
 - Todas las instancias de chat en ejecución cuentan (tanto admin UI como gestionadas por proxy).
 - **Las instancias dormidas siguen contando** (la reserva del slot persiste durante la pausa idle) - pero despertar una instancia dormida para su propio modelo nunca lo bloquea el tope. Eso incluye a un miembro de grupo de cola [despertando bajo carga](CLUSTERING.md#waking-under-load).
 - Las instancias con **Exclude from Max Models** activado (formulario de lanzamiento) no cuentan y nunca se desalojan: modelos de embedding, modelos de decisión, cualquier cosa pequeña que deba seguir activa. Activar **Embedding Model** también lo activa, y los presets guardados antes de que existiera el interruptor lo obtienen de su ajuste Embedding Model.
-- `LLAMAMAN_MAX_MODELS=0` desactiva el desalojo por completo.
+- Un límite de modelos de `0` desactiva la expulsión por completo.
 
 <a id="download-settings"></a>
 ## Ajustes de descarga
@@ -88,23 +88,21 @@ Bajo **Settings → Download Settings**:
 <a id="docker-image-management"></a>
 ## Gestión de imágenes Docker
 
-**Settings → Docker Images**: pull de cualquier imagen llama.cpp por nombre, elimina imágenes locales antiguas (desactivado para la `LLAMA_IMAGE` activa, y devuelve un error si Docker se niega porque un container la está usando), y opcionalmente auto-actualiza las imágenes llama.cpp del node (`LLAMA_IMAGE` y cada imagen descargada allí) según un calendario. La fila de pull tiene un selector de motor: con `STRATA_ENABLED`, una imagen descargada como *Strata* va a *Manage Strata images* (no hay fuente Strata por defecto; escribe el nombre). **Pull repo & build latest** descarga el commit más reciente del repositorio Strata (un tarball de GitHub, en `STRATA_SRC_DIR`) y construye `STRATA_BUILD_IMAGE` con BuildKit a través del socket de Docker. El auto-update de Strata vuelve a hacer pull de las imágenes Strata descargadas y, cuando el repositorio fue descargado, obtiene su commit más reciente y reconstruye cuando cambió (o la imagen falta); nunca descarga el repositorio por su cuenta. **Delete image & repo** elimina la imagen construida (rechazado mientras una instancia en ejecución la usa) y el repositorio descargado, para un node que corre una imagen descargada. Los lanzamientos Strata usan `STRATA_IMAGE` cuando está en el node, si no la imagen construida, si no una descargada. Ver [Strata](STRATA.md).
+**Settings → Docker Images**: descargar cualquier imagen de llama.cpp por nombre, borrar imágenes locales antiguas (desactivado para la imagen por defecto; devuelve un error si Docker se niega porque un contenedor la usa) y, opcionalmente, actualizar automáticamente las imágenes de llama.cpp del nodo (la imagen por defecto y cada imagen descargada allí) según un horario. Cada motor tiene su propia tarjeta con sus imágenes, una fila para añadir, su imagen por defecto y su actualización automática; la tarjeta de Strata aparece cuando **Strata engine** está activado (no hay origen de Strata por defecto; escriba el nombre). **Pull repo & build latest** descarga el commit más reciente del repositorio de Strata (un tarball de GitHub, en `STRATA_SRC_DIR`) y construye *Name of the image built from the repository* con BuildKit a través del socket de Docker. La actualización automática de Strata vuelve a descargar las imágenes de Strata descargadas y, si el repositorio se descargó, obtiene su commit más reciente y reconstruye cuando cambió (o falta la imagen); nunca descarga el repositorio por su cuenta. **Delete image & repo** elimina la imagen construida (se rechaza mientras una instancia en ejecución la usa) y el repositorio descargado, para un nodo que usa una imagen descargada. Los lanzamientos de Strata usan **Default Strata image** cuando está en el nodo; si no, la construida; si no, una descargada. Ver [Strata](STRATA.md).
 
 <a id="model-archive"></a>
 ## Archivo de modelos
 
 *(opt-in)* Mueve modelos fuera del almacenamiento rápido a un segundo volumen y de vuelta desde la UI, en lugar de trasegar archivos a mano en el host.
 
-**Habilitarlo** montando el volumen de archivo en el container de llamaMan y apuntando `ARCHIVE_DIR` a él:
+**Actívelo** montando el volumen de archivo en el contenedor de llamaMan en `/archive`:
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-Sin definir, la función está oculta. llamaMan mueve los archivos él mismo, así que no se necesita ninguna ruta `HOST_`.
+Eso es todo: un volumen montado en `/archive` activa la función (defina `ARCHIVE_DIR` solo para usar otra ruta del contenedor). Sin él, la función queda oculta. llamaMan mueve los archivos por sí mismo, así que no hace falta ninguna ruta `HOST_`.
 
 **Usarlo.**
 
