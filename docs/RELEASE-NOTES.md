@@ -1,3 +1,40 @@
+## [2.4.2] - 2026-12-01
+
+### Added
+- **A redesigned UI.** The management UI is rebuilt as an app shell: a header with the current view and a node menu, a collapsible left rail (Operate / Library / Admin), separate views with their own links (`#/dashboard`, `#/models`, `#/settings/<section>`, `#/logging`) and a light theme next to the dark one, remembered per browser. #100
+- **Redesigned dashboard.** A strip of systems (CPU and RAM per node), a GPU grid with node tags, and the instances, each section collapsible with a live summary. Instance cards show status, engine, throughput / TTFT / requests / load time, container CPU and RAM, the GPUs in use, slots in use and requests waiting, and the web UI link; the dot blinks while a request is being served. Each system card can filter the page to that node or stop all its instances (with confirmation). Ctrl+K searches systems, GPUs and instances. The separate Instances page is gone; old links land on the dashboard.
+- **New Models page.** The library as a sortable table (model, engine, quant, capability, size) with search, favorites / vision / archived filters and a node picker in a cluster, a details drawer (source, pairing, saved preset, file details, archive, delete), and the downloads with progress, speed and ETA. Multipart GGUFs are listed once, at the first part, with the total size; deleting one deletes every part.
+- **Launcher.** Replaces the Launch page: an overlay with the library on the left, grouped by repository, and the settings in tabs (Model, Server, GPU, Sampling, Speculative, Vision). It opens from the dashboard, instance cards, downloads and the Models page.
+- **Redesigned Settings.** A section list (General, Models, Access, Integrations) and rows with a label, help text and the control; number fields show their unit. Docker Images has one card per engine. Hugging Face tokens, API keys and cluster nodes are tables.
+- **Logging** is a view inside the app (`/logging` redirects): overview tiles, a searchable conversation list with model and day filters, and a detail drawer with j/k navigation. It refreshes every 3 s while open.
+- **Settings in the app instead of environment variables.** The model limit, idle timeout, health / load / request / Strata timeouts, PDF concurrency, the cluster offline window, GPU type and devices, the Strata switch, the default llama.cpp and Strata images, the built image name and the Strata repository / branch / web hosts are set in **Settings → Node & limits** and **Settings → Docker Images**. Node settings (model limit, GPU, Strata, images) are per node, with a node picker that saves to the chosen node through the cluster proxy; the rest apply to all nodes. GPU type takes effect without a restart. #124
+- **mmproj pairing.** A projector downloaded from the same repository as a model is paired with it and listed under it; a **Pair with** menu overrides or removes the pairing. The launch form lists paired projectors first and fills in the path when there is exactly one. llama.cpp only. #126
+- **Loop Count for looped models.** Models whose GGUF has `<arch>.loop.count` or `<arch>.num_loops` get a Loop Count field, passed as `--override-kv` with the key read from the file. Blank leaves the command unchanged, and an override of the same key in Extra Args wins. llama.cpp only. #127
+- **Release notes in the app.** The running version's notes open once per user per version after login, and the **Release notes** link in the rail reopens them. They ship in the image, so this works offline. #125
+- **Stop all instances on a node.** `POST /api/instances/stop-all`, used by the dashboard's per-system button; peers are reached through the cluster proxy. #100
+- **Startup banner.** The log opens with the version, node, storage (database host and name, never credentials), cluster and ports.
+- **The Docker network is detected.** Instances join the network llamaMan's own container is on, so `LLAMA_NETWORK` is only needed to pick another one; a set network the container isn't on is reported at startup. #124
+- **Published-port check.** The startup log warns when `PORT_RANGE_START`-`END` isn't published by the container: instances behind llamaMan's proxy listen there, inside the llamaMan container. #124
+
+### Changed
+- **New logo.** A cleaner logo replaces the old wordmark in the header, the login page, the release notes and the docs.
+- **The archive turns on by mounting `/archive`.** `ARCHIVE_DIR` is only needed for another path. #124
+- **The compose file needs three variables.** `LLAMAMAN_NODE_NAME`, `HOST_MODELS_DIR` and `HOST_LOGS_DIR`; everything else has a default or is set in the app. It also lists the Docker Hub and ghcr.io images as an alternative to building. #124
+- **Docs.** A restyled README with screenshots, a "Minimum compose config" section and a "Moved to Settings" table in the configuration guide; the Docker Hub page matches. English and all eight translations. #124
+
+### Fixed
+- **Same-named downloads from different repositories no longer collide.** Download folders were named from the filename alone, so two repositories' `mmproj.gguf` shared a path and the second download resumed into, or skipped, the first. Folders now carry the source repository (`<file>--<owner>--<repo>`), and cancelling or removing a download deletes only its own files. #126
+- **The instance port mapping in the compose file and Docker Hub docs.** The container side must be the public range (`18000-18020:8000-8020`). #124
+- **A pairing change shows on peer dashboards right away** instead of snapping back for up to about 40 seconds.
+- **The Dockerfile no longer sets `LLAMA_NETWORK`** and other defaults, which stopped the network from being detected. #124
+
+### Notes
+- **Deprecated environment variables.** `LLAMAMAN_MAX_MODELS`, `GPU_TYPE`, `LLAMA_GPU_DEVICES`, `STRATA_ENABLED`, `LLAMA_IMAGE`, `STRATA_IMAGE`, `STRATA_BUILD_IMAGE`, `LLAMAMAN_IDLE_TIMEOUT`, `HEALTH_CHECK_TIMEOUT`, `MODEL_LOAD_TIMEOUT`, `REQUEST_TIMEOUT`, `STRATA_LOAD_TIMEOUT`, `LLAMAMAN_PDF_MAX_CONCURRENT`, `CLUSTER_NODE_ONLINE_WINDOW_S`, `STRATA_REPO`, `STRATA_REPO_REF` and `STRATA_WEB_HOSTS` still apply until the value is saved in Settings; after that the saved value wins and the variable is ignored. Settings and the startup log list any still in use.
+- **Mixed-version clusters.** A peer on an older llamaMan has no runtime settings; picking it in Node & limits says it needs an update.
+- **Existing downloads keep their paths.** Only new downloads use the repository-named folders.
+- No migration: the new settings live in the existing settings store, on both backends.
+
+
 ## [2.3.4] - 2026-11-27
 
 ### Added
