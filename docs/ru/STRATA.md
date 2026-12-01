@@ -11,7 +11,7 @@
 <a id="getting-started"></a>
 ## Начало работы
 
-**1. Достаньте образ.** Для AMD см. [AMD (ROCm)](#amd-rocm) ниже. Для NVIDIA (хосту нужен NVIDIA драйвер **580+**, т.е. CUDA 13, и NVIDIA Container Toolkit). После включения Strata (шаг 2) либо подтяните доверенный по имени в **Settings → Docker Images** (движок *Strata* в строке pull), либо воспользуйтесь **Pull repo & build latest**, что скачивает репозиторий в `STRATA_SRC_DIR` и собирает **Name of the image built from the repository** через Docker-сокет для GPU-поколений узла (считываются из драйвера; всех поддерживаемых, если это не удаётся), либо соберите вручную:
+**1. Достаньте образ.** Для AMD см. [AMD (ROCm)](#amd-rocm) ниже. Для NVIDIA (хосту нужен NVIDIA драйвер **580+**, т.е. CUDA 13, и NVIDIA Container Toolkit). После включения Strata (шаг 2) либо подтяните доверенный по имени в **Settings → Docker Images** (движок *Strata* в строке pull), либо воспользуйтесь **Pull repo & build latest**, что скачивает репозиторий в `STRATA_SRC_DIR` и собирает **Built image name** через Docker-сокет для GPU-поколений узла (считываются из драйвера; всех поддерживаемых, если это не удаётся), либо соберите вручную:
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata

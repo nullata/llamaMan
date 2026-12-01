@@ -137,11 +137,11 @@ MariaDB — также предпосылка для [Clustering](CLUSTERING.md)
 | `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | на узел |
 | `STRATA_ENABLED` | Node & limits → Strata engine | на узел |
 | `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (пусто = по типу GPU) | на узел |
-| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Name of the image built from the repository | на узел |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | на узел |
 | `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | все узлы |
 | `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → таймауты | все узлы |
 | `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | все узлы |
-| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Seconds without a heartbeat before a node counts as offline | все узлы |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | все узлы |
 | `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | все узлы |
 
 ### Core

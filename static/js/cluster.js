@@ -148,6 +148,7 @@ function selectedNodeValue(selectId) {
 function getLaunchNode() { return selectedNodeValue('f-node'); }
 function getImagesNode() { return selectedNodeValue('images-node'); }
 function getDownloadNode() { return selectedNodeValue('d-node'); }
+function getRuntimeNode() { return selectedNodeValue('runtime-node'); }
 
 function nodeNameById(nodeId) {
   const cs = window.clusterState || {};
@@ -170,7 +171,7 @@ function populateNodeSelects() {
   const active = isClusterActive();
   document.querySelectorAll('.node-select-row').forEach(row => { row.hidden = !active; });
   if (!active) return;
-  ['f-node', 'images-node', 'd-node'].forEach(id => {
+  ['f-node', 'images-node', 'd-node', 'runtime-node'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const prev = sel.value;
@@ -185,6 +186,7 @@ function populateNodeSelects() {
     else if (cs.self_id) sel.value = cs.self_id;
   });
   applyPendingLaunchNode();
+  document.dispatchEvent(new Event('cluster-nodes-updated'));
 }
 
 // Cross-node "Use" on a peer's completed download reloads with ?launch_node=<id>

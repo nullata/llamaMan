@@ -136,11 +136,11 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 | `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | ノードごと |
 | `STRATA_ENABLED` | Node & limits → Strata engine | ノードごと |
 | `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (空 = GPU の種類に応じて) | ノードごと |
-| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Name of the image built from the repository | ノードごと |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | ノードごと |
 | `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | 全ノード |
 | `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → 各種タイムアウト | 全ノード |
 | `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | 全ノード |
-| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Seconds without a heartbeat before a node counts as offline | 全ノード |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | 全ノード |
 | `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | 全ノード |
 
 ### コア

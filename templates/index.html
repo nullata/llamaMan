@@ -456,10 +456,16 @@
             </section>
           </div>
           <div class="tab-panel set-panel" id="settings-tab-runtime" role="tabpanel"
-            aria-labelledby="settings-tab-btn-runtime" data-tab-panel="runtime" data-rt-panel hidden>
+            aria-labelledby="settings-tab-btn-runtime" data-tab-panel="runtime" data-rt-panel data-rt-node="runtime" hidden>
             <div class="set-head">
               <h3>Node &amp; limits</h3>
-              <p>This node's hardware and capacity, and how long llamaMan waits for models and requests.</p>
+              <p>A node's hardware and capacity, and how long llamaMan waits for models and requests.</p>
+            </div>
+            <div class="set-rows set-rows-flat">
+              <div class="set-row node-select-row" hidden>
+                <div class="set-text"><label for="runtime-node">Node</label><p class="set-help">Whose hardware and capacity to show and change.</p></div>
+                <div class="set-control"><select id="runtime-node" class="node-select set-input set-select"></select></div>
+              </div>
             </div>
             <div class="env-banner" hidden></div>
             <section class="set-group">

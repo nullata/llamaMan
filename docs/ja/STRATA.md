@@ -10,7 +10,7 @@
 
 ## クイックスタート
 
-**1. イメージの取得。** AMD の場合は下記の [AMD (ROCm)](#amd-rocm) を参照してください。NVIDIA の場合（ホストには NVIDIA ドライバ **580+**（つまり CUDA 13）および NVIDIA Container Toolkit が必要です）。Strata を有効にした後（ステップ2）、**Settings → Docker Images** で名前を指定して信頼できるイメージをプルするか（プル行でエンジン *Strata* を選択）、**Pull repo & build latest** を使用してリポジトリを `STRATA_SRC_DIR` にダウンロードし、Docker socket 経由でノードの GPU 世代向けに **Name of the image built from the repository** をビルドします（ドライバから読み取り、失敗した場合はサポートされているすべての世代を対象とします）。または手動でビルドします:
+**1. イメージの取得。** AMD の場合は下記の [AMD (ROCm)](#amd-rocm) を参照してください。NVIDIA の場合（ホストには NVIDIA ドライバ **580+**（つまり CUDA 13）および NVIDIA Container Toolkit が必要です）。Strata を有効にした後（ステップ2）、**Settings → Docker Images** で名前を指定して信頼できるイメージをプルするか（プル行でエンジン *Strata* を選択）、**Pull repo & build latest** を使用してリポジトリを `STRATA_SRC_DIR` にダウンロードし、Docker socket 経由でノードの GPU 世代向けに **Built image name** をビルドします（ドライバから読み取り、失敗した場合はサポートされているすべての世代を対象とします）。または手動でビルドします:
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata

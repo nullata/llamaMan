@@ -137,11 +137,11 @@ Agora são configuradas no app. Cada variável continua valendo **até que o val
 | `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | por nó |
 | `STRATA_ENABLED` | Node & limits → Strata engine | por nó |
 | `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (vazio = pelo tipo de GPU) | por nó |
-| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Name of the image built from the repository | por nó |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | por nó |
 | `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | todos os nós |
 | `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → timeouts | todos os nós |
 | `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | todos os nós |
-| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Seconds without a heartbeat before a node counts as offline | todos os nós |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | todos os nós |
 | `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | todos os nós |
 
 ### Core

@@ -3,8 +3,8 @@
 // -------------------------------------------------------------------------
 // Runtime settings (issue #124): values that used to be environment
 // variables, shown wherever they belong in Settings. Each panel marked
-// data-rt-panel loads them (from its node: data-rt-node="images" follows the
-// Docker Images node picker, otherwise this node) and fills its .rt-rows
+// data-rt-panel loads them from the node its picker selects (data-rt-node="x"
+// follows the #x-node select; this node outside a cluster) and fills its .rt-rows
 // [data-rt-keys]. Until a value is saved it comes from the environment; a
 // panel with any such value shows a deprecation banner.
 // -------------------------------------------------------------------------
@@ -24,7 +24,7 @@
     request_timeout_s: 'Request timeout', strata_load_timeout_s: 'Strata load timeout',
     pdf_max_concurrent: 'PDF pages rasterized at once', cluster_online_window_s: 'Node offline after',
     gpu_type: 'GPU type', gpu_devices: 'GPUs instances may use', strata_enabled: 'Strata engine',
-    llama_image: 'Default image', strata_image: 'Default image', strata_build_image: 'Built image name',
+    llama_image: 'Default llama.cpp image', strata_image: 'Default Strata image', strata_build_image: 'Built image name',
     strata_repo: 'Repository', strata_repo_ref: 'Branch, tag or commit', strata_web_hosts: 'Extra web app hosts',
   };
   const HELP = {
@@ -49,7 +49,8 @@
   const GPU_LABEL = { cuda: 'NVIDIA (CUDA)', rocm: 'AMD (ROCm)', intel: 'Intel (SYCL)', vulkan: 'Vulkan' };
   const state = new Map();  // panel -> {backend, items, detected, node}
 
-  const nodeFor = (panel) => panel.dataset.rtNode === 'images' && typeof getImagesNode === 'function' ? getImagesNode() : null;
+  const nodeFor = (panel) => panel.dataset.rtNode && typeof selectedNodeValue === 'function'
+    ? selectedNodeValue(`${panel.dataset.rtNode}-node`) : null;
   const call = (panel, opts) => {
     const node = nodeFor(panel);
     return (node && typeof nodeFetch === 'function') ? nodeFetch(node, '/api/runtime-settings', opts) : apiFetch('/api/runtime-settings', opts);
@@ -107,8 +108,10 @@
     });
     const title = panel.querySelector('.rt-node-title');
     if (title) {
-      const self = ((window.clusterState || {}).nodes || []).find(n => n.is_self);
-      title.textContent = self ? `This node (${self.node_name})` : 'This node';
+      const nodes = (window.clusterState || {}).nodes || [];
+      const id = nodeFor(panel);
+      const n = nodes.find(x => id ? x.node_id === id : x.is_self);
+      title.textContent = !n ? 'This node' : n.is_self ? `This node (${n.node_name})` : n.node_name;
     }
     const banner = panel.querySelector('.env-banner');
     if (!banner) return;
@@ -129,7 +132,10 @@
       const res = await call(panel);
       if (!res || !res.ok) {
         // A peer on an older llamaMan has no runtime settings yet.
-        panel.querySelectorAll('.rt-rows').forEach(b => { b.innerHTML = ''; });
+        state.delete(panel);
+        panel.querySelectorAll('.rt-rows').forEach(b => {
+          b.innerHTML = '<p class="set-help rt-unavailable">This node runs an older llamaMan without these settings; update it to change them here.</p>';
+        });
         const banner = panel.querySelector('.env-banner');
         if (banner) banner.hidden = true;
         return;
@@ -172,7 +178,9 @@
     });
     load(panel);
   });
-  document.getElementById('images-node')?.addEventListener('change', () => {
-    panels.filter(p => p.dataset.rtNode === 'images').forEach(load);
+  // Node names arrive after the first load; refresh the section titles then.
+  document.addEventListener('cluster-nodes-updated', () => panels.forEach(render));
+  panels.filter(p => p.dataset.rtNode).forEach(panel => {
+    document.getElementById(`${panel.dataset.rtNode}-node`)?.addEventListener('change', () => load(panel));
   });
 })();

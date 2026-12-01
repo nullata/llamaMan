@@ -10,7 +10,7 @@
 
 ## 快速入门
 
-**1. 获取镜像。** AMD 请参见下文的 [AMD (ROCm)](#amd-rocm)。NVIDIA 的情况下（宿主机需要 NVIDIA 驱动 **580+**，即 CUDA 13，以及 NVIDIA Container Toolkit）。在启用 Strata（步骤 2）后，可以在 **Settings → Docker Images** 中按名称拉取你信任的镜像（拉取行中选择引擎 *Strata*），或者使用 **Pull repo & build latest**，该操作会将仓库下载到 `STRATA_SRC_DIR` 中并通过 Docker socket 针对当前节点的 GPU 架构代数（从驱动读取；若读取失败则包含所有受支持的架构）构建 **Name of the image built from the repository**，亦可手动构建：
+**1. 获取镜像。** AMD 请参见下文的 [AMD (ROCm)](#amd-rocm)。NVIDIA 的情况下（宿主机需要 NVIDIA 驱动 **580+**，即 CUDA 13，以及 NVIDIA Container Toolkit）。在启用 Strata（步骤 2）后，可以在 **Settings → Docker Images** 中按名称拉取你信任的镜像（拉取行中选择引擎 *Strata*），或者使用 **Pull repo & build latest**，该操作会将仓库下载到 `STRATA_SRC_DIR` 中并通过 Docker socket 针对当前节点的 GPU 架构代数（从驱动读取；若读取失败则包含所有受支持的架构）构建 **Built image name**，亦可手动构建：
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata

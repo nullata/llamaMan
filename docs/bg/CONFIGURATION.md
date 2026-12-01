@@ -137,11 +137,11 @@ MariaDB е също предпоставка за [Клъстериране](CLU
 | `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | за възел |
 | `STRATA_ENABLED` | Node & limits → Strata engine | за възел |
 | `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (празно = според типа GPU) | за възел |
-| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Name of the image built from the repository | за възел |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | за възел |
 | `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | всички възли |
 | `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → таймаути | всички възли |
 | `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | всички възли |
-| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Seconds without a heartbeat before a node counts as offline | всички възли |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | всички възли |
 | `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | всички възли |
 
 ### Основни
