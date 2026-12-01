@@ -665,7 +665,7 @@
             <div id="image-pull-status" class="img-status" hidden></div>
 
             <!-- llama.cpp -->
-            <section class="img-card">
+            <section class="img-card" data-rt-scope>
               <div class="img-card-head">
                 <span class="img-engine"><span class="badge badge-engine badge-engine-llamacpp">llama.cpp</span></span>
                 <span class="img-card-sub">llama-server images</span>
@@ -683,9 +683,8 @@
                 <input id="f-image-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. ghcr.io/ggml-org/llama.cpp:server-cuda" aria-label="Image to pull" />
                 <button class="btn btn-secondary" type="button" id="btn-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
               </div>
-              <div class="img-defaults" data-rt-scope>
+              <div class="img-defaults">
                 <div class="rt-rows rt-flat" data-rt-keys="llama_image"></div>
-                <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
               <div class="img-foot">
                 <label class="img-auto" for="s-image-auto-update">
@@ -694,13 +693,12 @@
                 </label>
                 <span class="set-num"><input id="s-image-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
                 <span class="img-foot-spacer"></span>
-                <span id="image-settings-status" class="status-text"></span>
-                <button class="btn btn-secondary" type="button" id="btn-save-image-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                <button class="btn btn-secondary" type="button" id="btn-save-image-settings" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
             </section>
 
             <!-- Strata -->
-            <section class="img-card" id="strata-images-section" hidden>
+            <section class="img-card" id="strata-images-section" data-rt-scope hidden>
               <div class="img-card-head">
                 <span class="img-engine"><span class="badge badge-engine badge-engine-strata">Strata</span></span>
                 <span class="img-card-sub">pulled images, or one built from the Strata repository</span>
@@ -739,9 +737,8 @@
                 </div>
                 <div id="strata-cleanup-status" class="set-help" hidden></div>
               </div>
-              <div class="img-defaults" data-rt-scope>
+              <div class="img-defaults">
                 <div class="rt-rows rt-flat" data-rt-keys="strata_image,strata_build_image,strata_repo,strata_repo_ref,strata_web_hosts"></div>
-                <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
               <div class="img-foot">
                 <label class="img-auto" for="s-strata-auto-update">
@@ -750,8 +747,7 @@
                 </label>
                 <span class="set-num"><input id="s-strata-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
                 <span class="img-foot-spacer"></span>
-                <span id="strata-image-settings-status" class="status-text"></span>
-                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
             </section>
           </div>
