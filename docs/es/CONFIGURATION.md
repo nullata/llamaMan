@@ -124,6 +124,26 @@ Los cambios sin conexión van a un journal de solo adición y se reproducen al r
 <a id="environment-variables"></a>
 ## Variables de entorno
 
+Solo tres son obligatorias: `LLAMAMAN_NODE_NAME`, `HOST_MODELS_DIR` y `HOST_LOGS_DIR`. El resto tiene valores por defecto, se detecta o se configura en la app.
+
+### Movidas a Settings
+
+Ahora se configuran en la app. Cada variable sigue aplicándose **hasta que el valor se guarda en Settings**; después gana el valor guardado (backend de base de datos o JSON) y la variable se ignora. Configurarlas por entorno está obsoleto y se eliminará: las páginas de Settings y el log de arranque listan las que siguen en uso.
+
+| Variable | Ajuste | Alcance |
+|---|---|---|
+| `LLAMAMAN_MAX_MODELS` | Node & limits → Max models loaded at once (por defecto `1`) | por nodo |
+| `GPU_TYPE` | Node & limits → GPU type | por nodo |
+| `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | por nodo |
+| `STRATA_ENABLED` | Node & limits → Strata engine | por nodo |
+| `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (vacío = según el tipo de GPU) | por nodo |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | por nodo |
+| `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | todos los nodos |
+| `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → timeouts | todos los nodos |
+| `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | todos los nodos |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | todos los nodos |
+| `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | todos los nodos |
+
 ### Core
 
 | Variable | Por defecto | Descripción |
@@ -135,32 +155,23 @@ Los cambios sin conexión van a un journal de solo adición y se reproducen al r
 | `LOGS_DIR` | `/tmp/llama-logs` | Directorio para registros de instancia y descarga (ruta de container) |
 | `HOST_MODELS_DIR` | *(igual que `MODELS_DIR`)* | Ruta absoluta **del lado del host** del volumen de modelos. Debe coincidir con el lado izquierdo de `-v /host/path:/models` - se pasa al daemon de Docker al spawnear containers hermanos |
 | `HOST_LOGS_DIR` | *(igual que `LOGS_DIR`)* | Ruta absoluta del lado del host del volumen de registros. El mismo requisito que `HOST_MODELS_DIR` |
-| `ARCHIVE_DIR` | *(sin definir)* | Ruta de container donde se monta un volumen de archivo (p. ej. `/archive`). Definirlo habilita [Archivo de modelos](MODELS.md#model-archive); sin definir lo oculta |
-| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Pool de puertos públicos de llama-server/proxy |
-| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Pool de puertos internos usado cuando el modo proxy está habilitado |
+| `ARCHIVE_DIR` | `/archive` si está montado | Montar un volumen en `/archive` activa el [Archivo de modelos](MODELS.md#model-archive). Defínala solo para usar otra ruta del contenedor |
+| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Pool de puertos públicos de instancias. Las instancias detrás del proxy de llamaMan escuchan **dentro del contenedor de llamaMan** en estos puertos, así que publíquelos con este rango como lado del contenedor (p. ej. `18000-18020:8000-8020`); el log de arranque avisa si no están publicados |
+| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Puertos del host que publican los contenedores de llama-server cuando corren detrás del proxy. Cámbielos solo si chocan con algo en el host |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Puerto para el proxy compatible con Ollama |
-| `LLAMAMAN_MAX_MODELS` | `0` | Máximo de modelos de chat concurrentes vía el proxy (desalojo LRU; 0 = ilimitado). Reglas: [Desalojo de modelos](MODELS.md#model-eviction) |
-| `LLAMAMAN_IDLE_TIMEOUT` | `0` | Minutos de idle-timeout para instancias gestionadas por el proxy (0 = desactivado) |
-| `LLAMAMAN_PDF_MAX_CONCURRENT` | `4` | Máximo de rasterizaciones de PDF concurrentes en todo el proceso. Cada rasterización spawnea poppler y consume unos cientos de MB de RAM transitoria a DPI altos |
 | `SECRET_KEY` | *(auto)* | Secreto de sesión Flask. Auto-derivado del machine-id si no se define. Defínelo para despliegues multi-réplica |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Nombre de la cookie de sesión. Con espacio de nombres para que llamaman coexista con otras apps Flask en el mismo host - las cookies se delimitan por host+ruta, no por puerto |
 | `DATABASE_URL` | *(sin definir)* | Cadena de conexión MariaDB/MySQL. Sin definir = archivos JSON |
 | `LLAMAMAN_DB_MIRROR` | *(sin definir)* | Fuerza el espejo de DB local activado (`1`) / desactivado (`0`), anulando el ajuste por node. Solo tiene sentido con `DATABASE_URL` |
-| `HEALTH_CHECK_TIMEOUT` | `3` | Timeout en segundos para las comprobaciones de salud de instancia |
-| `MODEL_LOAD_TIMEOUT` | `300` | Segundos de espera a que un modelo quede healthy. Súbelo para modelos muy grandes |
-| `REQUEST_TIMEOUT` | `300` | Timeout de **lectura** en segundos para peticiones upstream a llama-server, reenvío entre nodes y esperas de adquisición de gate. **No** rige el tiempo de conexión a peers (límite separado de 5 s) |
 
 ### Docker / GPU
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `LLAMA_IMAGE` | *(auto)* | Imagen Docker de llama.cpp para todos los containers spawneados. Auto-seleccionada del fabricante GPU detectado; defínela para fijar una versión/backend |
-| `LLAMA_NETWORK` | `llamaman-net` | Red Docker para llamaman + todos los containers llama-server. Se crea si falta |
+| `LLAMA_NETWORK` | *(la red de este contenedor)* | Red de Docker a la que se unen los contenedores de llama-server. Se detecta desde el contenedor de llamaMan; defínala solo para forzar otra (una red en la que el contenedor no está se informa al arrancar) |
 | `LLAMA_CONTAINER_PREFIX` | `llamaman-` | Prefijo de nombre para los containers llama-server spawneados |
 | `LLAMAMAN_IN_DOCKER` | *(auto)* | Si llamaman mismo corre en un container. Auto-detectado desde archivos marcador + cgroups. Define `true`/`false` para anular |
 | `LLAMA_HOST_ADDR` | `localhost` | Dirección de host usada para alcanzar los puertos publicados de los containers spawneados al correr en bare-metal |
-| `GPU_TYPE` | *(auto)* | Anula la detección del fabricante GPU: `cuda`, `rocm`, `intel`, o `vulkan` (`vulkan` es solo opt-in; elige `/dev/dri` + los GIDs render/video del host y la imagen `server-vulkan`) |
-| `LLAMA_GPU_DEVICES` | *(todas)* | Índices de GPU separados por comas visibles para todos los containers spawneados (p. ej. `0,1,3`). **GPU Devices** por instancia anula. No soportado en Intel Arc |
 
 ### Strata
 
@@ -168,16 +179,9 @@ Opcional; ver [Strata](STRATA.md).
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `STRATA_ENABLED` | `false` | Ofrecer modelos Strata en este node. Necesita también una GPU NVIDIA o una GPU AMD en modo ROCm (`GPU_TYPE=cuda` / `rocm`, o detectada) |
-| `STRATA_IMAGE` | `strata:latest` | Imagen Strata preferida para los lanzamientos. Cuando no está en el node, se usa la imagen construida, y si no, una descargada |
-| `STRATA_BUILD_IMAGE` | `strata:latest` | Tag que *Pull repo & build latest* construye |
 | `STRATA_DATA_VOLUME` | `llamaman-strata-data` | Volumen Docker nombrado montado en `/data` en cada container Strata (archivos de modelos, packs, capa MTP, setup por modelo; 70-120 GB por modelo). Lo crea Docker en el primer uso |
 | `HOST_STRATA_DATA_DIR` | *(sin definir)* | Ruta de host para montar en `/data` en lugar del volumen nombrado. Gana sobre `STRATA_DATA_VOLUME` |
-| `STRATA_LOAD_TIMEOUT` | `3600` | Segundos que una petición (o relanzamiento) espera a que una instancia Strata esté lista. Alto porque un primer arranque descarga y prepara el modelo antes de que el puerto se abra |
-| `STRATA_REPO` | `Niko1221/Strata` | Repositorio GitHub (owner/name) que *Pull repo & build latest* descarga |
-| `STRATA_REPO_REF` | `main` | Rama, tag o commit de `STRATA_REPO` a construir |
 | `STRATA_SRC_DIR` | `$DATA_DIR/engines/Strata` | Dónde se guarda el repositorio descargado (el contexto de build). Su commit se registra a su lado en `Strata.source.json` |
-| `STRATA_WEB_HOSTS` | *(sin definir)* | Nombres de host / IPs adicionales (separados por comas) por los que abres la propia app web de una instancia Strata (`http://<host>:<instance port>/`). Sin una clave API, Strata rechaza peticiones de chat de páginas en otros nombres; el host de `CLUSTER_ADVERTISE_URL` siempre está permitido. Se aplica a las instancias iniciadas después |
 
 ### Clustering
 

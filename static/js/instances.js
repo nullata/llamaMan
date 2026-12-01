@@ -143,62 +143,53 @@ async function pollContainerStats() {
     // Local wins on the (unexpected) key clash; ids are per-instance uuids.
     containerStats = { ...peerContainerStats, ...local };
     Object.entries(containerStats).forEach(([id, stat]) => {
-      const el = document.querySelector(`.instance-card[data-id="${id}"] .inst-resource-line`);
-      if (el) el.innerHTML = formatResourceLine(stat);
+      document.querySelectorAll(`.inst-card[data-id="${id}"] .inst-resource-line`)
+        .forEach(el => { el.innerHTML = formatResourceLine(stat); });
     });
   } catch (e) { /* ignore */ }
 }
 
 function formatResourceLine(stat) {
   if (!stat) return '';
+  const color = (pct) => pct > 90 ? 'var(--danger)' : pct > 70 ? 'var(--warning)' : 'var(--accent)';
+  const row = (label, pct, text) => `<div class="meter">
+      <span class="meter-label">${label}</span>
+      <div class="meter-track">${pct == null ? '' : `<div class="meter-fill" style="width:${pct}%;background:${color(pct)};"></div>`}</div>
+      <span class="meter-text">${text}</span>
+    </div>`;
   const rows = [];
 
   if (stat.cpu_pct != null) {
     const cores = stat.cpu_quota || stat.num_cpus || 1;
     const normalized = stat.cpu_pct / cores;
-    const pct = clampPercent(normalized);
-    const color = pct > 90 ? 'var(--red)' : pct > 70 ? 'var(--yellow)' : 'var(--green)';
-    rows.push(`
-      <div class="gpu-bar-row inst-bar-row">
-        <span class="gpu-bar-label">CPU</span>
-        <div class="gpu-bar-track inst-mini-bar"><div class="gpu-bar-fill" style="width:${pct}%;background:${color};"></div></div>
-        <span class="gpu-bar-text">${normalized.toFixed(1)}% / ${cores} core${cores !== 1 ? 's' : ''}</span>
-      </div>
-    `);
+    rows.push(row('CPU', clampPercent(normalized),
+      `${normalized.toFixed(1)}% of ${cores} core${cores !== 1 ? 's' : ''}`));
   }
 
   if (stat.mem_used_mb != null) {
     const usedGb = (stat.mem_used_mb / 1024).toFixed(1);
-    const limGb  = (stat.mem_limit_mb / 1024).toFixed(1);
-    const text = stat.mem_limit_mb > 0
-      ? `${usedGb} GB / ${limGb} GB`
-      : `${usedGb} GB`;
-    let barInner = '';
     if (stat.mem_limit_mb > 0) {
-      const pct = clampPercent((stat.mem_used_mb / stat.mem_limit_mb) * 100);
-      const color = pct > 90 ? 'var(--red)' : pct > 70 ? 'var(--yellow)' : 'var(--green)';
-      barInner = `<div class="gpu-bar-fill" style="width:${pct}%;background:${color};"></div>`;
+      rows.push(row('RAM', clampPercent((stat.mem_used_mb / stat.mem_limit_mb) * 100),
+        `${usedGb} / ${(stat.mem_limit_mb / 1024).toFixed(1)} GB`));
+    } else {
+      rows.push(row('RAM', null, `${usedGb} GB`));
     }
-    rows.push(`
-      <div class="gpu-bar-row inst-bar-row">
-        <span class="gpu-bar-label">RAM</span>
-        <div class="gpu-bar-track inst-mini-bar">${barInner}</div>
-        <span class="gpu-bar-text">${text}</span>
-      </div>
-    `);
   }
 
   if (stat.gpus && stat.gpus.length > 0) {
-    rows.push(`<div class="inst-bar-gpu">${stat.gpus.join(', ')}</div>`);
+    rows.push(`<div class="ic-gpus"><i class="fa-solid fa-microchip"></i> ${stat.gpus.map(escHtml).join(', ')}</div>`);
   }
 
   return rows.join('');
 }
 
-function renderInstances() {
-  const container = document.getElementById('instance-container');
-  const count = document.getElementById('instance-count');
+const INST_STATUS_LABEL = {
+  healthy: 'Ready', starting: 'Starting', stopping: 'Stopping',
+  stopped: 'Stopped', sleeping: 'Sleeping',
+};
 
+function renderInstances() {
+  const count = document.getElementById('instance-count');
   const all = Object.values(instances);
   // "stopping" is transient but still holds resources - group it with active so
   // the card doesn't jump to the bottom mid-transition.
@@ -206,151 +197,75 @@ function renderInstances() {
   if (count) {
     count.textContent = `${active.length} instance${active.length !== 1 ? 's' : ''}`;
   }
-  if (!container) return;
+  const dashMeta = document.getElementById('dash-inst-meta');
+  // Dashboard only: narrowed to one node by the system card filter.
+  const nodeFilter = window.dashNodeFilter || null;
+  const searching = !!(window.dashSearch || '').trim();
+  const dashKeep = (i) => (!nodeFilter || i._node_id === nodeFilter)
+    && (!searching || typeof dashMatches !== 'function' || dashMatches([
+      i.model_name, i._node_name, i.status, INST_STATUS_LABEL[i.status], `:${i.port}`, i.port,
+      i.engine, (i.config && i.config.share_queue_group) || '',
+    ].join(' ')));
+  const dashAll = all.filter(dashKeep);
+  const dashActive = dashAll.filter(i => i.status !== 'stopped' && i.status !== 'sleeping');
+  if (dashMeta) dashMeta.textContent = dashAll.length ? `${dashActive.length} running · ${dashAll.length} total` : '';
 
-  // Update heading
-  document.getElementById('instances-heading').textContent =
-    `Running Instances (${all.length})`;
-
-  if (all.length === 0) {
-    container.innerHTML = '<div id="no-instances">No instances yet. Launch one above.</div>';
-    return;
+  // Collapsed summary on the dashboard: a chip per instance (active first).
+  const dashSum = document.getElementById('dash-inst-summary');
+  if (dashSum) {
+    const shown = [...dashActive, ...dashAll.filter(i => i.status === 'sleeping'), ...dashAll.filter(i => i.status === 'stopped')];
+    const max = 6;
+    dashSum.innerHTML = shown.slice(0, max).map(i =>
+      `<span class="sum-chip sum-inst is-${escHtml(i.status)}${instanceBusy(i) ? ' is-busy' : ''}" title="${escHtml(i.model_name)} - ${escHtml(INST_STATUS_LABEL[i.status] || i.status)}${instanceBusy(i) ? ', serving a request' : ''}">
+        <span class="ic-dot"></span><span class="sum-name">${escHtml(i.model_name)}</span></span>`).join('')
+      + (shown.length > max ? `<span class="sum-more">+${shown.length - max}</span>` : '');
   }
 
-  // Build ordered list: active first, then sleeping, then stopped
-  const sleeping = all.filter(i => i.status === 'sleeping');
-  const stopped = all.filter(i => i.status === 'stopped');
-  const ordered = [...active, ...sleeping, ...stopped];
+  // Active first, then sleeping, then stopped.
+  const ordered = [
+    ...active,
+    ...all.filter(i => i.status === 'sleeping'),
+    ...all.filter(i => i.status === 'stopped'),
+  ];
+  document.querySelectorAll('.instance-list').forEach(c => {
+    if (c.id === 'dash-instance-container' && (nodeFilter || searching)) {
+      const list = ordered.filter(dashKeep);
+      if (!list.length) {
+        c.innerHTML = searching
+          ? '<div class="inst-empty"><i class="fa-solid fa-magnifying-glass"></i><span>No instances match.</span></div>'
+          : '<div class="inst-empty"><i class="fa-solid fa-filter"></i><span>No instances on this system.</span></div>';
+        return;
+      }
+      renderInstanceList(c, list);
+    } else {
+      renderInstanceList(c, ordered);
+    }
+  });
+}
 
-  // Preserve existing cards or build fresh
-  const existingIds = new Set([...container.querySelectorAll('.instance-card')].map(el => el.dataset.id));
-  const newIds = new Set(ordered.map(i => i.id));
+function renderInstanceList(container, ordered) {
+  if (ordered.length === 0) {
+    container.innerHTML = '<div class="inst-empty"><i class="fa-solid fa-server"></i>'
+      + '<span>No instances yet.</span><a href="#/launch">Launch one</a></div>';
+    return;
+  }
+  container.querySelector('.inst-empty')?.remove();
 
-  // Remove cards no longer present
-  existingIds.forEach(id => {
-    if (!newIds.has(id)) container.querySelector(`[data-id="${id}"]`)?.remove();
+  const ids = new Set(ordered.map(i => i.id));
+  container.querySelectorAll('.inst-card').forEach(el => {
+    if (!ids.has(el.dataset.id)) el.remove();
   });
 
-  ordered.forEach((inst, idx) => {
-    let card = container.querySelector(`[data-id="${inst.id}"]`);
-    if (!card) {
-      card = document.createElement('div');
-      card.className = 'instance-card';
-      card.dataset.id = inst.id;
-      container.appendChild(card);
-    }
-
-    // Transient "stopping" (async stop in progress) reads as "Stopping…" and
-    // gets no action buttons - the state machine only accepts new transitions
-    // once it lands in "stopped".
-    const uptime = (inst.status === 'stopped' || inst.status === 'sleeping')
-      ? (inst.status === 'sleeping' ? 'Sleeping' : 'Down')
-      : inst.status === 'stopping' ? 'Stopping…'
-      : `Up ${formatUptime(inst.started_at)}`;
-    const statusClass = `status-${inst.status}`;
-
-    const s = inst.stats || {};
-    const statsItems = [];
-    if (s.model_load_time_s != null) statsItems.push(`Load ${s.model_load_time_s}s`);
-    if (s.last_tokens_per_sec != null) statsItems.push(`${s.last_tokens_per_sec} t/s`);
-    if (s.last_ttft_ms != null) statsItems.push(`TTFT ${s.last_ttft_ms}ms`);
-    if (s.total_requests) statsItems.push(`${s.total_requests} req`);
-    if (s.crash_count) statsItems.push(`<span class="text-danger">${s.crash_count} crash${s.crash_count > 1 ? 'es' : ''}</span>`);
-    if (inst.last_request_at) {
-      const ago = Math.round((Date.now() / 1000) - inst.last_request_at);
-      if (ago < 60) statsItems.push(`last req ${ago}s ago`);
-      else if (ago < 3600) statsItems.push(`last req ${Math.round(ago/60)}m ago`);
-      else statsItems.push(`last req ${Math.round(ago/3600)}h ago`);
-    }
-    const statsLine = statsItems.length > 0
-      ? `<div class="meta inst-meta-accent">${statsItems.join(' · ')}</div>` : '';
-
-    const resourceContent = (inst.status === 'healthy' || inst.status === 'starting')
-      ? formatResourceLine(containerStats[inst.id] || null) : '';
-    const resourceLine = `<div class="meta inst-resource-line">${resourceContent}</div>`;
-
-    // Queue indicator
-    const q = inst.queue;
-    let queueLine = '';
-    if (q) {
-      const qPct = q.max_queue_depth > 0 ? Math.round((q.queued / q.max_queue_depth) * 100) : 0;
-      const qColor = qPct > 80 ? 'var(--red)' : qPct > 50 ? 'var(--yellow)' : 'var(--green)';
-      queueLine = `<div class="meta" style="margin-top:2px;display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--muted);">Queue</span>
-        <div style="flex:1;max-width:120px;height:8px;background:var(--surface);border-radius:3px;overflow:hidden;">
-          <div style="width:${qPct}%;height:100%;background:${qColor};border-radius:3px;transition:width .3s;"></div>
-        </div>
-        <span style="font-size:11px;color:var(--text);font-variant-numeric:tabular-nums;">${q.active}/${q.max_concurrent} active · ${q.queued} queued</span>
-      </div>`;
-    }
-
-    const serverLabel = (typeof instanceServerLabel === 'function') ? instanceServerLabel(inst) : 'llama-server';
-    const portLine = inst.internal_port != null
-      ? `Public ${inst.port} -> ${serverLabel} ${inst.internal_port}`
-      : `Port ${inst.port}`;
-    const engineBadge = (typeof instanceEngineBadge === 'function') ? instanceEngineBadge(inst) : '';
-    const loadStageLine = (typeof instanceLoadStageLine === 'function') ? instanceLoadStageLine(inst) : '';
-
-    const nodeBadge = (typeof instanceNodeBadge === 'function') ? instanceNodeBadge(inst) : '';
-    const queueGroupBadge = (typeof instanceQueueGroupBadge === 'function') ? instanceQueueGroupBadge(inst) : '';
-
-    // Peer instances are managed on their owning node via the cluster proxy.
-    // The data-node attribute carries that node id so each control routes there
-    // (empty/self => this node, a direct local call). When the owner is offline
-    // there's no path to it, so fall back to a read-only note.
-    const nodeAttr = inst._node_id ? ` data-node="${escHtml(inst._node_id)}"` : '';
-    const offlineRemote = inst._remote && inst._node_online === false;
-    // Two semantic groups so a mid-viewport layout (see .inst-controls in CSS)
-    // can push the read-only 'secondary' row below the stateful 'primary' row
-    // (badge + stop/restart/remove) instead of letting all four items wrap
-    // arbitrarily. On wide viewports both groups sit on one flex line so
-    // desktop density is preserved. offlineRemote keeps the flat .inst-actions
-    // wrapper: no badge, no buttons - just the "peer offline" note.
-    const stopBtn = (inst.status !== 'stopped' && inst.status !== 'stopping')
-      ? `<button class="btn btn-danger btn-stop" data-id="${inst.id}"${nodeAttr}><i class="fa-solid fa-stop"></i> Stop</button>`
-      : '';
-    const restartBtn = (inst.status === 'stopped' || inst.status === 'sleeping')
-      ? `<button class="btn btn-primary btn-restart" data-id="${inst.id}"${nodeAttr}><i class="fa-solid fa-rotate-right"></i> Restart</button>`
-      : '';
-    const removeBtn = inst.status === 'stopped'
-      ? `<button class="btn btn-danger btn-remove" data-id="${inst.id}"${nodeAttr} title="Remove from list"><i class="fa-solid fa-trash"></i></button>`
-      : '';
-    const controls = offlineRemote
-      ? `<div class="inst-actions"><span class="meta inst-remote-note"><i class="fa-solid fa-server"></i> ${escHtml(inst._node_name || 'peer node')} offline</span></div>`
-      : `<div class="inst-controls">
-      <div class="inst-controls-primary">
-        <span class="status-badge ${statusClass}">${inst.status}</span>
-        ${stopBtn}${restartBtn}${removeBtn}
-      </div>
-      <div class="inst-controls-secondary">
-        <button class="btn btn-secondary btn-logs" data-id="${inst.id}"${nodeAttr}><i class="fa-solid fa-terminal"></i> Logs</button>
-        <button class="btn btn-secondary btn-stats" data-id="${inst.id}"${nodeAttr} data-model="${escHtml(inst.model_name)}"><i class="fa-solid fa-chart-line"></i> Stats</button>
-      </div>
-    </div>`;
-
-    card.classList.toggle('instance-card-remote', !!inst._remote);
-    card.innerHTML = `
-    <div class="inst-info">
-      <div class="model">${escHtml(inst.model_name)}${engineBadge}${nodeBadge}${queueGroupBadge}</div>
-      ${(typeof instanceWebUiLink === 'function') ? instanceWebUiLink(inst) : ''}
-      <div class="meta">${portLine} &nbsp;·&nbsp; Container ${inst.container_id ? escHtml(inst.container_id.slice(0, 12)) : '-'} &nbsp;·&nbsp; ${uptime}</div>
-      ${loadStageLine}
-      ${statsLine}
-      ${resourceLine}
-      ${queueLine}
-    </div>
-    ${controls}
-  `;
-  });
-
-  // Move cards to correct order in DOM
   ordered.forEach(inst => {
-    const card = container.querySelector(`[data-id="${inst.id}"]`);
-    if (card) container.appendChild(card);
+    let card = container.querySelector(`.inst-card[data-id="${inst.id}"]`);
+    if (!card) {
+      card = document.createElement('article');
+      card.dataset.id = inst.id;
+    }
+    card.className = `inst-card is-${inst.status}${inst._remote ? ' is-remote' : ''}${instanceBusy(inst) ? ' is-busy' : ''}`;
+    card.innerHTML = instanceCardHtml(inst);
+    container.appendChild(card);  // also puts existing cards in order
   });
-
-  // Remove stale no-instances placeholder
-  container.querySelector('#no-instances')?.remove();
 
   // Bind buttons (data-node routes the call to the owning node, if remote)
   container.querySelectorAll('.btn-stop').forEach(btn => {
@@ -368,6 +283,147 @@ function renderInstances() {
   container.querySelectorAll('.btn-stats').forEach(btn => {
     btn.addEventListener('click', () => openStatsModal(btn.dataset.id, btn.dataset.model, btn.dataset.node));
   });
+  container.querySelectorAll('.btn-config').forEach(btn => {
+    btn.addEventListener('click', () => openInstanceConfig(btn.dataset.path, btn.dataset.node));
+  });
+}
+
+// Open the Launch form on an instance's model with its saved preset - the
+// same state as picking the model in the library - on the node it runs on.
+async function openInstanceConfig(modelPath, nodeId) {
+  if (!modelPath) {
+    toast('This instance has no model path', 'error');
+    return;
+  }
+  const nodeSel = document.getElementById('f-node');
+  if (nodeId && nodeSel && !nodeSel.closest('.node-select-row')?.hidden
+      && [...nodeSel.options].some(o => o.value === nodeId) && nodeSel.value !== nodeId) {
+    nodeSel.value = nodeId;
+    if (typeof onLaunchNodeChanged === 'function') await onLaunchNodeChanged();
+  }
+  const present = (typeof _modelSets === 'function') ? _modelSets().present : (allModels || []);
+  const model = present.find(m => m.path === modelPath)
+    || { path: modelPath, name: modelPath.split('/').pop().replace(/\.gguf$/i, ''), type: 'gguf' };
+  if (typeof gotoView === 'function') gotoView('launch');
+  await selectModel(model, document.createElement('div'));
+  if (typeof renderModels === 'function') renderModels();  // highlight it in the library
+}
+
+// Serving a request right now (its queue reports active slots in use).
+function instanceBusy(inst) {
+  if (inst.status !== 'healthy') return false;
+  return (inst.in_flight || 0) > 0 || !!(inst.queue && inst.queue.active > 0);
+}
+
+function _agoShort(ts) {
+  const ago = Math.max(0, Math.round((Date.now() / 1000) - ts));
+  if (ago < 60) return `${ago}s ago`;
+  if (ago < 3600) return `${Math.round(ago / 60)}m ago`;
+  return `${Math.round(ago / 3600)}h ago`;
+}
+
+function _instMetric(value, unit, label) {
+  const has = value != null && value !== '';
+  return `<div class="ic-metric">
+    <span class="ic-metric-value">${has ? escHtml(String(value)) : '-'}${has && unit ? `<small>${unit}</small>` : ''}</span>
+    <span class="ic-metric-label">${label}</span>
+  </div>`;
+}
+
+// The web URL row is always there so cards line up; a dash when the
+// instance has none (no web UI, or not running).
+function _instUrlRow(inst) {
+  const link = (typeof instanceWebUiLink === 'function') ? instanceWebUiLink(inst) : '';
+  if (link) return link.replace('class="meta inst-web-ui">', 'class="meta inst-web-ui"><i class="fa-solid fa-link"></i>');
+  const why = inst.web_ui ? 'Available while the instance is running' : 'This instance has no web UI';
+  return `<div class="meta inst-web-ui is-empty" title="${why}"><i class="fa-solid fa-link"></i><span>&mdash;</span></div>`;
+}
+
+function instanceCardHtml(inst) {
+  const st = inst.status;
+  const live = st === 'healthy' || st === 'starting';
+  const s = inst.stats || {};
+  const nodeAttr = inst._node_id ? ` data-node="${escHtml(inst._node_id)}"` : '';
+  const offlineRemote = inst._remote && inst._node_online === false;
+
+  const uptime = (st === 'healthy' || st === 'starting') && inst.started_at
+    ? `up ${formatUptime(inst.started_at)}` : '';
+
+  // Actions: logs/stats always; the lifecycle button that applies to the state.
+  // Transient "stopping" gets no lifecycle button - the state machine only
+  // accepts new transitions once it lands in "stopped".
+  let actions;
+  if (offlineRemote) {
+    actions = `<span class="ic-offline"><i class="fa-solid fa-plug-circle-xmark"></i> ${escHtml(inst._node_name || 'peer node')} offline</span>`;
+  } else {
+    const btn = (cls, icon, title, extra = '') =>
+      `<button class="ic-btn ${cls}" data-id="${inst.id}"${nodeAttr}${extra} title="${title}" aria-label="${title}"><i class="fa-solid ${icon}"></i></button>`;
+    actions = [
+      btn('btn-logs', 'fa-terminal', 'Logs'),
+      btn('btn-stats', 'fa-chart-line', 'Stats', ` data-model="${escHtml(inst.model_name)}"`),
+      btn('btn-config', 'fa-sliders', 'Model settings', ` data-path="${escHtml(inst.model_path || '')}"`),
+      (st === 'stopped' || st === 'sleeping') ? btn('ic-btn-primary btn-restart', 'fa-play', st === 'sleeping' ? 'Wake' : 'Restart') : '',
+      (st !== 'stopped' && st !== 'stopping') ? btn('ic-btn-danger btn-stop', 'fa-stop', 'Stop') : '',
+      st === 'stopped' ? btn('ic-btn-danger btn-remove', 'fa-trash', 'Remove from list') : '',
+    ].join('');
+  }
+
+  const tags = [
+    (typeof instanceEngineBadge === 'function') ? instanceEngineBadge(inst) : '',
+    (typeof instanceNodeBadge === 'function') ? instanceNodeBadge(inst) : '',
+    (typeof instanceQueueGroupBadge === 'function') ? instanceQueueGroupBadge(inst) : '',
+    s.crash_count ? ` <span class="badge badge-danger">${s.crash_count} crash${s.crash_count > 1 ? 'es' : ''}</span>` : '',
+  ].join('');
+
+  const metrics = `<div class="ic-metrics">
+    ${_instMetric(s.last_tokens_per_sec, '', 'tok/s')}
+    ${_instMetric(s.last_ttft_ms, 'ms', 'TTFT')}
+    ${_instMetric(s.total_requests || 0, '', 'requests')}
+    ${_instMetric(s.model_load_time_s, 's', 'load')}
+  </div>`;
+
+  // Queue (instances with a concurrency limit): the bar is slots in use; the
+  // text adds requests waiting for one. Amber when every slot is busy, red
+  // once requests are queuing.
+  const q = inst.queue;
+  let queue = '';
+  if (q && live && q.max_concurrent > 0) {
+    const pct = clampPercent((q.active / q.max_concurrent) * 100);
+    const color = q.queued > 0 ? 'var(--danger)' : q.active >= q.max_concurrent ? 'var(--warning)' : 'var(--accent)';
+    const waiting = q.queued > 0 ? ` · <span class="ic-queue-waiting">${q.queued} waiting</span>` : '';
+    queue = `<div class="meter" title="Max ${q.max_concurrent} at once, up to ${q.max_queue_depth} may wait">
+      <span class="meter-label">Slots</span>
+      <div class="meter-track"><div class="meter-fill" style="width:${pct}%;background:${color};"></div></div>
+      <span class="meter-text">${q.active} of ${q.max_concurrent} busy${waiting}</span>
+    </div>`;
+  } else if (live && (inst.in_flight || 0) > 0) {
+    queue = `<div class="ic-inflight"><i class="fa-solid fa-arrow-right-arrow-left"></i> ${inst.in_flight} request${inst.in_flight === 1 ? '' : 's'} in progress</div>`;
+  }
+
+  const resources = live ? formatResourceLine(containerStats[inst.id] || null) : '';
+  const serverLabel = (typeof instanceServerLabel === 'function') ? instanceServerLabel(inst) : 'llama-server';
+  const port = inst.internal_port != null
+    ? `<span title="Public port -> ${escHtml(serverLabel)} port">:${inst.port} &rarr; ${escHtml(serverLabel)} :${inst.internal_port}</span>`
+    : `<span>:${inst.port}</span>`;
+  const foot = [
+    port,
+    inst.container_id ? `<span title="Container">${escHtml(inst.container_id.slice(0, 12))}</span>` : '',
+    inst.last_request_at ? `<span>last request ${_agoShort(inst.last_request_at)}</span>` : '',
+  ].filter(Boolean).join('<span class="ic-sep">·</span>');
+
+  return `
+    <div class="ic-head">
+      <span class="ic-status"${instanceBusy(inst) ? ' title="Serving a request"' : ''}><span class="ic-dot"></span>${INST_STATUS_LABEL[st] || escHtml(st)}</span>
+      ${uptime ? `<span class="ic-uptime">${uptime}</span>` : ''}
+      <div class="ic-actions">${actions}</div>
+    </div>
+    <div class="ic-title" title="${escHtml(inst.model_name)}">${escHtml(inst.model_name)}</div>
+    ${tags.trim() ? `<div class="ic-tags">${tags}</div>` : ''}
+    ${_instUrlRow(inst)}
+    ${(typeof instanceLoadStageLine === 'function') ? instanceLoadStageLine(inst) : ''}
+    ${metrics}
+    <div class="ic-resources"><div class="inst-resource-line">${resources}</div>${queue}</div>
+    <div class="ic-foot">${foot}</div>`;
 }
 
 // -------------------------------------------------------------------------
@@ -790,16 +846,16 @@ function updateModelSettingsState() {
   }
 }
 
-// The Quick Launch button lives in the Settings heading and only makes sense
-// when the card is collapsed (an expanded card has its own Launch button) and a
-// model is selected (its preset is already loaded into the hidden form).
+// Quick Launch and Configure live in the Model Library view's page header:
+// they act on the currently selected model, whose preset is already loaded
+// into the launch form. Both need a model selected; the Launch view itself
+// has its own Launch button, so these only appear where you pick models.
 function updateQuickLaunchVisibility() {
-  const btn = document.getElementById('btn-quick-launch');
-  if (!btn) return;
-  const body = document.querySelector('.collapsible-body[data-section="settings"]');
-  const collapsed = !!body && body.classList.contains('hidden');
   const hasModel = !!document.getElementById('f-model-path')?.value.trim();
-  btn.hidden = !(collapsed && hasModel);
+  const quick = document.getElementById('btn-quick-launch');
+  if (quick) quick.hidden = !hasModel;
+  const configure = document.getElementById('btn-configure-model');
+  if (configure) configure.hidden = !hasModel;
 }
 
 async function updatePortSuggestion() {
@@ -1036,18 +1092,29 @@ async function submitLaunchForm(btn, status) {
 const launchForm = document.getElementById('launch-form');
 if (launchForm) launchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await submitLaunchForm(
+  const result = await submitLaunchForm(
     document.getElementById('btn-launch'),
     document.getElementById('launch-status'),
   );
+  // Launched: close the launcher and show the dashboard, where it appears.
+  if (result && result.launched && typeof closeLauncher === 'function') {
+    closeLauncher();
+    if (typeof gotoView === 'function') gotoView('dashboard');
+  }
 });
 
 const quickLaunchBtn = document.getElementById('btn-quick-launch');
 if (quickLaunchBtn) quickLaunchBtn.addEventListener('click', async (e) => {
-  e.stopPropagation();  // the heading it sits in toggles the section on click
+  e.stopPropagation();
   const result = await submitLaunchForm(quickLaunchBtn, null);
-  // Nothing is visible to correct while the card is collapsed, so open it.
-  if (result.invalidForm && typeof toggleSection === 'function') toggleSection('settings');
+  // The form was rejected - show it so the user can correct the fields.
+  if (result.invalidForm && typeof gotoView === 'function') gotoView('launch');
+});
+
+// Configure: jump from the library to the launch form for the selected model.
+const configureModelBtn = document.getElementById('btn-configure-model');
+if (configureModelBtn) configureModelBtn.addEventListener('click', () => {
+  if (typeof gotoView === 'function') gotoView('launch');
 });
 
 // -------------------------------------------------------------------------

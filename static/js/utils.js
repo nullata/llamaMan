@@ -67,6 +67,11 @@ function setActiveTab(group, tab) {
   // same `hidden` attribute fight each other. This also covers any control
   // added to that row later.
   root.dataset.activeTab = tab;
+  // Settings sections are linkable: keep the address in step (#/settings/<tab>).
+  if (group === 'settings' && /^#\/settings\b/.test(window.location.hash)
+      && window.location.hash !== `#/settings/${tab}`) {
+    history.replaceState(null, '', `#/settings/${tab}`);
+  }
 
   // The star has no content-based visibility of its own, so it still needs
   // un-hiding here; the CSS above is what keeps it off the other tabs.
@@ -99,15 +104,6 @@ function restoreSectionStates() {
     }
     heading.addEventListener('click', () => toggleSection(section));
   });
-  // Sidebar downloads section
-  const dlToggle = document.getElementById('dl-section-toggle');
-  const dlPanel = document.getElementById('downloads-panel');
-  if (dlToggle && dlPanel) {
-    if (states.downloads) {
-      dlPanel.classList.add('hidden');
-      dlToggle.classList.add('collapsed');
-    }
-  }
 }
 
 function initTabs() {

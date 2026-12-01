@@ -16,10 +16,10 @@ llamaMan 是一个面向本地推理服务器的编排引擎。它在单台或�
 
 ## 特性
 
-- **通用 GPU 镜像** - 单套流程支持 NVIDIA、AMD (ROCm)、Intel Arc、CPU；自动检测硬件厂商（通过 `GPU_TYPE=vulkan` 手动开启 Vulkan）
+- **通用 GPU 镜像** - 单套流程支持 NVIDIA、AMD (ROCm)、Intel Arc、CPU；自动检测硬件厂商（通过 **GPU type** `vulkan` (Settings → Node & limits) 手动开启 Vulkan）
 - **模型库与下载器** - 从 HuggingFace 拉取模型，支持限速、断点续传、自动重试以及带原子重新拉取的重新发布检测
 - **一键启动与预设** - 每个 llama.cpp 调优项（投机解码、MoE 卸载、KV 量化、mmproj、PDF 输入…）均为一等公民的 UI 字段，对于无需重启的字段支持预设实时更新
-- **`:42069` 上的 Ollama + OpenAI proxy** - Open WebUI 直接接入；模型按需自动启动，达到 `LLAMAMAN_MAX_MODELS` 时按 LRU 逐出
+- **`:42069` 上的 Ollama + OpenAI proxy** - Open WebUI 直接接入；模型按需自动启动，达到 **Max models loaded at once** (Settings → Node & limits) 时按 LRU 逐出
 - **图像与 PDF 输入** - 视觉模型支持 `--mmproj`；PDF 逐页光栅化渲染
 - **实例监控** - 每张 GPU 的显存占用、容器 CPU/RAM，以及每实例 TTFT / 吞吐量 / 延迟
 - **认证** - 用户账号、API key（bearer token）、单 endpoint 认证开关
@@ -43,27 +43,19 @@ llamaMan 是一个面向本地推理服务器的编排引擎。它在单台或�
 - 将 `HOST_MODELS_DIR` / `HOST_LOGS_DIR` 设置为支撑你卷挂载的**真实宿主机路径**（llamaMan 在生成同级容器时会将它们传递给 Docker daemon）。
 - `LLAMAMAN_NODE_NAME`（示例 compose 中为 `srv1`；**无内置默认值** —— 缺少该变量应用将拒绝启动）是**每次安装的必填项** —— 它是当前部署所存储状态的分区键。选定后请保持不变（后续更改会导致已存储状态变成孤儿数据）。
 
-拉取适用于你的 GPU 的 llama.cpp 镜像并启动：
-
-| GPU | `LLAMA_IMAGE` |
-|---|---|
-| NVIDIA | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
-| AMD (ROCm) | `ghcr.io/ggml-org/llama.cpp:server-rocm` |
-| Intel Arc | `ghcr.io/ggml-org/llama.cpp:server-sycl` |
-| Vulkan (AMD/Intel 回退) | `ghcr.io/ggml-org/llama.cpp:server-vulkan`（设置 `GPU_TYPE=vulkan`） |
-| 仅限 CPU | `ghcr.io/ggml-org/llama.cpp:server` |
+启动：
 
 ```bash
-docker pull <LLAMA_IMAGE>          # from the table above
-# For non-CUDA: also set LLAMA_IMAGE=... in docker-compose.yml
 docker compose up --build
 ```
+
+llamaMan 会检测 GPU 并选择对应的 llama.cpp 镜像（CUDA、ROCm、SYCL 或 CPU）。如需固定其他镜像或使用 Vulkan，请在 **Settings → Docker Images** 和 **Settings → Node & limits** 中设置，无需修改 compose。
 
 若需 NVIDIA 原生显存监控，还需取消 `docker-compose.yml` 中 `deploy.resources.reservations` 的注释。
 
 - **管理 UI**：<http://localhost:5000>（首次通过 `/setup` 创建管理员）
 - **Ollama 兼容 API**：<http://localhost:42069>
-- **llama-server 实例端口**：8000-8020
+- **llama-server 实例端口**：8000-8020（使用示例 compose 时，llamaMan 代理后面的实例通过主机端口 18000-18020 访问）
 
 > **安全提示：** 挂载的 `/var/run/docker.sock` 赋予了容器对宿主机 Docker 的完全控制权。标准 Docker socket 访问的安全注意事项均适用。
 
@@ -86,7 +78,7 @@ open-webui:
 
 Open WebUI 通过 `/api/tags` 列出你的模型（按 GGUF 文件名主干显示，除非你设置了 **Display Name**）；选中某个模型会自动按需启动，等待其健康上线后进行 proxy 转发。设置按模型的 **Display Name** 可展示友好名称，而非原始量化文件名。
 
-> **配额限制注意：** 示例 compose 配置了 `LLAMAMAN_MAX_MODELS=1`。设置了上限后，Ollama 连接在满载时会逐出 LRU 模型，但 OpenAI 连接（`OPENAI_API_BASE_URLS`）默认返回 **503** —— 请选择其一或提高配额上限。规则参见：[模型逐出](MODELS.md#model-eviction)。
+> **配额限制注意：** 模型上限默认为 1（**Settings → Node & limits**）。设置了上限后，Ollama 连接在满载时会逐出 LRU 模型，但 OpenAI 连接（`OPENAI_API_BASE_URLS`）默认返回 **503** —— 请选择其一或提高配额上限。规则参见：[模型逐出](MODELS.md#model-eviction)。
 
 如果遇到问题，下方的[故障排除](#故障排除)涵盖了常见的首次运行故障。
 
@@ -160,17 +152,18 @@ flowchart LR
 | [REST API](API.md) | 核心 endpoint：实例、下载、预设、设置、请求日志、启动请求体边界行为 |
 | [故障排除](TROUBLESHOOTING.md) | 完整的“故障现象 → 解决方法”速查表 |
 
-## 环境变量
+## 最小 compose 配置
 
-第一天就会用到的常用变量（完整参考：[环境变量](CONFIGURATION.md#environment-variables)）：
+必需的变量有三个；其余的要么有默认值，要么在应用中设置：
 
-| 变量名 | 默认值 | 描述 |
-|---|---|---|
-| `LLAMAMAN_NODE_NAME` | *(必填)* | 唯一且稳定的标识符 —— 选定后请保持不变 |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | *(与容器路径相同)* | 支撑卷挂载的真实宿主机路径 |
-| `LLAMA_IMAGE` | *(自动)* | llama.cpp 镜像；根据 GPU 厂商自动选择，可显式锁定。示例 compose 固定了 `server-cuda` —— 非 NVIDIA GPU 请相应修改 |
-| `LLAMAMAN_MAX_MODELS` | `0` | 通过 proxy 运行的最大并发 chat 模型数（LRU 逐出；0 = 不限制）。示例 compose 设置为 `1` |
-| `DATABASE_URL` | *(未设置)* | MariaDB/MySQL 连接字符串。未设置 = 使用 JSON 文件 |
+| 变量 | 说明 |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | 此部署唯一且固定的名称——选定后请保持不变 |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | 模型和日志卷背后的真实主机路径（Docker 守护进程会把它们挂载到 llama-server 容器中） |
+
+可选：`DATABASE_URL`（用 MariaDB 代替 JSON 文件）、`SECRET_KEY`，以及用于集群的 `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL`。Docker 网络和归档卷会从容器中自动检测。
+
+模型上限、各项超时、GPU 类型和设备、默认镜像以及 Strata 选项已移至 **Settings → Node & limits** 和 **Settings → Docker Images**。它们原来的环境变量在 Settings 中保存值之前仍然有效，但已弃用——界面和启动日志会列出仍在使用的变量。完整参考：[环境变量](CONFIGURATION.md#environment-variables)。
 
 ## 故障排除
 
@@ -183,7 +176,7 @@ flowchart LR
 | GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro` |
 | 模型未在 OpenWebUI 中显示 | 确保 `OLLAMA_BASE_URL=http://llamaman:42069`。检查 `/api/tags` 是否能返回模型 |
 | OpenWebUI 收到 401 | `require_auth` 处于开启状态（默认）。创建一个 API key 并在 OpenWebUI 中设置 `OPENAI_API_KEYS` |
-| 模型满载时 OpenAI 客户端收到 503 | 已达到 `LLAMAMAN_MAX_MODELS` 上限，且 OpenAI API 默认不执行逐出。提高上限或启用逐出开关：[模型逐出](MODELS.md#model-eviction) |
+| 模型满载时 OpenAI 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 默认不执行逐出。提高上限或启用逐出开关：[模型逐出](MODELS.md#model-eviction) |
 | 端口冲突 | 表单会自动建议未使用的端口；如有需要可手动调整 |
 
 完整速查表：[故障排除](TROUBLESHOOTING.md)。

@@ -55,7 +55,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## Desalojo de modelos
 
-`LLAMAMAN_MAX_MODELS` limita os modelos de **chat** concorrentes via o proxy. Quando o teto está cheio e um novo modelo de chat é requisitado, o modelo de chat LRU é desalojado:
+**Max models loaded at once** (Settings → Node & limits) limita os modelos de **chat** concorrentes via o proxy. Quando o teto está cheio e um novo modelo de chat é requisitado, o modelo de chat LRU é desalojado:
 
 | Lançador | Desaloja | Não pode desalojar |
 |---|---|---|
@@ -65,7 +65,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 Três interruptores sob **Settings → App Settings** relaxam esses padrões:
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - desalojo LRU silencioso antes do lançamento (gerenciados por Ollama primeiro). Desligado por padrão → a UI pergunta antes.
+- **Enforce the model limit for admin UI launches** - desalojo LRU silencioso antes do lançamento (gerenciados por Ollama primeiro). Desligado por padrão → a UI pergunta antes.
 - **Allow Ollama API to evict admin-launched models** - fallback quando nenhum modelo gerenciado por Ollama está disponível. Desligado por padrão.
 - **Allow OpenAI API to evict admin-launched models** - concede à API OpenAI o mesmo desalojo LRU do Ollama. Desligado por padrão.
 
@@ -74,7 +74,7 @@ Outros detalhes:
 - Todas as instâncias de chat rodando contam (tanto admin UI quanto gerenciadas pelo proxy).
 - **Instâncias dormindo ainda contam** (a reserva da vaga persiste durante a pausa ociosa) - mas acordar uma instância dormindo para o próprio modelo nunca é bloqueado pelo teto. Isso inclui um membro de grupo de fila [acordando sob carga](CLUSTERING.md#waking-under-load).
 - Instâncias com **Exclude from Max Models** ligado (formulário de lançamento) não contam e nunca são desalojadas: modelos de embedding, modelos de decisão, qualquer coisa pequena que deva ficar ativa. Ligar **Embedding Model** liga-o também, e presets salvos antes de o interruptor existir o herdam da sua configuração de Embedding Model.
-- `LLAMAMAN_MAX_MODELS=0` desabilita o desalojo inteiramente.
+- Um limite de modelos `0` desativa a remoção completamente.
 
 <a id="download-settings"></a>
 ## Configurações de download
@@ -88,23 +88,21 @@ Sob **Settings → Download Settings**:
 <a id="docker-image-management"></a>
 ## Gerenciamento de imagens Docker
 
-**Settings → Docker Images**: baixe qualquer imagem llama.cpp pelo nome, delete imagens locais antigas (desabilitado para a `LLAMA_IMAGE` ativa, e retorna um erro se o Docker recusar porque um container a está usando), e opcionalmente auto-atualize as imagens llama.cpp do node (`LLAMA_IMAGE` e toda imagem baixada lá) numa agenda. A linha de pull tem uma seleção de motor: com `STRATA_ENABLED`, uma imagem baixada como *Strata* vai para *Manage Strata images* (não há fonte Strata padrão; digite o nome). **Pull repo & build latest** baixa o commit mais recente do repositório Strata (um tarball do GitHub, em `STRATA_SRC_DIR`) e constrói `STRATA_BUILD_IMAGE` com BuildKit através do socket Docker. O auto-update próprio do Strata re-baixa as imagens Strata baixadas e, quando o repositório foi baixado, busca seu commit mais recente e reconstrói quando ele mudou (ou a imagem está ausente); ele nunca baixa o repositório por conta própria. **Delete image & repo** remove a imagem construída (recusado enquanto uma instância rodando a usa) e o repositório baixado, para um node que roda uma imagem baixada. Os lançamentos Strata usam `STRATA_IMAGE` quando ela está no node, senão a imagem construída, senão uma baixada. Veja [Strata](STRATA.md).
+**Settings → Docker Images**: baixar qualquer imagem llama.cpp pelo nome, apagar imagens locais antigas (desativado para a imagem padrão; retorna erro se o Docker recusar porque um contêiner a usa) e, opcionalmente, atualizar automaticamente as imagens llama.cpp do nó (a imagem padrão e cada imagem baixada ali) em um agendamento. Cada engine tem seu próprio card com suas imagens, uma linha para adicionar, sua imagem padrão e atualização automática; o card do Strata aparece quando **Strata engine** está ligado (não há origem padrão do Strata; digite o nome). **Pull repo & build latest** baixa o commit mais recente do repositório do Strata (um tarball do GitHub, em `STRATA_SRC_DIR`) e constrói *Built image name* com BuildKit pelo socket do Docker. A atualização automática do Strata baixa de novo as imagens do Strata baixadas e, se o repositório foi baixado, busca seu commit mais recente e reconstrói quando mudou (ou a imagem falta); ela nunca baixa o repositório por conta própria. **Delete image & repo** remove a imagem construída (recusado enquanto uma instância em execução a usa) e o repositório baixado, para um nó que usa uma imagem baixada. Lançamentos do Strata usam **Default Strata image** quando ela está no nó; senão a construída; senão uma baixada. Veja [Strata](STRATA.md).
 
 <a id="model-archive"></a>
 ## Arquivamento de modelos
 
 *(opt-in)* Mova modelos de armazenamento rápido para um segundo volume e de volta pela UI, em vez de mexer nos arquivos à mão no host.
 
-**Ative-o** montando o volume de archive no container llamaMan e apontando `ARCHIVE_DIR` para ele:
+**Ative** montando o volume de arquivo no contêiner do llamaMan em `/archive`:
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-Não definido, o recurso fica escondido. O llamaMan move os arquivos ele mesmo, então nenhum caminho `HOST_` é necessário.
+Só isso: um volume montado em `/archive` ativa o recurso (defina `ARCHIVE_DIR` só para usar outro caminho no contêiner). Sem ele, o recurso fica oculto. O llamaMan move os arquivos por conta própria, então nenhum caminho `HOST_` é necessário.
 
 **Use-o.**
 

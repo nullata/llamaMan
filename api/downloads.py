@@ -226,10 +226,46 @@ def start_update_download(repo_id: str, filename: str, temp_dir: str, model_path
 # Routes
 # ---------------------------------------------------------------------------
 
+def progress_summary(dl: dict) -> dict | None:
+    """Totals from an active download's progress file, for list views that
+    draw a progress bar without polling each download: bytes done and total,
+    current speed, and file counts. None when there is nothing to report."""
+    if dl.get("status") not in ("downloading", "paused"):
+        return None
+    try:
+        with open(_download_progress_path(dl["id"])) as f:
+            parts = json.load(f).get("parts") or []
+    except (FileNotFoundError, ValueError, OSError, KeyError):
+        return None
+    if not parts:
+        return None
+    done = total = speed = files_done = 0
+    for p in parts:
+        size = p.get("size") or 0
+        finished = p.get("status") == "done"
+        done += (size or p.get("downloaded") or 0) if finished else (p.get("downloaded") or 0)
+        total += size
+        if finished:
+            files_done += 1
+        else:
+            speed += p.get("speed") or 0
+    return {"bytes_done": done, "bytes_total": total, "speed": speed if dl.get("status") == "downloading" else 0,
+            "files": len(parts), "files_done": files_done}
+
+
+def public_download(dl: dict) -> dict:
+    """A download record as the API and the cluster snapshot publish it."""
+    d = public_dict(dl)
+    summary = progress_summary(dl)
+    if summary:
+        d["progress"] = summary
+    return d
+
+
 @bp.route("/api/downloads", methods=["GET"])
 def api_downloads_list():
     with downloads_lock:
-        safe = [public_dict(dl) for dl in downloads.values()]
+        safe = [public_download(dl) for dl in downloads.values()]
     return jsonify(safe)
 
 

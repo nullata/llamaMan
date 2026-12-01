@@ -12,7 +12,9 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Some index pages are large (sqlalchemy's is several MB); on a slow link the
+# default 15s timeout fails them and pip reports "from versions: none".
+RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
 
 COPY . .
 
@@ -22,19 +24,9 @@ EXPOSE 5000
 EXPOSE 42069
 EXPOSE 8000-8020
 
-ENV MODELS_DIR=/models
-ENV DATA_DIR=/data
-ENV LOGS_DIR=/tmp/llama-logs
-ENV PORT_RANGE_START=8000
-ENV PORT_RANGE_END=8020
-ENV INTERNAL_PORT_RANGE_START=9000
-ENV INTERNAL_PORT_RANGE_END=9020
-ENV LLAMAMAN_MAX_MODELS=1
-ENV LLAMAMAN_PROXY_PORT=42069
-ENV LLAMAMAN_IDLE_TIMEOUT=0
-ENV LLAMAMAN_PDF_MAX_CONCURRENT=4
-ENV LLAMA_NETWORK=llamaman-net
-ENV LLAMA_CONTAINER_PREFIX=llamaman-
+# No ENV defaults: config.py has them, and an ENV here would look like a
+# setting the user chose (it would stop LLAMA_NETWORK being detected, and
+# show runtime settings as coming from the environment).
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD curl -f http://localhost:5000/health || exit 1

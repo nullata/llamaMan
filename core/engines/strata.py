@@ -60,6 +60,7 @@ import json
 import os
 import re
 import threading
+from core import runtime_settings as rs
 
 from core.engines.base import Engine
 
@@ -481,8 +482,7 @@ def _cache_key(image_id: str) -> str:
 def image_candidates() -> list[str]:
     """Strata images this node may launch, preferred first: STRATA_IMAGE, the
     image built from the repository, then the ones pulled in Settings."""
-    from config import STRATA_BUILD_IMAGE, STRATA_IMAGE
-    names = [STRATA_IMAGE, STRATA_BUILD_IMAGE]
+    names = [rs.strata_image(), rs.strata_build_image()]
     try:
         from api.images import tracked_images
         names += tracked_images("strata")
@@ -493,18 +493,16 @@ def image_candidates() -> list[str]:
 
 def resolve_image() -> str:
     """The image Strata launches use by default: the first candidate on the
-    node, as of the poller's last pass (STRATA_IMAGE when none is)."""
-    from config import STRATA_IMAGE
-    return _catalogue_state.get("image") or STRATA_IMAGE
+    node, as of the poller's last pass (rs.strata_image() when none is)."""
+    return _catalogue_state.get("image") or rs.strata_image()
 
 
 def refresh_catalogue_from_image() -> None:
     """Find the Strata image to use (resolve_image) and read the tables from
     it when its id changed (cheap when it didn't: one lookup per candidate).
     Called by the background poller, and after a build or pull."""
-    from config import STRATA_ENABLED
     from config import logger
-    if not STRATA_ENABLED:
+    if not rs.strata_enabled():
         return
     import docker
     from core.helpers import get_docker_client
@@ -1272,8 +1270,7 @@ class StrataEngine(Engine):
         GPUS=0,1 here. Pinning even a single card keeps a
         volume set up on another host from being 'offered to the pair'
         (docker-entrypoint.sh comment on offer_together)."""
-        from config import LLAMA_GPU_DEVICES
-        effective = (config.get("gpu_devices") or LLAMA_GPU_DEVICES or "").strip()
+        effective = (config.get("gpu_devices") or rs.gpu_devices() or "").strip()
         if not effective or effective.lower() == "all":
             return {}
         n = len([d for d in effective.split(",") if d.strip()])
@@ -1393,21 +1390,21 @@ class StrataEngine(Engine):
         (serve/server.py host_allowed / origin_allowed): llamaman's own route
         to it (the container name on the Docker network, LLAMA_HOST_ADDR
         bare-metal) and the names a browser opens its web app by - the host
-        of CLUSTER_ADVERTISE_URL, STRATA_WEB_HOSTS, and the hosts the UI was
+        of CLUSTER_ADVERTISE_URL, rs.strata_web_hosts(), and the hosts the UI was
         opened on when it launched / restarted this instance
         (config["web_hosts"]); the web app's chat
         requests carry the page's Origin. Read at every server start (no
         REINSTALL). Entries Strata would reject (it refuses to start on a
         malformed one) are dropped."""
         from urllib.parse import urlsplit
-        from config import CLUSTER_ADVERTISE_URL, LLAMA_HOST_ADDR, STRATA_WEB_HOSTS
+        from config import CLUSTER_ADVERTISE_URL, LLAMA_HOST_ADDR
         candidates = [container_name, LLAMA_HOST_ADDR]
         if CLUSTER_ADVERTISE_URL:
             try:
                 candidates.append(urlsplit(CLUSTER_ADVERTISE_URL).hostname or "")
             except ValueError:
                 pass
-        for raw in [*STRATA_WEB_HOSTS, *((config or {}).get("web_hosts") or [])]:
+        for raw in [*rs.strata_web_hosts(), *((config or {}).get("web_hosts") or [])]:
             # Like Strata: drop a scheme, port or path ("http://a.lan:12021/" -> "a.lan").
             x = raw.split("://", 1)[-1].split("/", 1)[0]
             candidates.append(x.split(":", 1)[0] if x.count(":") == 1 else x.strip("[]"))
@@ -1526,8 +1523,8 @@ class StrataEngine(Engine):
 
     # ------------------------------------------------------------ readiness
     def load_timeout(self) -> int:
-        from config import STRATA_LOAD_TIMEOUT
-        return STRATA_LOAD_TIMEOUT
+        from core.runtime_settings import strata_load_timeout
+        return strata_load_timeout()
 
     def load_stage(self, inst: dict) -> dict | None:
         log_file = inst.get("log_file")
@@ -1535,9 +1532,8 @@ class StrataEngine(Engine):
 
     # --------------------------------------------------------- availability
     def availability(self, vendor: str | None) -> tuple[bool, str]:
-        from config import STRATA_ENABLED
-        if not STRATA_ENABLED:
-            return False, "Strata is disabled on this node (set STRATA_ENABLED=true)"
+        if not rs.strata_enabled():
+            return False, "Strata is turned off on this node (Settings -> Node & limits, or STRATA_ENABLED)"
         if vendor in ("cuda", "rocm"):
             return True, ""
         # Vulkan mode attaches /dev/dri only (no /dev/kfd), which the HIP engine can't use.
@@ -1547,10 +1543,9 @@ class StrataEngine(Engine):
 
     def describe(self, vendor: str | None) -> dict:
         d = super().describe(vendor)
-        from config import STRATA_BUILD_IMAGE
         d["image"] = resolve_image()
         d["data"] = self.data_mount_source()
-        d["build_command"] = f"docker build -t {STRATA_BUILD_IMAGE} ."
+        d["build_command"] = f"docker build -t {rs.strata_build_image()} ."
         d["memory_warn_gb"] = MEMORY_WARN_GB
         d["context_choices"] = list(CONTEXT_CHOICES)
         d["catalogue"] = catalogue_source()

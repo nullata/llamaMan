@@ -123,6 +123,26 @@ MariaDB 同样是启用[集群](CLUSTERING.md)和[知识库](KNOWLEDGE-BASE.md)�
 <a id="environment-variables"></a>
 ## 环境变量
 
+只有三个是必需的：`LLAMAMAN_NODE_NAME`、`HOST_MODELS_DIR` 和 `HOST_LOGS_DIR`。其余的有默认值、会自动检测，或在应用中设置。
+
+### 已移至 Settings
+
+这些现在在应用中设置。每个变量在 **Settings 中保存该值之前** 仍然有效；保存后以存储的值（数据库或 JSON 后端）为准，变量将被忽略。通过环境变量配置它们已弃用并将被移除——Settings 页面和启动日志会列出仍在使用的变量。
+
+| 变量 | 设置 | 范围 |
+|---|---|---|
+| `LLAMAMAN_MAX_MODELS` | Node & limits → Max models loaded at once (默认 `1`) | 每个节点 |
+| `GPU_TYPE` | Node & limits → GPU type | 每个节点 |
+| `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | 每个节点 |
+| `STRATA_ENABLED` | Node & limits → Strata engine | 每个节点 |
+| `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (留空 = 按 GPU 类型) | 每个节点 |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | 每个节点 |
+| `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | 所有节点 |
+| `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → 各项超时 | 所有节点 |
+| `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | 所有节点 |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | 所有节点 |
+| `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | 所有节点 |
+
 ### 核心变量
 
 | 变量名 | 默认值 | 描述 |
@@ -134,32 +154,23 @@ MariaDB 同样是启用[集群](CLUSTERING.md)和[知识库](KNOWLEDGE-BASE.md)�
 | `LOGS_DIR` | `/tmp/llama-logs` | 存放实例和下载日志的目录（容器内路径） |
 | `HOST_MODELS_DIR` | *(与 `MODELS_DIR` 相同)* | 模型卷在**宿主机端**的绝对路径。必须与 `-v /host/path:/models` 的左侧匹配 —— 在生成同级容器时传递给 Docker daemon |
 | `HOST_LOGS_DIR` | *(与 `LOGS_DIR` 相同)* | 日志卷在宿主机端的绝对路径。要求与 `HOST_MODELS_DIR` 相同 |
-| `ARCHIVE_DIR` | *(未设置)* | 归档卷挂载的容器路径（例如 `/archive`）。设置此项可启用[模型归档](MODELS.md#model-archive)；未设置则保持隐藏 |
-| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | 公共 llama-server/proxy 端口池 |
-| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | 启用 proxy 模式时使用的内部端口池 |
+| `ARCHIVE_DIR` | 挂载时为 `/archive` | 在 `/archive` 挂载卷即可启用 [模型归档](MODELS.md#model-archive)。仅在使用其他容器路径时设置 |
+| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | 实例的公共端口池。llamaMan 代理后面的实例在 **llamaMan 容器内** 监听这些端口，因此发布时容器一侧必须是该范围（例如 `18000-18020:8000-8020`）；未发布时启动日志会发出警告 |
+| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | 在代理后运行的 llama-server 容器所发布的主机端口。仅在与主机上的其他服务冲突时修改 |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Ollama 兼容 proxy 的端口 |
-| `LLAMAMAN_MAX_MODELS` | `0` | 通过 proxy 运行的最大并发 chat 模型数（LRU 逐出；0 = 不限制）。规则参见：[模型逐出](MODELS.md#model-eviction) |
-| `LLAMAMAN_IDLE_TIMEOUT` | `0` | 由 proxy 管理的实例的空闲超时分钟数（0 = 禁用） |
-| `LLAMAMAN_PDF_MAX_CONCURRENT` | `4` | 整个进程允许的最大并发 PDF 光栅化数量。在高 DPI 下，每次光栅化都会启动 poppler 并占用数百 MB 临时 RAM |
 | `SECRET_KEY` | *(自动)* | Flask session 密钥。未设置时自动从 machine-id 派生。多副本部署时请显式设置 |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Session cookie 名称。使用命名空间以确保 llamaman 能与同一主机上的其他 Flask 应用共存 —— cookie 的作用域取决于 host+path，而非端口 |
 | `DATABASE_URL` | *(未设置)* | MariaDB/MySQL 连接字符串。未设置 = 使用 JSON 文件 |
 | `LLAMAMAN_DB_MIRROR` | *(未设置)* | 强制开启（`1`）/ 关闭（`0`）本地 DB 镜像，覆盖按节点的设置。仅在设置了 `DATABASE_URL` 时有意义 |
-| `HEALTH_CHECK_TIMEOUT` | `3` | 实例健康检查的超时秒数 |
-| `MODEL_LOAD_TIMEOUT` | `300` | 等待模型变为健康状态的秒数。对于超大模型可调大此值 |
-| `REQUEST_TIMEOUT` | `300` | 发往 llama-server 上游请求、跨节点转发以及 gate 获取等待的**读取**超时秒数。**不**控制对等节点连接时间（独立的 5 秒限制） |
 
 ### Docker / GPU
 
 | 变量名 | 默认值 | 描述 |
 |---|---|---|
-| `LLAMA_IMAGE` | *(自动)* | 适用于所有生成容器的 llama.cpp Docker 镜像。根据检测到的 GPU 厂商自动选择；设置此项可锁定版本/后端 |
-| `LLAMA_NETWORK` | `llamaman-net` | 用于 llamaman + 所有 llama-server 容器的 Docker 网络。缺失时自动创建 |
+| `LLAMA_NETWORK` | *（本容器所在网络）* | llama-server 容器加入的 Docker 网络。从 llamaMan 容器自动检测；仅在需要覆盖时设置（容器未接入的网络会在启动时报告） |
 | `LLAMA_CONTAINER_PREFIX` | `llamaman-` | 生成的 llama-server 容器的名称前缀 |
 | `LLAMAMAN_IN_DOCKER` | *(自动)* | llamaman 本身是否运行在容器中。根据标记文件 + cgroups 自动检测。可显式设置 `true`/`false` 覆盖 |
 | `LLAMA_HOST_ADDR` | `localhost` | 裸机运行时用于访问生成容器映射端口的主机地址 |
-| `GPU_TYPE` | *(自动)* | 覆盖 GPU 厂商检测：`cuda`、`rocm`、`intel` 或 `vulkan`（`vulkan` 仅限手动开启；会挂载 `/dev/dri` + 宿主机 render/video GID 并选用 `server-vulkan` 镜像） |
-| `LLAMA_GPU_DEVICES` | *(全部)* | 所有生成容器可见的逗号分隔 GPU 索引（例如 `0,1,3`）。每实例 **GPU Devices** 设置会覆盖此项。Intel Arc 不支持此项 |
 
 ### Strata
 
@@ -167,16 +178,9 @@ MariaDB 同样是启用[集群](CLUSTERING.md)和[知识库](KNOWLEDGE-BASE.md)�
 
 | 变量名 | 默认值 | 描述 |
 |---|---|---|
-| `STRATA_ENABLED` | `false` | 在此节点上提供 Strata 模型。同时需要 NVIDIA GPU 或 ROCm 模式下的 AMD GPU（`GPU_TYPE=cuda` / `rocm` 或已检测到） |
-| `STRATA_IMAGE` | `strata:latest` | 启动实例首选的 Strata 镜像。当节点上不存在该镜像时，使用已构建的镜像，再其次使用已拉取的镜像 |
-| `STRATA_BUILD_IMAGE` | `strata:latest` | *Pull repo & build latest* 构建的目标标签 |
 | `STRATA_DATA_VOLUME` | `llamaman-strata-data` | 挂载在每个 Strata 容器中 `/data` 下的 Docker 具名卷（模型文件、pack、MTP 层、按模型 setup；每个模型 70-120 GB）。Docker 首次使用时自动创建 |
 | `HOST_STRATA_DATA_DIR` | *(未设置)* | 替代具名卷挂载到 `/data` 的宿主机路径。优先级高于 `STRATA_DATA_VOLUME` |
-| `STRATA_LOAD_TIMEOUT` | `3600` | 请求（或重启）等待 Strata 实例就绪的秒数。之所以设置较高，是因为首次启动在打开服务端口前需要下载并准备模型 |
-| `STRATA_REPO` | `Niko1221/Strata` | *Pull repo & build latest* 下载的 GitHub 仓库（所有者/名称） |
-| `STRATA_REPO_REF` | `main` | 构建 `STRATA_REPO` 的分支、标签或 commit |
 | `STRATA_SRC_DIR` | `$DATA_DIR/engines/Strata` | 保存已下载仓库的目录（构建上下文）。其 commit 记录在旁边的 `Strata.source.json` 中 |
-| `STRATA_WEB_HOSTS` | *(未设置)* | 用于打开 Strata 实例自身 Web 应用（`http://<host>:<instance port>/`）的额外主机名 / IP（逗号分隔）。在没有 API key 的情况下，Strata 会拒绝来自其他名称页面的 chat 请求；`CLUSTER_ADVERTISE_URL` 的主机始终被允许。对后续启动的实例生效 |
 
 <a id="clustering"></a>
 ### 集群

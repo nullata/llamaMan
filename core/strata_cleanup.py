@@ -33,6 +33,7 @@ Python) with the volume at /data, as Strata's own containers see it.
 """
 
 from __future__ import annotations
+from core import runtime_settings as rs
 
 import json
 import os
@@ -288,10 +289,10 @@ def run(tags=(), orphans: bool = False, apply: bool = False) -> dict:
     """Find (and with apply, remove) the Strata data of `tags`, and with
     orphans of every setup whose model is gone. Returns the plan:
     {"items": [{"path", "bytes"}], "bytes", "tags", "applied", "errors"}."""
-    from config import STRATA_ENABLED, logger
+    from config import logger
     from core.engines import ENGINES
     from core.helpers import get_docker_client
-    if not STRATA_ENABLED:
+    if not rs.strata_enabled():
         raise RuntimeError("Strata is disabled on this node")
     eng = ENGINES["strata"]
     with _RUN_LOCK:
@@ -322,8 +323,8 @@ def cleanup_after_delete(tags: set[str]) -> bool:
     models it held, in the background (a container start takes a moment).
     Tags another copy in the library (or an instance) still uses are kept.
     Returns whether a cleanup was started."""
-    from config import STRATA_ENABLED, logger
-    if not STRATA_ENABLED or not tags:
+    from config import logger
+    if not rs.strata_enabled() or not tags:
         return False
 
     def work():

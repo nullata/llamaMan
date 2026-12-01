@@ -398,8 +398,8 @@ def _resolve_embed_target():
             port = start_inst.get("_server_port") or start_inst.get("port")
             if port:
                 from api.instances import wait_for_healthy
-                from config import MODEL_LOAD_TIMEOUT
-                if wait_for_healthy(host, int(port), timeout=MODEL_LOAD_TIMEOUT):
+                from core.runtime_settings import model_load_timeout
+                if wait_for_healthy(host, int(port), timeout=model_load_timeout()):
                     # /health is ok; the waker may not have flipped status to
                     # "healthy" yet, so use the instance directly.
                     inst_id, inst = start_id, start_inst
@@ -547,8 +547,8 @@ def _embed_peer(node: dict, texts: list[str]) -> list[list[float]]:
     if node.get("_kb_waking"):
         # The peer wakes its sleeping instance before embedding, which
         # blocks for up to its MODEL_LOAD_TIMEOUT.
-        from config import MODEL_LOAD_TIMEOUT
-        read_timeout += MODEL_LOAD_TIMEOUT
+        from core.runtime_settings import model_load_timeout
+        read_timeout += model_load_timeout()
     try:
         r = cluster_request(node, "POST", "/api/kb/_peer_embed",
                             json={"texts": texts},

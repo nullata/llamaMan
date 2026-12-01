@@ -123,6 +123,26 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 <a id="environment-variables"></a>
 ## 環境変数
 
+必須は `LLAMAMAN_NODE_NAME`、`HOST_MODELS_DIR`、`HOST_LOGS_DIR` の 3 つだけです。それ以外は既定値があるか、自動検出されるか、アプリ内で設定します。
+
+### Settings に移動した変数
+
+これらはアプリ内で設定するようになりました。各変数は **Settings で値を保存するまで** 有効です。保存後は保存された値（データベースまたは JSON バックエンド）が優先され、変数は無視されます。環境変数での設定は非推奨で、今後削除されます。まだ使われているものは Settings の各ページと起動ログに表示されます。
+
+| 変数 | 設定 | 範囲 |
+|---|---|---|
+| `LLAMAMAN_MAX_MODELS` | Node & limits → Max models loaded at once (既定値 `1`) | ノードごと |
+| `GPU_TYPE` | Node & limits → GPU type | ノードごと |
+| `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | ノードごと |
+| `STRATA_ENABLED` | Node & limits → Strata engine | ノードごと |
+| `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (空 = GPU の種類に応じて) | ノードごと |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | ノードごと |
+| `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | 全ノード |
+| `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → 各種タイムアウト | 全ノード |
+| `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | 全ノード |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | 全ノード |
+| `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | 全ノード |
+
 ### コア
 
 | 変数名 | デフォルト値 | 説明 |
@@ -134,32 +154,23 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 | `LOGS_DIR` | `/tmp/llama-logs` | インスタンスおよびダウンロードログ用のディレクトリ（コンテナ内パス） |
 | `HOST_MODELS_DIR` | *(`MODELS_DIR` と同じ)* | モデルボリュームの**ホスト側**絶対パス。`-v /host/path:/models` の左側と一致している必要があります - 兄弟コンテナを生成する際に Docker デーモンに渡されます |
 | `HOST_LOGS_DIR` | *(`LOGS_DIR` と同じ)* | ログボリュームのホスト側絶対パス。`HOST_MODELS_DIR` と同じ要件 |
-| `ARCHIVE_DIR` | *(未設定)* | アーカイブボリュームがマウントされるコンテナ内パス（例: `/archive`）。設定すると [モデルアーカイブ](MODELS.md#model-archive) が有効になり、未設定の場合は非表示になります |
-| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | パブリックな llama-server/プロキシ ポートプール |
-| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | プロキシモードが有効な場合に使用される内部ポートプール |
+| `ARCHIVE_DIR` | マウント時は `/archive` | `/archive` にボリュームをマウントすると [モデルアーカイブ](MODELS.md#model-archive) が有効になります。別のコンテナパスを使う場合のみ設定 |
+| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | インスタンスの公開ポートプール。llamaMan のプロキシ配下のインスタンスは **llamaMan コンテナ内** のこれらのポートで待ち受けるため、この範囲をコンテナ側として公開してください（例: `18000-18020:8000-8020`）。公開されていない場合は起動ログで警告します |
+| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | プロキシ配下で動く llama-server コンテナが公開するホストポート。ホスト上の何かと衝突する場合のみ変更 |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Ollama 互換プロキシのポート |
-| `LLAMAMAN_MAX_MODELS` | `0` | プロキシ経由で実行可能な同時チャットモデルの最大数（LRU エビクション、0 = 無制限）。ルール: [モデルのエビクション](MODELS.md#model-eviction) |
-| `LLAMAMAN_IDLE_TIMEOUT` | `0` | プロキシ管理インスタンスのアイドルタイムアウト（分単位、0 = 無効） |
-| `LLAMAMAN_PDF_MAX_CONCURRENT` | `4` | プロセス全体での最大同時 PDF ラスタライズ数。各ラスタライズは poppler を起動し、高 DPI では数百 MB の一時 RAM を消費します |
 | `SECRET_KEY` | *(自動)* | Flask セッションシークレット。未設定の場合は machine-id から自動生成。マルチレプリカデプロイの場合は明示的に設定してください |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | セッション cookie 名。同一ホスト上の他の Flask アプリと共存できるよう名前空間化されています - cookie はポートではなく host+path でスコープされます |
 | `DATABASE_URL` | *(未設定)* | MariaDB/MySQL 接続文字列。未設定 = JSON ファイル |
 | `LLAMAMAN_DB_MIRROR` | *(未設定)* | ローカル DB ミラーの有効化 (`1`) / 無効化 (`0`) を強制し、ノードごとの設定を上書きします。`DATABASE_URL` が設定されている場合のみ意味を持ちます |
-| `HEALTH_CHECK_TIMEOUT` | `3` | インスタンスのヘルスチェックタイムアウト（秒） |
-| `MODEL_LOAD_TIMEOUT` | `300` | モデルが正常（healthy）になるのを待機する秒数。超巨大モデルの場合は増やしてください |
-| `REQUEST_TIMEOUT` | `300` | llama-server へのアップストリームリクエスト、ノード間転送、ゲート取得待機時の**読み取り**タイムアウト（秒）。ピア接続時間（別の 5 秒制限）は制御**しません** |
 
 ### Docker / GPU
 
 | 変数名 | デフォルト値 | 説明 |
 |---|---|---|
-| `LLAMA_IMAGE` | *(自動)* | 起動されるすべてのコンテナ用の llama.cpp Docker イメージ。検出された GPU ベンダーから自動選択されます。バージョン/バックエンドを固定する場合に設定します |
-| `LLAMA_NETWORK` | `llamaman-net` | llamaman + すべての llama-server コンテナ用の Docker ネットワーク。存在しない場合は作成されます |
+| `LLAMA_NETWORK` | *（このコンテナのネットワーク）* | llama-server コンテナが参加する Docker ネットワーク。llamaMan コンテナから検出されます。上書きする場合のみ設定（コンテナが接続していないネットワークは起動時に報告されます） |
 | `LLAMA_CONTAINER_PREFIX` | `llamaman-` | 起動される llama-server コンテナの名前プレフィックス |
 | `LLAMAMAN_IN_DOCKER` | *(自動)* | llamaman 自体がコンテナ内で実行されているかどうか。マーカーファイル + cgroups から自動検出されます。上書きする場合は `true`/`false` を設定します |
 | `LLAMA_HOST_ADDR` | `localhost` | ベアメタル実行時に起動されたコンテナの公開ポートに接続するために使用されるホストアドレス |
-| `GPU_TYPE` | *(自動)* | GPU ベンダー検出を上書き: `cuda`、`rocm`、`intel`、または `vulkan`（`vulkan` はオプトインのみ。`/dev/dri` + ホストの render/video GID および `server-vulkan` イメージを選択します） |
-| `LLAMA_GPU_DEVICES` | *(すべて)* | 起動されるすべてのコンテナから見えるカンマ区切りの GPU インデックス（例: `0,1,3`）。インスタンスごとの **GPU Devices** が優先されます。Intel Arc ではサポートされていません |
 
 ### Strata
 
@@ -167,16 +178,9 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 
 | 変数名 | デフォルト値 | 説明 |
 |---|---|---|
-| `STRATA_ENABLED` | `false` | このノードで Strata モデルを提供します。NVIDIA GPU、または ROCm モードの AMD GPU も必要です（`GPU_TYPE=cuda` / `rocm` または検出済み） |
-| `STRATA_IMAGE` | `strata:latest` | 起動に使用する優先 Strata イメージ。ノード上に存在しない場合は、ビルド済みイメージ、次にプルされたイメージが使用されます |
-| `STRATA_BUILD_IMAGE` | `strata:latest` | *Pull repo & build latest* でビルドされるタグ |
 | `STRATA_DATA_VOLUME` | `llamaman-strata-data` | すべての Strata コンテナ内の `/data` にマウントされる名前付き Docker ボリューム（モデルファイル、パック、MTP レイヤー、モデルごとのセットアップ。モデルあたり 70〜120 GB）。初回使用時に Docker によって作成されます |
 | `HOST_STRATA_DATA_DIR` | *(未設定)* | 名前付きボリュームの代わりに `/data` にマウントするホストパス。`STRATA_DATA_VOLUME` より優先されます |
-| `STRATA_LOAD_TIMEOUT` | `3600` | リクエスト（または再起動）が Strata インスタンスの準備完了を待機する秒数。初回起動時はポートが開く前にモデルのダウンロードと準備が行われるため、大きな値になっています |
-| `STRATA_REPO` | `Niko1221/Strata` | *Pull repo & build latest* がダウンロードする GitHub リポジトリ（owner/name） |
-| `STRATA_REPO_REF` | `main` | ビルドする `STRATA_REPO` のブランチ、タグ、またはコミット |
 | `STRATA_SRC_DIR` | `$DATA_DIR/engines/Strata` | ダウンロードしたリポジトリが保持される場所（ビルドコンテキスト）。コミット情報は隣の `Strata.source.json` に記録されます |
-| `STRATA_WEB_HOSTS` | *(未設定)* | Strata インスタンス自体の Web アプリ（`http://<host>:<instance port>/`）を開くための追加のホスト名 / IP（カンマ区切り）。API キーがない場合、Strata は他の名前のページからのチャットリクエストを拒否します。`CLUSTER_ADVERTISE_URL` のホストは常に許可されます。以降に起動されたインスタンスに適用されます |
 
 <a id="clustering"></a>
 ### クラスタリング

@@ -709,7 +709,8 @@ class PeerForward(unittest.TestCase):
         self.assertEqual(kw["json"], {"texts": ["a", "b"]})
 
     def test_peer_forward_to_waking_peer_allows_model_load(self):
-        from config import MODEL_LOAD_TIMEOUT
+        from core.runtime_settings import model_load_timeout
+        MODEL_LOAD_TIMEOUT = model_load_timeout()
         peer = {"node_id": "peer1", "advertise_url": "http://peer:5000",
                 "_kb_waking": True}
         r = MagicMock()

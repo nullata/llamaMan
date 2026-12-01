@@ -100,7 +100,7 @@ class OpenAIWakeExistingBypassesCapTests(unittest.TestCase):
         storage.get_preset.return_value = {"embedding_model": False}
 
         # allow_eviction=False is the OpenAI path with the override toggle off.
-        with patch("api.llamaman.LLAMAMAN_MAX_MODELS", 2), \
+        with patch("core.runtime_settings.max_models", return_value=2), \
              patch("api.llamaman.get_storage", return_value=storage), \
              patch("api.llamaman._find_model_by_name", return_value={"path": "/models/a.gguf"}), \
              patch("api.llamaman._find_running_instance_by_alias", return_value=None), \
@@ -123,7 +123,7 @@ class OpenAIWakeExistingBypassesCapTests(unittest.TestCase):
         storage = Mock()
         storage.get_preset.return_value = {"embedding_model": False}
 
-        with patch("api.llamaman.LLAMAMAN_MAX_MODELS", 2), \
+        with patch("core.runtime_settings.max_models", return_value=2), \
              patch("api.llamaman.get_storage", return_value=storage), \
              patch("api.llamaman._find_model_by_name", return_value={"path": "/models/a.gguf"}), \
              patch("api.llamaman._find_running_instance_by_alias", return_value=None), \
@@ -162,7 +162,7 @@ class AdminSleeperProtectionTests(unittest.TestCase):
         storage = Mock()
         storage.get_preset.return_value = {"embedding_model": False}
 
-        with patch("api.llamaman.LLAMAMAN_MAX_MODELS", 2), \
+        with patch("core.runtime_settings.max_models", return_value=2), \
              patch("api.llamaman.get_storage", return_value=storage), \
              patch("api.llamaman._find_model_by_name", return_value={"path": "/models/c.gguf"}), \
              patch("api.llamaman._find_running_instance_by_alias", return_value=None), \

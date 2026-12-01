@@ -52,7 +52,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## モデルのエビクション
 
-`LLAMAMAN_MAX_MODELS` は、プロキシ経由で同時に稼働する**チャット**モデルの数を制限します。上限に達した状態で新しいチャットモデルがリクエストされると、LRU チャットモデルがエビクションされます:
+**Max models loaded at once** (Settings → Node & limits) は、プロキシ経由で同時に稼働する**チャット**モデルの数を制限します。上限に達した状態で新しいチャットモデルがリクエストされると、LRU チャットモデルがエビクションされます:
 
 | 起動元 | エビクション対象 | エビクション不可 |
 |---|---|---|
@@ -62,7 +62,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 **Settings → App Settings** にある3つのトグルで、これらのデフォルトを緩和できます:
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - 起動前にサイレントで LRU エビクションを実行（Ollama 管理を優先）。デフォルトはオフ → UI が先に確認を促します。
+- **Enforce the model limit for admin UI launches** - 起動前にサイレントで LRU エビクションを実行（Ollama 管理を優先）。デフォルトはオフ → UI が先に確認を促します。
 - **Allow Ollama API to evict admin-launched models** - Ollama 管理のモデルが利用できない場合のフォールバック。デフォルトはオフ。
 - **Allow OpenAI API to evict admin-launched models** - OpenAI API に Ollama と同様の LRU エビクションを許可。デフォルトはオフ。
 
@@ -71,7 +71,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 - 実行中のすべてのチャットインスタンスがカウントされます（管理 UI とプロキシ管理の両方）。
 - **スリープ中のインスタンスもカウントされます**（アイドル一時停止中もスロットの確保が継続します） - ただし、自身のモデルのためにスリープ中のインスタンスを起動することは、上限によってブロックされません。[負荷時にウェイク](CLUSTERING.md#waking-under-load)するキューグループのメンバーも同様です。
 - **Exclude from Max Models** がオン（起動フォーム）のインスタンスはカウントされず、エビクションされることもありません: 埋め込みモデル、意思決定モデル、常駐させるべき小型のモデルなど。**Embedding Model** をオンにするとこれも自動的にオンになり、トグルが存在する前に保存されたプリセットは Embedding Model 設定からこれを継承します。
-- `LLAMAMAN_MAX_MODELS=0` はエビクションを完全に無効化します。
+- モデル上限を `0` にすると退避は完全に無効になります。
 
 ## ダウンロード設定
 
@@ -84,23 +84,21 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="docker-image-management"></a>
 ## Docker イメージ管理
 
-**Settings → Docker Images**: 名前を指定して任意の llama.cpp イメージをプルし、古いローカルイメージを削除（アクティブな `LLAMA_IMAGE` では無効化され、コンテナが使用中のため Docker が拒否した場合はエラーを返却）、およびスケジュールに従ってノードの llama.cpp イメージ（`LLAMA_IMAGE` およびそこでプルされたすべてのイメージ）を自動更新（オプション）。プル行にはエンジンの選択があります: `STRATA_ENABLED` が有効な場合、*Strata* としてプルされたイメージは *Manage Strata images* に入ります（デフォルトの Strata ソースはありません。名前を入力してください）。**Pull repo & build latest** は、Strata リポジトリの最新コミット（GitHub の tarball、`STRATA_SRC_DIR` 内）をダウンロードし、Docker socket 経由で BuildKit を使用して `STRATA_BUILD_IMAGE` をビルドします。Strata 自身の自動更新は、プルされた Strata イメージを再プルし、リポジトリがダウンロードされていた場合は最新コミットを取得して変更があった場合（またはイメージがない場合）に再ビルドします。独自にリポジトリをダウンロードすることはありません。**Delete image & repo** は、プルされたイメージを実行するノードのために、ビルドされたイメージ（実行中のインスタンスが使用している間は拒否）とダウンロードされたリポジトリを削除します。Strata の起動は、ノード上に存在する場合は `STRATA_IMAGE` を使用し、存在しない場合はビルドされたイメージ、それもない場合はプルされたイメージを使用します。[Strata](STRATA.md) を参照してください。
+**Settings → Docker Images**: 任意の llama.cpp イメージを名前で pull し、古いローカルイメージを削除し（既定のイメージでは無効。コンテナが使用中で Docker が拒否した場合はエラー）、任意でノードの llama.cpp イメージ（既定のイメージとそこで pull したすべてのイメージ）をスケジュールで自動更新します。エンジンごとにカードがあり、イメージ、追加行、既定のイメージ、自動更新を備えます。Strata のカードは **Strata engine** がオンのときに表示されます（Strata の既定ソースはないので名前を入力します）。**Pull repo & build latest** は Strata リポジトリの最新コミット（GitHub の tarball）を `STRATA_SRC_DIR` にダウンロードし、Docker ソケット経由で BuildKit により *Built image name* をビルドします。Strata 自身の自動更新は、pull した Strata イメージを再 pull し、リポジトリがダウンロード済みなら最新コミットを取得して、変更があれば（またはイメージがなければ）再ビルドします。リポジトリを自分からダウンロードすることはありません。**Delete image & repo** は、pull したイメージで動くノード向けに、ビルドしたイメージ（稼働中のインスタンスが使用中なら拒否）とダウンロード済みリポジトリを削除します。Strata の起動には、ノード上にあれば **Default Strata image**、なければビルドしたイメージ、それもなければ pull したイメージが使われます。[Strata](STRATA.md) を参照。
 
 <a id="model-archive"></a>
 ## モデルアーカイブ
 
 *(オプトイン)* ホスト上で手動でファイルを移動する代わりに、UI からモデルを高速ストレージからセカンダリボリュームへ、またはその逆へと移動できます。
 
-アーカイブボリュームを llamaMan コンテナにマウントし、`ARCHIVE_DIR` に指定して**有効化**します:
+**有効化**: アーカイブボリュームを llamaMan コンテナの `/archive` にマウントします:
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-未設定の場合、この機能は非表示になります。llamaMan 自身がファイルを移動するため、`HOST_` パスは不要です。
+これだけです。`/archive` にマウントされたボリュームがあれば機能が有効になります（別のコンテナパスを使う場合のみ `ARCHIVE_DIR` を設定）。ない場合、機能は非表示です。llamaMan が自分でファイルを移動するため、`HOST_` パスは不要です。
 
 **使い方。**
 

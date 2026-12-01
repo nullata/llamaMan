@@ -3,9 +3,9 @@
 import hashlib
 import os
 
-from flask import Flask, jsonify, make_response, render_template
+from flask import Flask, jsonify, make_response, redirect, render_template
 
-from config import SECRET_KEY, SESSION_COOKIE_NAME, VERSION, logger
+from config import LLAMAMAN_NODE_NAME, SECRET_KEY, SESSION_COOKIE_NAME, VERSION, logger
 from core.migrations import run_pending_migrations
 from core.state import load_state
 from proxy import start_idle_proxy
@@ -23,6 +23,7 @@ import api.downloads as downloads
 import api.system_info as system_info
 import api.llamaman as llamaman
 import api.settings as settings
+import api.runtime_settings as runtime_settings_api
 import api.api_keys as api_keys
 import api.images as images
 import api.restore as restore
@@ -64,6 +65,7 @@ def create_app() -> Flask:
     application.register_blueprint(system_info.bp)
     application.register_blueprint(llamaman.bp)
     application.register_blueprint(settings.bp)
+    application.register_blueprint(runtime_settings_api.bp)
     application.register_blueprint(api_keys.bp)
     application.register_blueprint(images.bp)
     application.register_blueprint(restore.bp)
@@ -92,7 +94,7 @@ def create_app() -> Flask:
     # per-page version display) reads it without each route threading it in.
     @application.context_processor
     def _inject_version():
-        return {"llamaman_version": VERSION}
+        return {"llamaman_version": VERSION, "llamaman_node_name": LLAMAMAN_NODE_NAME}
 
     @application.route("/")
     def index():
@@ -102,9 +104,8 @@ def create_app() -> Flask:
 
     @application.route("/logging")
     def logging_page():
-        resp = make_response(render_template("logging.html"))
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
+        # Logging is a view inside the app now; keep old links working.
+        return redirect("/#/logging")
 
     @application.route("/health")
     def health():
@@ -141,6 +142,27 @@ try:
     _cleanup_archive_partials()
 except Exception as _e:
     logger.warning("archive partial cleanup failed: %s", _e)
+
+# Check the Docker network and published ports against this container.
+try:
+    from core.self_container import startup_checks as _container_checks
+    _container_checks()
+except Exception as _e:
+    logger.warning("container self-check failed: %s", _e)
+
+# Runtime settings still configured by environment variables (issue #124):
+# they work, but the environment route is deprecated - say which ones.
+try:
+    from core.runtime_settings import env_sourced as _env_sourced
+    _from_env = _env_sourced()
+    if _from_env:
+        logger.warning(
+            "These settings still come from environment variables: %s. Environment "
+            "configuration will be deprecated - save them in Settings to store them "
+            "in the %s backend instead.",
+            ", ".join(_from_env), "database" if os.environ.get("DATABASE_URL") else "JSON")
+except Exception as _e:
+    logger.warning("runtime settings check failed: %s", _e)
 
 # Start background health/download poller
 start_background_poller()

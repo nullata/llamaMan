@@ -39,12 +39,31 @@ except ImportError as e:  # keep the import block itself importable
 # %PDF- is the only mandatory prefix; the version digits vary (1.3..2.0).
 _PDF_MAGIC = b"%PDF-"
 
-# Cap concurrent rasterizations across the whole process. Tunable via the
-# LLAMAMAN_PDF_MAX_CONCURRENT env var (default 4); raise on beefy boxes with
-# PDF-heavy traffic, lower on tight ones. Independent of per-instance
-# RequestGate, which caps inference concurrency downstream.
-from config import LLAMAMAN_PDF_MAX_CONCURRENT
-_raster_sem = threading.BoundedSemaphore(LLAMAMAN_PDF_MAX_CONCURRENT)
+# Cap concurrent rasterizations across the whole process (Settings: "PDF pages
+# rasterized at once", default 4). Independent of per-instance RequestGate,
+# which caps inference concurrency downstream. The limit is read at each
+# acquire, so a change in Settings applies to the next page.
+class _RasterLimiter:
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._active = 0
+
+    def __enter__(self):
+        from core.runtime_settings import pdf_max_concurrent
+        with self._cond:
+            while self._active >= max(1, pdf_max_concurrent()):
+                self._cond.wait(timeout=1.0)
+            self._active += 1
+        return self
+
+    def __exit__(self, *exc):
+        with self._cond:
+            self._active -= 1
+            self._cond.notify()
+        return False
+
+
+_raster_sem = _RasterLimiter()
 
 
 class PDFError(Exception):

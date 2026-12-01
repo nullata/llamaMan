@@ -48,7 +48,7 @@ flowchart TB
 
 **感知队列的调度与跨节点工作窃取。** 当两个节点服务于同一个模型（或同一个 `share_queue_group` 别名）时，发往该名称的入站请求会被路由到当前处理中（in-flight）请求最少的清醒成员。健康成员优先，其次是仍在加载的成员，休眠成员排在所有清醒成员（包括回退成员）之后。如果选中的节点已饱和，其 `RequestGate` 仍会尝试将请求移交给在健康成员上有空闲槽位的对等节点，而不是直接排队。当分组持续饱和时，会提前唤醒一个休眠成员；参见[负载下唤醒](CLUSTERING.md#waking-under-load)。已停止的成员绝不会为了均衡负载而启动。
 
-**模型加载与 LRU 逐出。** `:42069` 兼容 proxy 按需自动启动模型。一旦达到 `LLAMAMAN_MAX_MODELS` 上限，最近最少使用的非管理员实例将被停止以腾出空间。休眠实例仍占用该配额槽位；空闲超时则是另一个独立维度。完整规则参见：[Model Eviction](MODELS.md#model-eviction)。
+**模型加载与 LRU 逐出。** `:42069` 兼容 proxy 按需自动启动模型。一旦达到 **Max models loaded at once** (Settings → Node & limits) 上限，最近最少使用的非管理员实例将被停止以腾出空间。休眠实例仍占用该配额槽位；空闲超时则是另一个独立维度。完整规则参见：[Model Eviction](MODELS.md#model-eviction)。
 
 **高弹性存储。** MariaDB 处于每个请求的关键路径上（认证过程每次调用都会读取设置与密钥）。位于 `DATA_DIR/db_mirror/` 的本地 JSON 镜像会对每个节点作用域的更新执行写透（write-through）；当熔断器打开时，读取操作会回退到该镜像，写入操作则被记录到日志中并在重新连接后重放。默认关闭，只需一项设置即可开启：[Surviving a database outage](CONFIGURATION.md#surviving-a-database-outage-local-mirror)。
 

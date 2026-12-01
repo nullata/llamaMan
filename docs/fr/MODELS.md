@@ -55,7 +55,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## Éviction de modèles
 
-`LLAMAMAN_MAX_MODELS` plafonne les modèles de **chat** concurrents via le proxy. Quand le plafond est plein et qu'un nouveau modèle de chat est demandé, le modèle de chat LRU est évincé :
+**Max models loaded at once** (Settings → Node & limits) plafonne les modèles de **chat** concurrents via le proxy. Quand le plafond est plein et qu'un nouveau modèle de chat est demandé, le modèle de chat LRU est évincé :
 
 | Lanceur | Évince | Ne peut pas évincer |
 |---|---|---|
@@ -65,7 +65,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 Trois interrupteurs sous **Settings → App Settings** assouplissent ces défauts :
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - éviction LRU silencieuse avant lancement (gérés par Ollama d'abord). Désactivé par défaut → l'UI demande d'abord.
+- **Enforce the model limit for admin UI launches** - éviction LRU silencieuse avant lancement (gérés par Ollama d'abord). Désactivé par défaut → l'UI demande d'abord.
 - **Allow Ollama API to evict admin-launched models** - repli quand aucun modèle géré par Ollama n'est disponible. Désactivé par défaut.
 - **Allow OpenAI API to evict admin-launched models** - accorde à l'API OpenAI la même éviction LRU qu'Ollama. Désactivé par défaut.
 
@@ -74,7 +74,7 @@ Autres détails :
 - Toutes les instances de chat en cours comptent (admin UI et gérées par proxy).
 - **Les instances endormies comptent quand même** (la réservation du slot persiste pendant la pause idle) - mais réveiller une instance endormie pour son propre modèle n'est jamais bloqué par le plafond. Cela inclut un membre de groupe de files qui se [réveille sous charge](CLUSTERING.md#waking-under-load).
 - Les instances avec **Exclude from Max Models** activé (formulaire de lancement) ne comptent pas et ne sont jamais évincées : modèles d'embedding, decision models, tout ce qui est petit et devrait rester actif. Activer **Embedding Model** l'active aussi, et les préréglages sauvegardés avant l'existence de l'interrupteur le déduisent de leur réglage Embedding Model.
-- `LLAMAMAN_MAX_MODELS=0` désactive entièrement l'éviction.
+- Une limite de modèles de `0` désactive complètement l'éviction.
 
 <a id="download-settings"></a>
 ## Réglages de téléchargement
@@ -88,23 +88,21 @@ Sous **Settings → Download Settings** :
 <a id="docker-image-management"></a>
 ## Gestion des images Docker
 
-**Settings → Docker Images** : tirez n'importe quelle image llama.cpp par nom, supprimez les vieilles images locales (désactivé pour la `LLAMA_IMAGE` active, et renvoie une erreur si Docker refuse parce qu'un conteneur l'utilise), et éventuellement auto-mettez à jour les images llama.cpp du node (`LLAMA_IMAGE` et chaque image tirée là) selon un calendrier. La ligne de pull a un sélecteur de moteur : avec `STRATA_ENABLED`, une image tirée en tant que *Strata* va dans *Manage Strata images* (il n'y a pas de source Strata par défaut ; tapez le nom). **Pull repo & build latest** télécharge le commit le plus récent du dépôt Strata (un tarball GitHub, dans `STRATA_SRC_DIR`) et construit `STRATA_BUILD_IMAGE` avec BuildKit via le socket Docker. L'auto-mise à jour propre à Strata re-tire les images Strata tirées et, quand le dépôt a été téléchargé, récupère son commit le plus récent et reconstruit s'il a changé (ou si l'image manque) ; elle ne télécharge jamais le dépôt d'elle-même. **Delete image & repo** supprime l'image construite (refusé tant qu'une instance en cours l'utilise) et le dépôt téléchargé, pour un node qui fait tourner une image tirée. Les lancements Strata utilisent `STRATA_IMAGE` quand elle est sur le node, sinon l'image construite, sinon une tirée. Voir [Strata](STRATA.md).
+**Settings → Docker Images** : télécharger n'importe quelle image llama.cpp par son nom, supprimer d'anciennes images locales (désactivé pour l'image par défaut ; renvoie une erreur si Docker refuse parce qu'un conteneur l'utilise) et, en option, mettre à jour automatiquement les images llama.cpp du nœud (l'image par défaut et chaque image téléchargée ici) selon un planning. Chaque moteur a sa propre carte avec ses images, une ligne d'ajout, son image par défaut et sa mise à jour automatique ; la carte Strata apparaît quand **Strata engine** est activé (il n'y a pas de source Strata par défaut ; tapez le nom). **Pull repo & build latest** télécharge le dernier commit du dépôt Strata (une archive GitHub, dans `STRATA_SRC_DIR`) et construit *Built image name* avec BuildKit via le socket Docker. La mise à jour automatique de Strata retélécharge les images Strata téléchargées et, si le dépôt a été téléchargé, récupère son dernier commit et reconstruit s'il a changé (ou si l'image manque) ; elle ne télécharge jamais le dépôt d'elle-même. **Delete image & repo** supprime l'image construite (refusé tant qu'une instance en cours l'utilise) et le dépôt téléchargé, pour un nœud qui utilise une image téléchargée. Les lancements Strata utilisent **Default Strata image** si elle est sur le nœud, sinon l'image construite, sinon une image téléchargée. Voir [Strata](STRATA.md).
 
 <a id="model-archive"></a>
 ## Archive de modèles
 
 *(opt-in)* Déplacez des modèles du stockage rapide vers un second volume et revenez-en depuis l'UI, au lieu de déplacer des fichiers à la main sur l'hôte.
 
-**Activez-le** en montant le volume d'archive dans le conteneur llamaMan et en pointant `ARCHIVE_DIR` dessus :
+**Activez-la** en montant le volume d'archive dans le conteneur llamaMan sur `/archive` :
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-Non défini, la fonctionnalité est masquée. llamaMan déplace les fichiers lui-même, donc aucun chemin `HOST_` n'est nécessaire.
+C'est tout : un volume monté sur `/archive` active la fonction (définissez `ARCHIVE_DIR` seulement pour un autre chemin dans le conteneur). Sans volume, la fonction est masquée. llamaMan déplace les fichiers lui-même, aucun chemin `HOST_` n'est donc nécessaire.
 
 **Utilisez-le.**
 

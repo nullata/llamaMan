@@ -107,9 +107,11 @@ function engineModelsFromSnapshot(node) {
 
 // Instance card helpers (used by renderInstances).
 function instanceEngineBadge(inst) {
-  if (!inst || !inst.engine || inst.engine === 'llamacpp') return '';
-  const label = inst.engine === 'strata' ? 'Strata' : inst.engine;
-  return ` <span class="badge badge-engine" title="Inference engine">${escHtml(label)}</span>`;
+  if (!inst) return '';
+  // Instances from before engines were recorded ran llama.cpp.
+  const engine = inst.engine || 'llamacpp';
+  const label = engine === 'llamacpp' ? 'llama.cpp' : engine === 'strata' ? 'Strata' : engine;
+  return ` <span class="badge badge-engine badge-engine-${escHtml(engine)}" title="Inference engine">${escHtml(label)}</span>`;
 }
 
 // A link under the model name to the server's own web page (llama-server's
@@ -410,7 +412,7 @@ async function renderStrataModelsList(force = true) {
     ? '<p class="text-meta">Model list read from the installed Strata image.</p>'
     : `<p class="text-meta">Built-in model list${src.error ? ` (${escHtml(src.error)})` : ''}.</p>`;
   list.innerHTML = source + (info.models || []).map(m => `
-    <div class="strata-model-row">
+    <div class="strata-model-row" data-search="${escHtml(`${m.title || ''} ${m.name || ''}`.toLowerCase())}">
       <div class="strata-model-main">
         <div class="name">${escHtml(m.title || m.name)}</div>
         <div class="strata-model-badges">
@@ -426,7 +428,31 @@ async function renderStrataModelsList(force = true) {
   list.querySelectorAll('.btn-strata-model-download').forEach(btn => {
     btn.addEventListener('click', () => downloadStrataModel(btn.dataset.model, btn));
   });
+  filterStrataModels();
 }
+
+// Client-side filter over the rendered rows; every word must match.
+function filterStrataModels() {
+  const list = document.getElementById('strata-models-list');
+  const input = document.getElementById('strata-models-search');
+  if (!list) return;
+  const words = (input?.value || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  list.querySelectorAll('.strata-model-row').forEach(row => {
+    const hit = words.every(w => (row.dataset.search || '').includes(w));
+    row.hidden = !hit;
+    if (hit) shown++;
+  });
+  let empty = list.querySelector('.strata-models-empty');
+  if (!empty) {
+    empty = document.createElement('p');
+    empty.className = 'text-meta strata-models-empty';
+    empty.textContent = 'No Strata models match.';
+    list.appendChild(empty);
+  }
+  empty.hidden = shown > 0 || !list.querySelector('.strata-model-row');
+}
+document.getElementById('strata-models-search')?.addEventListener('input', filterStrataModels);
 
 async function downloadStrataModel(modelId, btn) {
   if (btn) btn.disabled = true;
@@ -438,8 +464,15 @@ async function downloadStrataModel(modelId, btn) {
     });
     const data = await readApiResponse(res);
     if (res.ok) {
-      toast(`Downloading ${modelId} - progress in the Downloads panel`, 'success');
+      toast(`Downloading ${modelId}`, 'success');
       if (typeof pollDownloads === 'function') pollDownloads();
+      // Show it where it's tracked: the Downloads section of the Models page.
+      closeStrataModelsModal();
+      if (typeof gotoView === 'function') gotoView('models');
+      const body = document.querySelector('.collapsible-body[data-section="lib-downloads"]');
+      if (body && body.classList.contains('hidden') && typeof toggleSection === 'function') toggleSection('lib-downloads');
+      setTimeout(() => document.getElementById('lib-downloads-section')?.scrollIntoView({ behavior: 'smooth' }), 400);
+      return;
     } else {
       toast(`Download failed: ${data.error}`, 'error');
     }
@@ -451,8 +484,14 @@ async function downloadStrataModel(modelId, btn) {
 }
 
 function openStrataModelsModal() {
+  // The catalogue replaces the launcher on screen; the target node it lists
+  // for stays the launcher's.
+  if (typeof closeLauncher === 'function') closeLauncher();
+  const search = document.getElementById('strata-models-search');
+  if (search) search.value = '';
   document.getElementById('strata-models-modal')?.classList.add('open');
   renderStrataModelsList(true);
+  setTimeout(() => search?.focus(), 50);
 }
 
 function closeStrataModelsModal() {

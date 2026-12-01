@@ -124,6 +124,26 @@ MariaDB — также предпосылка для [Clustering](CLUSTERING.md)
 <a id="environment-variables"></a>
 ## Переменные окружения
 
+Обязательны только три: `LLAMAMAN_NODE_NAME`, `HOST_MODELS_DIR` и `HOST_LOGS_DIR`. Остальные имеют значения по умолчанию, определяются автоматически или задаются в приложении.
+
+### Перенесены в Settings
+
+Теперь они задаются в приложении. Каждая переменная действует, **пока значение не сохранено в Settings**; после этого сохранённое значение (бэкенд БД или JSON) имеет приоритет, а переменная игнорируется. Настройка их через окружение устарела и будет удалена - страницы Settings и стартовый лог перечисляют те, что ещё используются.
+
+| Переменная | Настройка | Область |
+|---|---|---|
+| `LLAMAMAN_MAX_MODELS` | Node & limits → Max models loaded at once (по умолчанию `1`) | на узел |
+| `GPU_TYPE` | Node & limits → GPU type | на узел |
+| `LLAMA_GPU_DEVICES` | Node & limits → GPUs instances may use | на узел |
+| `STRATA_ENABLED` | Node & limits → Strata engine | на узел |
+| `LLAMA_IMAGE` | Docker Images → Default llama.cpp image (пусто = по типу GPU) | на узел |
+| `STRATA_IMAGE` / `STRATA_BUILD_IMAGE` | Docker Images → Default Strata image / Built image name | на узел |
+| `LLAMAMAN_IDLE_TIMEOUT` | Node & limits → Idle timeout for API-loaded models | все узлы |
+| `HEALTH_CHECK_TIMEOUT` / `MODEL_LOAD_TIMEOUT` / `REQUEST_TIMEOUT` / `STRATA_LOAD_TIMEOUT` | Node & limits → таймауты | все узлы |
+| `LLAMAMAN_PDF_MAX_CONCURRENT` | Node & limits → PDF pages rasterized at once | все узлы |
+| `CLUSTER_NODE_ONLINE_WINDOW_S` | Node & limits → Node offline after | все узлы |
+| `STRATA_REPO` / `STRATA_REPO_REF` / `STRATA_WEB_HOSTS` | Docker Images → Strata | все узлы |
+
 ### Core
 
 | Переменная | По умолчанию | Описание |
@@ -135,32 +155,23 @@ MariaDB — также предпосылка для [Clustering](CLUSTERING.md)
 | `LOGS_DIR` | `/tmp/llama-logs` | Каталог логов инстансов и загрузок (путь в контейнере) |
 | `HOST_MODELS_DIR` | *(та же, что `MODELS_DIR`)* | **Хостовый** абсолютный путь тома моделей. Должен совпадать с левой стороной `-v /host/path:/models` — передаётся демону Docker при порождении контейнеров-соседей |
 | `HOST_LOGS_DIR` | *(тот же, что `LOGS_DIR`)* | Хостовый абсолютный путь тома логов. То же требование, что у `HOST_MODELS_DIR` |
-| `ARCHIVE_DIR` | *(не задана)* | Путь в контейнере, куда смонтирован архивный том (например `/archive`). Задание включает [Архив моделей](MODELS.md#model-archive); не задана — скрывает его |
-| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Пул публичных портов llama-server/прокси |
-| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Пул внутренних портов, используемый при включённом режиме прокси |
+| `ARCHIVE_DIR` | `/archive`, если смонтирован | Том, смонтированный в `/archive`, включает [архив моделей](MODELS.md#model-archive). Задавайте только для другого пути в контейнере |
+| `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Публичный пул портов инстансов. Инстансы за прокси llamaMan слушают эти порты **внутри контейнера llamaMan**, поэтому публикуйте их с этим диапазоном на стороне контейнера (например, `18000-18020:8000-8020`); стартовый лог предупреждает, если они не опубликованы |
+| `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Порты хоста, которые публикуют контейнеры llama-server, работающие за прокси. Меняйте, только если они конфликтуют с чем-то на хосте |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Порт Ollama-совместимого прокси |
-| `LLAMAMAN_MAX_MODELS` | `0` | Максимум одновременных chat-моделей через прокси (LRU-вытеснение; 0 = безлимит). Правила: [Вытеснение моделей](MODELS.md#model-eviction) |
-| `LLAMAMAN_IDLE_TIMEOUT` | `0` | Минуты idle-timeout для инстансов под управлением прокси (0 = отключено) |
-| `LLAMAMAN_PDF_MAX_CONCURRENT` | `4` | Максимум одновременных растеризаций PDF на весь процесс. Каждая растеризация запускает poppler и занимает несколько сотен МБ временной RAM на высоких DPI |
 | `SECRET_KEY` | *(авто)* | Flask-секрет сессии. При незаданном выводится из machine-id. Задайте для multi-replica развёртываний |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Имя сессионной cookie. Пространство имён, чтобы llamaman уживался с другими Flask-приложениями на том же хосте — cookie скоупятся по host+path, а не по порту |
 | `DATABASE_URL` | *(не задана)* | Строка подключения MariaDB/MySQL. Не задана = JSON-файлы |
 | `LLAMAMAN_DB_MIRROR` | *(не задана)* | Принудительно включает (`1`) / выключает (`0`) локальное зеркало БД, переопределяя поузловую настройку. Осмысленно только с `DATABASE_URL` |
-| `HEALTH_CHECK_TIMEOUT` | `3` | Таймаут в секундах health-проверок инстансов |
-| `MODEL_LOAD_TIMEOUT` | `300` | Сколько секунд ждать, пока модель станет healthy. Поднимите для очень больших моделей |
-| `REQUEST_TIMEOUT` | `300` | Таймаут **чтения** в секундах для исходящих запросов в llama-server, межузловой пересылки и ожиданий acquire гейта. **Не** регулирует время connect к пирам (отдельная граница в 5 с) |
 
 ### Docker / GPU
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
-| `LLAMA_IMAGE` | *(авто)* | Docker-образ llama.cpp для всех порождаемых контейнеров. Автовыбирается по определённому вендору GPU; задайте, чтобы закрепить версию/бэкенд |
-| `LLAMA_NETWORK` | `llamaman-net` | Docker-сеть для llamaman + всех контейнеров llama-server. Создаётся при отсутствии |
+| `LLAMA_NETWORK` | *(сеть этого контейнера)* | Сеть Docker, к которой подключаются контейнеры llama-server. Определяется по контейнеру llamaMan; задавайте только для переопределения (сеть, к которой контейнер не подключён, отмечается при старте) |
 | `LLAMA_CONTAINER_PREFIX` | `llamaman-` | Префикс имён порождаемых контейнеров llama-server |
 | `LLAMAMAN_IN_DOCKER` | *(авто)* | Работает ли сам llamaman в контейнере. Автоопределяется по маркер-файлам + cgroups. Задайте `true`/`false` для переопределения |
 | `LLAMA_HOST_ADDR` | `localhost` | Адрес хоста для доступа к опубликованным портам порождаемых контейнеров при bare-metal |
-| `GPU_TYPE` | *(авто)* | Переопределение определения вендора GPU: `cuda`, `rocm`, `intel` или `vulkan` (`vulkan` — только opt-in; выбирает `/dev/dri` + хостовые GID render/video и образ `server-vulkan`) |
-| `LLAMA_GPU_DEVICES` | *(все)* | Перечисленные через запятую индексы GPU, видимые всем порождаемым контейнерам (например `0,1,3`). Переопределение **GPU Devices** на инстанс имеет приоритет. Не поддерживается на Intel Arc |
 
 ### Strata
 
@@ -168,16 +179,9 @@ MariaDB — также предпосылка для [Clustering](CLUSTERING.md)
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
-| `STRATA_ENABLED` | `false` | Предлагать модели Strata на этом узле. Также нужен NVIDIA GPU или AMD GPU в режиме ROCm (`GPU_TYPE=cuda` / `rocm` или определён) |
-| `STRATA_IMAGE` | `strata:latest` | Предпочитаемый Strata-образ для запусков. Когда его нет на узле, используется собранный образ, затем подтянутый |
-| `STRATA_BUILD_IMAGE` | `strata:latest` | Тег, который собирает *Pull repo & build latest* |
 | `STRATA_DATA_VOLUME` | `llamaman-strata-data` | Именованный Docker-том, монтируемый в `/data` в каждом Strata-контейнере (файлы моделей, паки, MTP-слой, настройка по моделям; 70-120 ГБ на модель). Создаётся Docker при первом использовании |
 | `HOST_STRATA_DATA_DIR` | *(не задана)* | Хостовый путь для монтирования в `/data` вместо именованного тома. Имеет приоритет над `STRATA_DATA_VOLUME` |
-| `STRATA_LOAD_TIMEOUT` | `3600` | Секунды, которые запрос (или перезапуск) ждёт готовности Strata-инстанса. Много, потому что первый старт скачивает и готовит модель до открытия порта |
-| `STRATA_REPO` | `Niko1221/Strata` | GitHub-репозиторий (owner/name), который скачивает *Pull repo & build latest* |
-| `STRATA_REPO_REF` | `main` | Ветка, тег или коммит `STRATA_REPO` для сборки |
 | `STRATA_SRC_DIR` | `$DATA_DIR/engines/Strata` | Где хранится скачанный репозиторий (контекст сборки). Его коммит записывается рядом в `Strata.source.json` |
-| `STRATA_WEB_HOSTS` | *(не задана)* | Дополнительные имена хостов / IP (через запятую), по которым вы открываете собственный веб-апп Strata-инстанса (`http://<host>:<instance port>/`). Без API-ключа Strata отвергает chat-запросы со страниц на других именах; хост из `CLUSTER_ADVERTISE_URL` разрешён всегда. Применяется к инстансам, запускаемым после |
 
 <a id="clustering"></a>
 ### Кластеризация

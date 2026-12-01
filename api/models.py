@@ -17,6 +17,7 @@ from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
 from core.state import instances, instances_lock
 from storage import get_storage
+from core import runtime_settings as rs
 
 bp = Blueprint("models", __name__)
 
@@ -311,6 +312,7 @@ def get_gguf_metadata(filepath: str) -> dict:
             return None
 
     return {
+        "architecture": arch,
         "block_count": _intish(full.get(f"{arch}.block_count") if arch else None),
         "embedding_length": _intish(full.get(f"{arch}.embedding_length") if arch else None),
         "feed_forward_length": _intish(full.get(f"{arch}.feed_forward_length") if arch else None),
@@ -583,9 +585,8 @@ def api_models_delete():
 
     # Strata setups of the models it holds (read before the files go: an
     # unsplit GGUF may be told by its architecture); removed after it.
-    from config import STRATA_ENABLED
     strata_tags = set()
-    if STRATA_ENABLED:
+    if rs.strata_enabled():
         from core.strata_cleanup import model_files_under, tags_for_files
         strata_tags = tags_for_files(model_files_under(resolved))
 

@@ -363,7 +363,7 @@ class AvailabilityTests(unittest.TestCase):
             self.assertEqual(build_supported(vendor), ok, vendor)
 
     def test_load_timeout(self):
-        with patch("config.STRATA_LOAD_TIMEOUT", 4321):
+        with patch("core.runtime_settings.strata_load_timeout", return_value=4321):
             self.assertEqual(STRATA.load_timeout(), 4321)
             self.assertEqual(load_timeout_for({"model_path": QWEN, "config": {"engine": "strata"}}), 4321)
 

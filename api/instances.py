@@ -10,18 +10,16 @@ import requests as http_requests
 from flask import Blueprint, Response, jsonify, request
 
 from config import (
-    HEALTH_CHECK_TIMEOUT,
     INTERNAL_PORT_RANGE_END,
     INTERNAL_PORT_RANGE_START,
     LLAMA_CONTAINER_PORT,
     LLAMA_CONTAINER_PREFIX,
-    LLAMA_GPU_DEVICES,
-    LLAMAMAN_MAX_MODELS,
     LOGS_DIR,
     PORT_RANGE_END,
     PORT_RANGE_START,
     logger,
 )
+from core import runtime_settings as rs
 from core.gpu import get_vendor
 from core.helpers import (
     build_llama_cmd, ensure_docker_network, find_available_port,
@@ -84,6 +82,8 @@ def _public_instance(inst: dict) -> dict:
     server_port = inst.get("_internal_port") if inst.get("_internal_port") is not None else inst.get("port")
     if web_path and server_port is not None:
         d["web_ui"] = {"port": int(server_port), "path": web_path}
+    from proxy import inflight_count
+    d["in_flight"] = inflight_count(inst["id"])
     gate = get_gate(inst["id"])
     if gate:
         d["queue"] = {
@@ -236,9 +236,9 @@ def _would_ui_launch_exceed_limit(
     incoming_excluded: bool = False,
     exclude_instance_id: str | None = None,
 ) -> bool:
-    if LLAMAMAN_MAX_MODELS <= 0 or incoming_excluded:
+    if rs.max_models() <= 0 or incoming_excluded:
         return False
-    return _count_running_chat_instances(exclude_instance_id=exclude_instance_id) >= LLAMAMAN_MAX_MODELS
+    return _count_running_chat_instances(exclude_instance_id=exclude_instance_id) >= rs.max_models()
 
 
 def _get_lru_chat_instances(
@@ -266,14 +266,14 @@ def _evict_instances_for_ui_launch_if_needed(
     incoming_excluded: bool = False,
     exclude_instance_id: str | None = None,
 ) -> None:
-    if LLAMAMAN_MAX_MODELS <= 0 or incoming_excluded:
+    if rs.max_models() <= 0 or incoming_excluded:
         return
 
     total = _count_running_chat_instances(exclude_instance_id=exclude_instance_id)
-    if total < LLAMAMAN_MAX_MODELS:
+    if total < rs.max_models():
         return
 
-    to_free = total - LLAMAMAN_MAX_MODELS + 1
+    to_free = total - rs.max_models() + 1
     freed = 0
     for victim in _get_lru_chat_instances(
         exclude_instance_id=exclude_instance_id,
@@ -283,7 +283,7 @@ def _evict_instances_for_ui_launch_if_needed(
             break
         logger.info(
             "ui: evicting %s (port %d) to make room (%d/%d total, max %d)",
-            victim["model_name"], victim["port"], total - freed, total, LLAMAMAN_MAX_MODELS,
+            victim["model_name"], victim["port"], total - freed, total, rs.max_models(),
         )
         stop_instance_by_id(victim["id"])
         freed += 1
@@ -295,7 +295,7 @@ def wait_for_healthy(server_host: str, port: int, timeout: float = 120) -> bool:
         try:
             resp = http_requests.get(
                 f"http://{server_host}:{port}/health",
-                timeout=HEALTH_CHECK_TIMEOUT,
+                timeout=rs.health_check_timeout(),
             )
             if resp.json().get("status") == "ok":
                 return True
@@ -327,14 +327,14 @@ def _start_log_relay(container, log_file: str) -> threading.Thread:
 def _resolve_gpu_devices(per_instance: str | None) -> str:
     """Resolve effective GPU device string.
 
-    Priority: per-instance > global LLAMA_GPU_DEVICES > empty (all).
+    Priority: per-instance > global rs.gpu_devices() > empty (all).
     Returns a comma-separated string of device indices, or "" for all.
 
     The literal "all" (the UI placeholder text, which a user might type) is
     normalized to "" so it means all GPUs everywhere - both for device
     attachment and the instance card's GPU label.
     """
-    effective = (per_instance or LLAMA_GPU_DEVICES or "").strip()
+    effective = (per_instance or rs.gpu_devices() or "").strip()
     if effective.lower() == "all":
         return ""
     return effective
@@ -1371,7 +1371,7 @@ def api_instances_create():
         )
     elif _would_ui_launch_exceed_limit(incoming_excluded=incoming_excluded) and not confirm_overcommit:
         return jsonify({
-            "error": f"You're about to launch an instance beyond LLAMAMAN_MAX_MODELS={LLAMAMAN_MAX_MODELS}. Do you want to proceed?",
+            "error": f"You're about to launch an instance beyond the model limit ({rs.max_models()}). Do you want to proceed?",
             "confirm_required": True,
         }), 409
 
@@ -1435,6 +1435,18 @@ def api_instances_delete(inst_id):
     return jsonify({"status": "stopping"}), 202
 
 
+@bp.route("/api/instances/stop-all", methods=["POST"])
+def api_instances_stop_all():
+    """Stop every instance on this node that isn't already stopped or
+    stopping (the dashboard's per-node stop button; peers reach it through
+    the cluster proxy). Same non-blocking stop as DELETE /api/instances/<id>."""
+    with instances_lock:
+        ids = [i for i, inst in instances.items()
+               if inst.get("status") not in ("stopping", "stopped")]
+    stopping = [i for i in ids if stop_instance_async(i)]
+    return jsonify({"status": "stopping", "stopping": stopping, "count": len(stopping)}), 202
+
+
 @bp.route("/api/instances/<inst_id>/restart", methods=["POST"])
 def api_instances_restart(inst_id):
     body = request.get_json(silent=True) or {}
@@ -1465,7 +1477,7 @@ def api_instances_restart(inst_id):
         exclude_instance_id=inst_id,
     ) and not confirm_overcommit:
         return jsonify({
-            "error": f"You're about to launch an instance beyond LLAMAMAN_MAX_MODELS={LLAMAMAN_MAX_MODELS}. Do you want to proceed?",
+            "error": f"You're about to launch an instance beyond the model limit ({rs.max_models()}). Do you want to proceed?",
             "confirm_required": True,
         }), 409
 

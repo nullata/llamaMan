@@ -51,7 +51,7 @@ Cada instância expõe uma API compatível com OpenAI na porta atribuída. Quand
 | **Idle Timeout min** | `0` | - | Auto-dormir após N minutos ocioso. `0` = off. Atualizado ao vivo do preset (sem relançamento). Veja [Tempo ocioso (Idle Timeout)](#idle-timeout) |
 | **Max Concurrent** | `0` | - | Máximo de requisições de inferência em voo; o excedente enfileira. `0` = sem gate. Veja [Concorrência e enfileiramento](#concurrency--queueing) |
 | **Max Queue Depth** | `200` | - | Teto de fila antes do HTTP 429 |
-| **Exclude from Max Models** | off | - | Não conta para `LLAMAMAN_MAX_MODELS`, nunca desalojado. Veja [Desalojo de modelos](MODELS.md#model-eviction). Atualizado ao vivo do preset |
+| **Exclude from Max Models** | off | - | Não conta para **Max models loaded at once** (Settings → Node & limits), nunca desalojado. Veja [Desalojo de modelos](MODELS.md#model-eviction). Atualizado ao vivo do preset |
 
 **GPU Settings**
 
@@ -129,7 +129,7 @@ Ative o toggle **Image & PDF Input** para carregar o projetor multimodal de um m
 
 **Tetos por requisição:** `PDF DPI` (72-600, padrão 200) e `Max PDF Pages` (1-200, padrão 20). PDFs acima do teto retornam HTTP 400 em vez de serem truncados.
 
-**Concorrência de rasterização:** a renderização de PDF consome muita CPU e RAM e roda na thread do worker gunicorn antes de qualquer gate por instância. Um semáforo de todo o processo limita as rasterizações concorrentes; ajuste via `LLAMAMAN_PDF_MAX_CONCURRENT` (padrão 4).
+**Concorrência de rasterização:** a renderização de PDF consome muita CPU e RAM e roda na thread do worker gunicorn antes de qualquer gate por instância. Um semáforo de todo o processo limita as rasterizações concorrentes; ajuste via **PDF pages rasterized at once** (Settings → Node & limits) (padrão 4).
 
 ## Anti-Loop
 
@@ -190,4 +190,4 @@ Quando **Idle Timeout**, **Max Concurrent**, ou **Proxy Sampling Overrides** est
 
 Defina **Idle Timeout min** no formulário de lançamento (0 = desabilitado). Quando habilitado, após N minutos sem requisições o container llama-server é parado para liberar VRAM; a próxima requisição acorda um container novo com a mesma configuração. Os clientes veem a mesma porta com um atraso de cold-start. Um membro dormindo de um grupo de fila também pode acordar sem que nenhuma requisição chegue até ele, quando seu grupo continua saturado: veja [Acordar sob carga](CLUSTERING.md#waking-under-load).
 
-Para instâncias gerenciadas pelo proxy (OpenWebUI), use `LLAMAMAN_IDLE_TIMEOUT` em vez disso.
+Para instâncias gerenciadas pelo proxy (OpenWebUI), use **Idle timeout for API-loaded models** (Settings → Node & limits) em vez disso.

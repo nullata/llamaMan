@@ -52,7 +52,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="model-eviction"></a>
 ## 模型逐出
 
-`LLAMAMAN_MAX_MODELS` 限制通过 proxy 运行的并发 **chat** 模型数量。当达到上限且请求新的 chat 模型时，将逐出 LRU（最近最少使用）chat 模型：
+**Max models loaded at once** (Settings → Node & limits) 限制通过 proxy 运行的并发 **chat** 模型数量。当达到上限且请求新的 chat 模型时，将逐出 LRU（最近最少使用）chat 模型：
 
 | 启动来源 | 逐出对象 | 无法逐出 |
 |---|---|---|
@@ -62,7 +62,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 在 **Settings → App Settings** 下的三个开关可以放宽这些默认行为：
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - 在启动前静默执行 LRU 逐出（优先逐出 Ollama 管理的实例）。默认关闭 → UI 先弹窗提示。
+- **Enforce the model limit for admin UI launches** - 在启动前静默执行 LRU 逐出（优先逐出 Ollama 管理的实例）。默认关闭 → UI 先弹窗提示。
 - **Allow Ollama API to evict admin-launched models** - 当没有 Ollama 管理的模型可用时的回退方案。默认关闭。
 - **Allow OpenAI API to evict admin-launched models** - 赋予 OpenAI API 与 Ollama 相同的 LRU 逐出权限。默认关闭。
 
@@ -71,7 +71,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 - 所有运行中的 chat 实例均计入配额（包括管理 UI 和 proxy 管理的实例）。
 - **休眠实例仍计入配额**（槽位占用在空闲暂停期间依然保留）—— 但为休眠实例自身的模型唤醒它绝不会受到上限阻止。这也包括[负载下唤醒](CLUSTERING.md#waking-under-load)的队列分组成员。
 - 开启了 **Exclude from Max Models** 的实例（在启动表单中）不计入配额且永不被逐出：embedding 模型、决策模型，以及任何应当保持常驻的小型模型。开启 **Embedding Model** 会自动将其开启，而在该开关引入之前保存的预设会根据其 Embedding Model 设置自动继承。
-- `LLAMAMAN_MAX_MODELS=0` 会完全禁用逐出机制。
+- 模型上限为 `0` 时完全禁用驱逐。
 
 ## 下载设置
 
@@ -84,23 +84,21 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="docker-image-management"></a>
 ## Docker 镜像管理
 
-**Settings → Docker Images**：按名称拉取任何 llama.cpp 镜像，删除旧的本地镜像（对当前活动的 `LLAMA_IMAGE` 禁用，如果 Docker 因容器正在使用而拒绝则返回错误），并可按计划自动更新节点的 llama.cpp 镜像（`LLAMA_IMAGE` 以及在该界面拉取的每个镜像）。拉取行包含引擎选择：启用 `STRATA_ENABLED` 后，作为 *Strata* 拉取的镜像会归入 *Manage Strata images*（Strata 没有默认源；需输入名称）。**Pull repo & build latest** 会下载 Strata 仓库的最新 commit（GitHub tarball，下载至 `STRATA_SRC_DIR`），并通过 Docker socket 使用 BuildKit 构建 `STRATA_BUILD_IMAGE`。Strata 自身的自动更新会重新拉取已拉取的 Strata 镜像，且在已下载仓库的情况下获取其最新 commit 并在发生变更（或镜像缺失）时重新构建；它绝不会自动下载仓库。**Delete image & repo** 会删除构建的镜像（当运行中的实例正在使用时会被拒绝）以及已下载的仓库，适用于运行拉取镜像的节点。Strata 启动时若节点上存在 `STRATA_IMAGE` 则优先使用，否则使用构建的镜像，再否则使用拉取的镜像。参见 [Strata](STRATA.md)。
+**Settings → Docker Images**：按名称拉取任意 llama.cpp 镜像，删除旧的本地镜像（默认镜像不可删除；若容器正在使用导致 Docker 拒绝则返回错误），并可按计划自动更新节点的 llama.cpp 镜像（默认镜像以及在此拉取的所有镜像）。每个引擎有自己的卡片，包含其镜像、添加行、默认镜像和自动更新；**Strata engine** 开启时显示 Strata 卡片（Strata 没有默认来源，请输入名称）。**Pull repo & build latest** 将 Strata 仓库的最新提交（GitHub tarball）下载到 `STRATA_SRC_DIR`，并通过 Docker socket 用 BuildKit 构建 *Built image name*。Strata 自己的自动更新会重新拉取已拉取的 Strata 镜像；若仓库已下载，则获取其最新提交，在有变化（或镜像缺失）时重新构建；它从不自行下载仓库。**Delete image & repo** 删除构建的镜像（有运行中的实例使用时拒绝）和已下载的仓库，适用于运行拉取镜像的节点。Strata 启动时优先使用节点上的 **Default Strata image**，否则使用构建的镜像，再否则使用拉取的镜像。参见 [Strata](STRATA.md)。
 
 <a id="model-archive"></a>
 ## 模型归档
 
 *(可选功能)* 通过 UI 将模型从高速存储移至第二存储卷并可随时移回，无需在宿主机上手动移动文件。
 
-**启用方法：** 将归档卷挂载到 llamaMan 容器中并将 `ARCHIVE_DIR` 指向该目录：
+**启用方法**：将归档卷挂载到 llamaMan 容器的 `/archive`：
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-未设置时该功能保持隐藏。llamaMan 自身负责移动文件，因此无需配置 `HOST_` 路径。
+仅此而已：挂载在 `/archive` 的卷会启用该功能（仅在使用其他容器路径时设置 `ARCHIVE_DIR`）。没有挂载时该功能隐藏。llamaMan 自己移动文件，因此不需要 `HOST_` 路径。
 
 **使用方法。**
 

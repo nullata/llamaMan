@@ -11,6 +11,7 @@ captured before the move; tests/test_engines.py compares against it.
 """
 
 from core.engines.base import Engine
+from core import runtime_settings as rs
 
 
 class LlamaCppEngine(Engine):
@@ -36,8 +37,7 @@ class LlamaCppEngine(Engine):
         return "/"
 
     def default_image(self) -> str:
-        from config import LLAMA_IMAGE
-        return LLAMA_IMAGE
+        return rs.llama_image()
 
     def command(self, model_path: str, config: dict) -> list[str]:
         from core.helpers import build_llama_cmd

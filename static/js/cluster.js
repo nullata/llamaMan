@@ -54,6 +54,7 @@ async function loadClusterNodes() {
   window.__clusterActive = isClusterActive();
 
   renderClusterTab(data);
+  renderNodeMenu();
   populateNodeSelects();
   if (isClusterActive()) {
     renderClusterStats(nodes);
@@ -61,6 +62,67 @@ async function loadClusterNodes() {
     if (typeof renderModels === 'function') renderModels();
   }
 }
+
+// -------------------------------------------------------------------------
+// Header node menu: the cluster's nodes at a glance
+// -------------------------------------------------------------------------
+function renderNodeMenu() {
+  const menu = document.getElementById('node-menu');
+  const sep = document.getElementById('node-menu-sep');
+  if (!menu) return;
+  const cs = window.clusterState || {};
+  const active = isClusterActive();
+  menu.hidden = !active;
+  if (sep) sep.hidden = !active;
+  if (!active) return;
+
+  const nodes = cs.nodes || [];
+  const online = nodes.filter(n => n.online).length;
+  document.getElementById('node-menu-label').textContent =
+    `${online}/${nodes.length} node${nodes.length !== 1 ? 's' : ''}`;
+  const dot = document.getElementById('node-menu-dot');
+  if (dot) {
+    dot.className = `cluster-dot ${online === nodes.length ? 'cluster-dot-online'
+      : online ? 'cluster-dot-partial' : 'cluster-dot-offline'}`;
+  }
+
+  const panel = document.getElementById('node-menu-panel');
+  panel.innerHTML = nodes.map(n => {
+    const snap = n.snapshot || {};
+    const running = (snap.instances || []).filter(i => i.status !== 'stopped' && i.status !== 'sleeping').length;
+    const gpus = (snap.gpus || []).length;
+    const hb = (n.heartbeat_age_s != null) ? `${Math.max(0, Math.round(n.heartbeat_age_s))}s ago` : '';
+    const reach = (!n.is_self && n.online && !n.reachable)
+      ? '<span class="node-menu-warn" title="Not reachable over HTTP from this node">unreachable</span>' : '';
+    return `<div class="node-menu-item">
+      ${nodeOnlineDot(n)}
+      <div class="node-menu-main">
+        <div class="node-menu-name">${escHtml(n.node_name || '')}${n.is_self ? ' <span class="node-card-tag">this node</span>' : ''} ${reach}</div>
+        <div class="node-menu-sub">${escHtml(n.vendor || 'cpu')} · ${gpus} GPU${gpus !== 1 ? 's' : ''} · ${running} running${hb ? ` · ${n.online ? 'seen' : 'last seen'} ${hb}` : ''}</div>
+      </div>
+    </div>`;
+  }).join('') + `<a class="node-menu-foot" href="#/settings/cluster">Cluster settings</a>`;
+}
+
+(function bindNodeMenu() {
+  const btn = document.getElementById('btn-node-menu');
+  const panel = document.getElementById('node-menu-panel');
+  if (!btn || !panel) return;
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); setOpen(panel.hidden); });
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest('.node-menu-foot')) {
+      setOpen(false);
+    } else {
+      e.stopPropagation();
+    }
+  });
+  document.addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+})();
 
 // -------------------------------------------------------------------------
 // Node targeting - route a control call to a chosen node via the peer proxy
@@ -86,6 +148,7 @@ function selectedNodeValue(selectId) {
 function getLaunchNode() { return selectedNodeValue('f-node'); }
 function getImagesNode() { return selectedNodeValue('images-node'); }
 function getDownloadNode() { return selectedNodeValue('d-node'); }
+function getRuntimeNode() { return selectedNodeValue('runtime-node'); }
 
 function nodeNameById(nodeId) {
   const cs = window.clusterState || {};
@@ -108,7 +171,7 @@ function populateNodeSelects() {
   const active = isClusterActive();
   document.querySelectorAll('.node-select-row').forEach(row => { row.hidden = !active; });
   if (!active) return;
-  ['f-node', 'images-node', 'd-node'].forEach(id => {
+  ['f-node', 'images-node', 'd-node', 'runtime-node'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const prev = sel.value;
@@ -123,6 +186,7 @@ function populateNodeSelects() {
     else if (cs.self_id) sel.value = cs.self_id;
   });
   applyPendingLaunchNode();
+  document.dispatchEvent(new Event('cluster-nodes-updated'));
 }
 
 // Cross-node "Use" on a peer's completed download reloads with ?launch_node=<id>
@@ -168,37 +232,40 @@ function renderClusterTab(data) {
   if (selfCard && self) {
     selfCard.hidden = false;
     selfCard.innerHTML = `
-      <div class="cluster-self">
-        <div class="cluster-self-row"><span class="cluster-k">This node</span>
-          <strong>${escHtml(self.node_name || '')}</strong> ${nodeOnlineDot(self)}</div>
-        <div class="cluster-self-row"><span class="cluster-k">Advertise URL</span>
-          <code>${escHtml(self.advertise_url || '(not set)')}</code></div>
-        <div class="cluster-self-row"><span class="cluster-k">Vendor / image</span>
-          <span>${escHtml(self.vendor || 'cpu')} · <code>${escHtml(self.llama_image || '')}</code></span></div>
-        <div class="cluster-self-row"><span class="cluster-k">Node ID</span>
-          <code>${escHtml((self.node_id || '').slice(0, 12))}</code></div>
-      </div>`;
+      <section class="set-group">
+        <h4>This node</h4>
+        <div class="set-rows">
+          <div class="set-row"><div class="set-text"><span class="set-label">Name</span></div>
+            <div class="set-control"><strong>${escHtml(self.node_name || '')}</strong> ${nodeOnlineDot(self)}</div></div>
+          <div class="set-row"><div class="set-text"><span class="set-label">Advertise URL</span><p class="set-help">How the other nodes reach this one.</p></div>
+            <div class="set-control"><code class="set-code">${escHtml(self.advertise_url || '(not set)')}</code></div></div>
+          <div class="set-row"><div class="set-text"><span class="set-label">GPU vendor</span></div>
+            <div class="set-control">${escHtml(self.vendor || 'cpu')}</div></div>
+          <div class="set-row"><div class="set-text"><span class="set-label">Default image</span></div>
+            <div class="set-control"><code class="set-code">${escHtml(self.llama_image || '')}</code></div></div>
+        </div>
+      </section>`;
   }
 
   list.innerHTML = nodes.map(n => {
     const snap = n.snapshot || {};
     const instCount = (snap.instances || []).filter(i => i.status !== 'stopped' && i.status !== 'sleeping').length;
     // Prefer the DB-clock age (skew-proof) over a wall-clock timestamp.
-    const hb = (n.heartbeat_age_s != null)
-      ? `${Math.max(0, Math.round(n.heartbeat_age_s))}s ago`
-      : (n.last_heartbeat_at ? new Date(n.last_heartbeat_at).toLocaleTimeString() : '');
-    const selfTag = n.is_self ? '<span class="cluster-self-tag">this node</span>' : '';
-    return `
-      <div class="dl-item">
-        <div class="dl-item-top">
-          <span class="dl-item-name">${nodeOnlineDot(n)} <strong>${escHtml(n.node_name || '')}</strong> ${selfTag}</span>
-          <code class="list-meta-code" title="${escHtml(n.advertise_url || '')}">${escHtml(n.advertise_url || '(no url)')}</code>
-          <span class="list-meta-date">${escHtml(n.vendor || 'cpu')}</span>
-          <span class="list-meta-date">${instCount} running</span>
-          <span class="list-meta-date">${n.online ? 'heartbeat' : 'last seen'} ${escHtml(hb)}</span>
-          ${nodeReachBadge(n)}
-        </div>
-      </div>`;
+    const age = n.heartbeat_age_s;
+    const hb = age == null
+      ? (n.last_heartbeat_at ? new Date(n.last_heartbeat_at).toLocaleString() : '-')
+      : age < 90 ? `${Math.max(0, Math.round(age))}s ago`
+      : age < 5400 ? `${Math.round(age / 60)} min ago`
+      : age < 172800 ? `${Math.round(age / 3600)} h ago`
+      : `${Math.round(age / 86400)} days ago`;
+    const selfTag = n.is_self ? '<span class="node-card-tag">this node</span>' : '';
+    return `<div class="tbl-row tbl-nodes${n.online ? '' : ' is-offline'}">
+      <span class="tbl-name">${nodeOnlineDot(n)} ${escHtml(n.node_name || '')} ${selfTag}</span>
+      <code class="tbl-mono" title="${escHtml(n.advertise_url || '')}">${escHtml(n.advertise_url || '(no url)')}</code>
+      <span class="tbl-muted">${escHtml(n.vendor || 'cpu')}</span>
+      <span class="tbl-muted">${instCount}</span>
+      <span class="tbl-muted">${n.online ? '' : 'last seen '}${escHtml(hb)} ${nodeReachBadge(n)}</span>
+    </div>`;
   }).join('');
 }
 
@@ -215,48 +282,17 @@ function nodeOnlineDot(n) {
 function nodeReachBadge(n) {
   if (n.is_self || !n.online) return '';
   if (n.reachable) {
-    return `<span class="list-meta-date text-success" title="HTTP reachable from this node">&#10003; reachable</span>`;
+    return `<span class="node-reach is-ok" title="HTTP reachable from this node"><i class="fa-solid fa-check"></i></span>`;
   }
   const why = n.reach_error ? ` (${escHtml(n.reach_error)})` : '';
-  return `<span class="list-meta-date text-danger" title="Cross-node balancing & work-stealing cannot work until this is fixed${why}">&#10007; UNREACHABLE  no balancing/steal${why}</span>`;
+  return `<span class="node-reach is-bad" title="Not reachable over HTTP from this node: cross-node balancing and work-stealing can't work until this is fixed${why}"><i class="fa-solid fa-triangle-exclamation"></i> unreachable</span>`;
 }
 
 // -------------------------------------------------------------------------
 // Per-node System + GPU cards (reuses the single-node bar markup)
 // -------------------------------------------------------------------------
 function renderClusterStats(nodes) {
-  // The cluster setting "hide long-offline nodes from monitors" trims nodes silent
-  // past CLUSTER_STALE_HIDE_S from THESE resource cards only - they remain in the
-  // Settings > Cluster nodes list, in the node selectors, and routable. Self (the
-  // local node) is always shown.
-  const hideStale = !!document.getElementById('s-cluster-hide-offline-monitoring')?.checked;
-  const shown = hideStale
-    ? nodes.filter(n => n.is_self || nodeStaleSeconds(n) <= CLUSTER_STALE_HIDE_S)
-    : nodes;
-
-  const coresLabel = document.getElementById('system-cores');
-  if (coresLabel) coresLabel.textContent = `${shown.length} node${shown.length !== 1 ? 's' : ''}`;
-
-  const sysContainer = document.getElementById('system-info-bars');
-  if (sysContainer) {
-    sysContainer.innerHTML = shown.map(n => `
-      <div class="cluster-node-group">
-        <div class="cluster-node-head">${nodeOnlineDot(n)} <strong>${escHtml(n.node_name || '')}</strong>
-          ${clusterCoresLabel(n)}</div>
-        ${systemBarsHtml((n.snapshot || {}).system)}
-      </div>`).join('');
-  }
-
-  const gpuCard = document.getElementById('gpu-vram-card');
-  const gpuContainer = document.getElementById('gpu-vram-bars');
-  if (gpuCard) gpuCard.style.display = '';
-  if (gpuContainer) {
-    gpuContainer.innerHTML = shown.map(n => `
-      <div class="cluster-node-group">
-        <div class="cluster-node-head">${nodeOnlineDot(n)} <strong>${escHtml(n.node_name || '')}</strong></div>
-        ${gpuBarsHtml((n.snapshot || {}).gpus)}
-      </div>`).join('');
-  }
+  if (typeof renderDashNodes === 'function') renderDashNodes();
 }
 
 function clusterCoresLabel(n) {

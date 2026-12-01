@@ -3,129 +3,66 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Or run a published image instead of building: remove the build: block
+    # above and uncomment one image line (both registries get every release).
+    # image: nullata/llamaman:latest           # Docker Hub
+    # image: ghcr.io/nullata/llamaman:latest   # GitHub Container Registry
+    # pull_policy: always
     ports:
       # Management UI
       - "5000:5000"
       # Llamaman proxy (Ollama-compatible API for OpenWebUI)
       - "42069:42069"
-      # llama-server instance ports / per-instance idle proxy ports.
-      # Maps host:8000-8020 → llamaman container:9000-9020 to avoid conflicts
-      # with sibling llama-server containers that bind host:8000-8020 directly
-      # in non-proxy mode. Proxy-enabled instances use the 9000-9020 internal
-      # range and are reached via the Docker network, not these host bindings.
-      - "8000-8020:9000-9020"
+      # Instance ports for instances behind llamaMan's proxy (idle timeout,
+      # max concurrent, sampling overrides): the proxy listens inside this
+      # container on PORT_RANGE_START-END (8000-8020), so the container side
+      # must be that range. The host side is any free range that doesn't
+      # collide with ports the llama-server containers publish themselves
+      # (8000-8020 for plain instances, 9000-9020 behind the proxy).
+      - "18000-18020:8000-8020"
     volumes:
       - ./models:/models
       - ./data:/data
       - ./logs:/tmp/llama-logs
-      # Optional model archive volume (docs/en/MODELS.md, "Model Archive"); also
-      # set ARCHIVE_DIR=/archive below.
-      # - /mnt/user/backup/llms:/archive
-      # Docker socket - allows llamaman to spawn llama-server containers
+      # Docker socket - allows llamaman to start llama-server containers
       - /var/run/docker.sock:/var/run/docker.sock
-      # GPU monitoring (AMD + Intel Arc): exposes VRAM and utilization via sysfs.
+      # GPU monitoring (AMD + Intel Arc): VRAM and utilization via sysfs.
       # Safe to leave on NVIDIA hosts - it is ignored when pynvml is available.
       - /sys/class/drm:/sys/class/drm:ro
+      # Optional model archive (docs/en/MODELS.md, "Model Archive"): mounting
+      # a volume at /archive enables Archive / Restore in the model list.
+      # - /mnt/user/backup/llms:/archive
     environment:
-      - MODELS_DIR=/models
-      - DATA_DIR=/data
-      - LOGS_DIR=/tmp/llama-logs
-      # HOST_MODELS_DIR / HOST_LOGS_DIR must be the real paths on the Docker HOST.
-      # The Docker daemon uses these as bind-mount sources when spawning sibling
-      # llama-server containers, so they must resolve on the host, not inside
-      # the llamaman container.  Set these to match your volume source paths above.
+      # REQUIRED. A unique name for THIS deployment ("srv1", a hostname, ...).
+      # Everything this node stores is keyed by it: pick once, keep forever.
+      - LLAMAMAN_NODE_NAME=srv1
+      # REQUIRED. The host paths of the models and logs volumes above. The
+      # Docker daemon mounts them into the llama-server containers, so they
+      # must be paths on the host, not inside this container.
       - HOST_MODELS_DIR=./models
       - HOST_LOGS_DIR=./logs
-      - PORT_RANGE_START=8000
-      - PORT_RANGE_END=8020
-      - INTERNAL_PORT_RANGE_START=9000
-      - INTERNAL_PORT_RANGE_END=9020
-      - LLAMAMAN_MAX_MODELS=1
-      - LLAMAMAN_PROXY_PORT=42069
-      - LLAMAMAN_IDLE_TIMEOUT=0
-      - HEALTH_CHECK_TIMEOUT=3
-      - MODEL_LOAD_TIMEOUT=300
-      - REQUEST_TIMEOUT=300
-      # Docker-in-Docker settings
       #
-      # LLAMA_IMAGE: which llama.cpp image to use for spawned containers.
-      # Auto-selected from detected GPU vendor if not set.
-      #   NVIDIA:     ghcr.io/ggml-org/llama.cpp:server-cuda   (default)
-      #   AMD ROCm:   ghcr.io/ggml-org/llama.cpp:server-rocm
-      #   Intel Arc:  ghcr.io/ggml-org/llama.cpp:server-sycl
-      #   Vulkan:     ghcr.io/ggml-org/llama.cpp:server-vulkan (opt-in: set GPU_TYPE=vulkan)
-      #   CPU only:   ghcr.io/ggml-org/llama.cpp:server
-      - LLAMA_IMAGE=ghcr.io/ggml-org/llama.cpp:server-cuda
-      - LLAMA_NETWORK=llamaman-net
-      - LLAMA_CONTAINER_PREFIX=llamaman-
-      # REQUIRED. A unique string identifying THIS deployment. Any value works
-      # (a hostname, a uuid, "srv1", ...). It is the partition key for every
-      # instance/download/per-node setting in storage, so pick once and keep
-      # forever - changing it later orphans this node's existing state. The app
-      # refuses to start without it.
-      - LLAMAMAN_NODE_NAME=srv1
-      # How llamaman reaches spawned llama-server containers is auto-detected:
-      # in Docker it uses the Docker network (by container name); bare-metal it
-      # uses localhost on the published ports. Override only if detection is
-      # wrong for your runtime: LLAMAMAN_IN_DOCKER=true|false.
-      # - LLAMAMAN_IN_DOCKER=true
-      # GPU_TYPE: override GPU auto-detection ("cuda", "rocm", "intel",
-      # "vulkan" - opt-in only, never auto-detected).
-      # Leave unset to let llamaman probe the host automatically.
-      # - GPU_TYPE=cuda
-      # Restrict which GPUs are visible to all llama-server containers.
-      # Comma-separated indices, e.g. "0,1,3". Leave unset to expose all GPUs.
-      # - LLAMA_GPU_DEVICES=0,1,3
-      # Uncomment to set a fixed Flask session secret (required for multi-replica)
+      # Everything else - model limit, timeouts, GPU type and devices, default
+      # images, Strata - is set in the app: Settings -> Node & limits and
+      # Settings -> Docker Images. (The old environment variables for those
+      # still work until a value is saved there, but are deprecated.)
+      #
+      # Optional:
+      # Fixed session secret (otherwise derived from the machine id)
       # - SECRET_KEY=change-me-to-something-random
-      # Uncomment to use MariaDB/MySQL instead of JSON file storage
+      # MariaDB/MySQL instead of JSON files in ./data (required for clustering)
       # - DATABASE_URL=mysql+pymysql://llama:password@mariadb:3306/llamaman
-      #
-      # Model archive (optional): the container path of the archive volume
-      # mounted above. Enables Archive / Restore in the model list.
-      # - ARCHIVE_DIR=/archive
-      #
-      # Strata engine (optional, NVIDIA or AMD/ROCm) - see docs/en/STRATA.md.
-      # NVIDIA: Settings -> Docker Images -> build Strata from the repository,
-      # on this node. Or build it yourself in a clone of
-      # github.com/Niko1221/Strata: docker build -t strata .
-      # AMD: pull the published image for the card (gfx120x = RX 9000 / R9700,
-      # gfx110x = RX 7000, gfx1151 = Strix Halo).
-      # - STRATA_ENABLED=true
-      # - STRATA_IMAGE=strata:latest
-      # - STRATA_IMAGE=ghcr.io/niko1221/strata:latest-rocm-gfx120x
-      # Build source for the UI build: owner/name and ref (branch or commit;
-      # pin a commit for reproducibility) downloaded into STRATA_SRC_DIR.
-      # - STRATA_REPO=Niko1221/Strata
-      # - STRATA_REPO_REF=main
-      # - STRATA_SRC_DIR=/app/data/engines/Strata
-      # - STRATA_BUILD_IMAGE=strata:latest
-      # Named volume (default) or a host path mounted at /data in Strata
-      # containers; 70-120 GB per model.
-      # - STRATA_DATA_VOLUME=llamaman-strata-data
+      # Instance port range, if you change the mapping under ports: (container side)
+      # - PORT_RANGE_START=8000
+      # - PORT_RANGE_END=8020
+      # Strata data (70-120 GB per model): a host path instead of the named volume
       # - HOST_STRATA_DATA_DIR=/srv/strata-data
-      # - STRATA_LOAD_TIMEOUT=3600
-      # - STRATA_WEB_HOSTS=extra-host:port  (hosts added to Strata's Host/Origin
-      #   allowlist so its own web app chat works from the browser)
       #
-      # Clustering (optional) - run several llamaman deployments as one cluster.
-      # Off by default; single-node installs ignore all of these. The node's
-      # identity comes from LLAMAMAN_NODE_NAME above (required for all installs).
-      # Requirements: every node must share the SAME storage backend (point them
-      # all at the same DATABASE_URL above) and the SAME CLUSTER_SECRET. Nodes
-      # discover each other automatically through the shared registry, keyed by
-      # LLAMAMAN_NODE_NAME (which must be unique across the cluster).
+      # Clustering (optional): every node uses the same DATABASE_URL and the
+      # same CLUSTER_SECRET; nodes find each other through the database.
       # - CLUSTER_ENABLED=true
-      # Shared bearer token for all node-to-node calls. Use a long random value,
-      # identical on every node. Send it over a trusted network or behind TLS.
       # - CLUSTER_SECRET=change-me-to-a-long-shared-random-secret
-      # How peers reach THIS node's UI/API (a hostname/IP routable from the
-      # OTHER hosts, not localhost), e.g. http://srv1:5000.
-      # Needed only for cross-node ACTIONS - launching/pulling/downloading on
-      # this node from another node's UI, and shared-queue inference forwarded
-      # to this node. The shared-DB dashboard (seeing this node's stats and
-      # instances) works without it; a node with no advertise URL just shows up
-      # as view-only and is skipped as an inference target.
+      # How the other nodes reach this one (routable from them, not localhost):
       # - CLUSTER_ADVERTISE_URL=http://srv1:5000
     # NVIDIA native GPU monitoring (pynvml) - uncomment on NVIDIA hosts.
     # Grants the llamaman container read-only NVML access (no compute).

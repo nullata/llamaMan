@@ -5,45 +5,16 @@
 // -------------------------------------------------------------------------
 
 async function loadSystemInfo() {
-  // In cluster mode the System card is rendered per-node by cluster.js.
+  // In cluster mode every node's stats come from its snapshot (dashboard.js).
   if (window.__clusterActive) return;
   try {
-    const card = document.getElementById('system-info-card');
-    const container = document.getElementById('system-info-bars');
-    if (!card || !container) return;
     const res = await apiFetch('/api/system-info', pollOpts());
     const d = await res.json();
     if (d.error) return;
-
-    const coresLabel = document.getElementById('system-cores');
-    coresLabel.textContent = `${d.cpu_cores} cores`;
-
-    const cpuPct = Math.round(d.cpu_percent);
-    const ramPct = Math.round(d.ram_percent);
-    const cpuColor = cpuPct > 90 ? 'var(--red)' : cpuPct > 70 ? 'var(--yellow)' : 'var(--green)';
-    const ramColor = ramPct > 90 ? 'var(--red)' : ramPct > 70 ? 'var(--yellow)' : 'var(--green)';
-
-    const ramUsedGB = (d.ram_used_mb / 1024).toFixed(1);
-    const ramTotalGB = (d.ram_total_mb / 1024).toFixed(1);
-
-    container.innerHTML = `
-      <div class="gpu-bar-row">
-        <span class="gpu-bar-label">CPU</span>
-        <div class="gpu-bar-track">
-          <div class="gpu-bar-fill" style="width:${cpuPct}%;background:${cpuColor};"></div>
-        </div>
-        <span class="gpu-bar-text">${cpuPct}%</span>
-      </div>
-      <div class="gpu-bar-row">
-        <span class="gpu-bar-label">RAM</span>
-        <div class="gpu-bar-track">
-          <div class="gpu-bar-fill" style="width:${ramPct}%;background:${ramColor};"></div>
-        </div>
-        <span class="gpu-bar-text">${ramUsedGB} / ${ramTotalGB} GB (${ramPct}%)</span>
-      </div>
-    `;
+    window._localSystem = d;
+    if (typeof renderDashNodes === 'function') renderDashNodes();
   } catch (e) {
-    // hide on error
+    // keep the last values
   }
 }
 
@@ -109,68 +80,19 @@ async function loadStorageStatus() {
 // GPU VRAM indicator
 // -------------------------------------------------------------------------
 async function loadGpuInfo() {
-  // In cluster mode the GPU card is rendered per-node by cluster.js.
+  // In cluster mode every node's GPUs come from its snapshot (dashboard.js).
   if (window.__clusterActive) return;
   try {
-    const card = document.getElementById('gpu-vram-card');
-    const container = document.getElementById('gpu-vram-bars');
-    if (!card || !container) return;
     const res = await apiFetch('/api/gpu-info', pollOpts());
     const data = await res.json();
-
-    if (!data.gpus || data.gpus.length === 0) {
-      card.style.display = 'none';
-      showGpuWarning();
-      return;
-    }
-
-    hideGpuWarning();
-    container.innerHTML = '';
-
-    data.gpus.forEach(gpu => {
-      const vramPct = Math.round((gpu.memory_used_mb / gpu.memory_total_mb) * 100);
-      const vramColor = vramPct > 90 ? 'var(--red)' : vramPct > 70 ? 'var(--yellow)' : 'var(--green)';
-      const corePct = gpu.utilization_pct ?? 0;
-      const coreColor = corePct > 90 ? 'var(--red)' : corePct > 70 ? 'var(--yellow)' : 'var(--green)';
-      const tempVal = Number.isFinite(gpu.temperature_c) ? gpu.temperature_c : null;
-      const tempColor = tempVal == null ? 'var(--muted)'
-        : tempVal >= 85 ? 'var(--red)'
-        : tempVal >= 75 ? 'var(--yellow)'
-        : 'var(--muted)';
-      const tempHtml = tempVal == null
-        ? '<span class="gpu-bar-temp" style="color:var(--muted);">-</span>'
-        : `<span class="gpu-bar-temp" style="color:${tempColor};">${tempVal}&deg;C</span>`;
-      const row = document.createElement('div');
-      row.className = 'gpu-bar-row';
-      row.innerHTML = `
-        <div class="gpu-bar-label-col" title="${escHtml(gpu.name)}">
-          <span class="gpu-bar-label">GPU ${gpu.index}</span>
-          ${tempHtml}
-        </div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:0.75em;width:3em;color:var(--muted);">core</span>
-            <div class="gpu-bar-track" style="flex:1;">
-              <div class="gpu-bar-fill" style="width:${corePct}%;background:${coreColor};"></div>
-            </div>
-            <span class="gpu-bar-text" style="width:3.5em;">${corePct}%</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:0.75em;width:3em;color:var(--muted);">VRAM</span>
-            <div class="gpu-bar-track" style="flex:1;">
-              <div class="gpu-bar-fill" style="width:${vramPct}%;background:${vramColor};"></div>
-            </div>
-            <span class="gpu-bar-text" style="width:3.5em;">${gpu.memory_used_mb} / ${gpu.memory_total_mb} MB</span>
-          </div>
-        </div>
-      `;
-      container.appendChild(row);
-    });
+    window._localGpus = data.gpus || [];
+    if (window._localGpus.length) hideGpuWarning();
+    else showGpuWarning();
   } catch (e) {
-    const card = document.getElementById('gpu-vram-card');
-    if (card) card.style.display = 'none';
+    window._localGpus = [];
     showGpuWarning();
   }
+  if (typeof renderDashNodes === 'function') renderDashNodes();
 }
 function showGpuWarning() {
   const warning = document.getElementById('gpu-warning');
@@ -556,7 +478,7 @@ async function loadHuggingFaceTokens() {
   if (!list) return;
 
   if (huggingFaceTokens.length === 0) {
-    list.innerHTML = '<div class="list-empty-state">No Hugging Face tokens saved.</div>';
+    list.innerHTML = '<div class="tbl-empty">No tokens yet - add one below.</div>';
     return;
   }
 
@@ -568,14 +490,12 @@ async function loadHuggingFaceTokens() {
           : token.created_at).toLocaleDateString()
       : '';
     const item = document.createElement('div');
-    item.className = 'dl-item';
+    item.className = 'tbl-row';
     item.innerHTML = `
-      <div class="dl-item-top">
-        <span class="dl-item-name"><strong>${escHtml(token.name)}</strong></span>
-        <code class="list-meta-code">${escHtml(token.preview)}</code>
-        <span class="list-meta-date">${escHtml(created)}</span>
-        <button class="btn-xs danger btn-hf-token-delete" data-id="${token.id}"><i class="fa-solid fa-trash"></i> Delete</button>
-      </div>
+      <span class="tbl-name">${escHtml(token.name)}</span>
+      <code class="tbl-mono">${escHtml(token.preview)}</code>
+      <span class="tbl-muted">${escHtml(created)}</span>
+      <span class="ic-actions pill-group"><button class="ic-btn ic-btn-danger btn-hf-token-delete" data-id="${token.id}" title="Delete token" aria-label="Delete token"><i class="fa-solid fa-trash"></i></button></span>
     `;
     list.appendChild(item);
   });
@@ -647,7 +567,7 @@ async function loadApiKeys() {
     const res = await apiFetch('/api/api-keys');
     const keys = await res.json();
     if (keys.length === 0) {
-      list.innerHTML = '<div class="list-empty-state">No API keys yet. API is open to all requests.</div>';
+      list.innerHTML = '<div class="tbl-empty">No API keys yet - the API is open to all requests.</div>';
       return;
     }
     list.innerHTML = '';
@@ -658,14 +578,12 @@ async function loadApiKeys() {
             : k.created_at).toLocaleDateString()
         : '';
       const item = document.createElement('div');
-      item.className = 'dl-item';
+      item.className = 'tbl-row';
       item.innerHTML = `
-        <div class="dl-item-top">
-          <span class="dl-item-name"><strong>${escHtml(k.name)}</strong></span>
-          <code class="list-meta-code">${escHtml(k.prefix)}</code>
-          <span class="list-meta-date">${date}</span>
-          <button class="btn-xs danger btn-ak-delete" data-id="${k.id}"><i class="fa-solid fa-trash"></i> Revoke</button>
-        </div>
+        <span class="tbl-name">${escHtml(k.name)}</span>
+        <code class="tbl-mono">${escHtml(k.prefix)}…</code>
+        <span class="tbl-muted">${date}</span>
+        <span class="ic-actions pill-group"><button class="ic-btn ic-btn-danger btn-ak-delete" data-id="${k.id}" title="Revoke key" aria-label="Revoke key"><i class="fa-solid fa-trash"></i></button></span>
       `;
       list.appendChild(item);
     });
@@ -834,7 +752,8 @@ function renderEngineImages(engineImages) {
   if (!img) return;
   const pulledBox = document.getElementById('strata-pulled-list');
   if (pulledBox) {
-    pulledBox.innerHTML = (img.pulled || []).map(p => imageRowHtml(p, 'strata', p.name === img.default_image)).join('');
+    pulledBox.innerHTML = (img.pulled || []).map(p => imageRowHtml(p, 'strata', p.name === img.default_image)).join('')
+      || '<div class="list-empty-state">No pulled Strata images - add one below, or build one from the repository.</div>';
     bindImageRowButtons(pulledBox);
   }
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
@@ -890,11 +809,22 @@ function showStrataBuildState(state) {
   }
 }
 
+// A reply from the images node, which may be a peer on an older llamaMan: a
+// 404/405 there is its HTML error page, not JSON - say what it means.
+async function imagesNodeJson(res) {
+  if (res && (res.status === 404 || res.status === 405)
+      && !(res.headers.get('content-type') || '').includes('application/json')) {
+    const name = (typeof nodeNameById === 'function' && nodeNameById(getImagesNode())) || 'This node';
+    return { error: `${name} runs an older llamaMan without this feature - update it to use this` };
+  }
+  return readApiResponse(res);
+}
+
 async function pollStrataBuild() {
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/status');
     if (!res || !res.ok) return;
-    const state = await res.json();
+    const state = await imagesNodeJson(res);
     showStrataBuildState(state);
     if (state.status === 'fetching' || state.status === 'building') return;
     clearInterval(_strataBuildInterval);
@@ -911,7 +841,7 @@ async function startStrataBuild() {
   if (!ok) return;
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'POST' });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Strata build failed: ${data.error}`, 'error');
       return;
@@ -929,7 +859,7 @@ async function deleteStrataBuild() {
   if (!ok) return;
   try {
     const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'DELETE' });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Delete failed: ${data.error}`, 'error');
       return;
@@ -991,7 +921,7 @@ async function strataCleanup(apply) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apply }),
     });
-    const data = await res.json();
+    const data = await imagesNodeJson(res);
     if (!res.ok) {
       toast(`Strata data: ${data.error}`, 'error');
       return;
@@ -1033,25 +963,20 @@ async function saveStrataImageSettings() {
 // One tracked image's row (llama.cpp's list and Strata's pulled list).
 function imageRowHtml(img, engine, isDefault) {
   const digestShort = img.digest ? img.digest.replace('sha256:', '').slice(0, 12) : '-';
-  const sizeMb = img.size_mb ? `${img.size_mb} MB` : '-';
+  const size = img.size_mb ? (img.size_mb >= 1024 ? `${(img.size_mb / 1024).toFixed(1)} GB` : `${img.size_mb} MB`) : '-';
   const pulledAt = img.last_pulled_at ? new Date(img.last_pulled_at * 1000).toLocaleString() : 'Never';
-  const presentBadge = img.present
-    ? '<span class="badge badge-ok">local</span>'
-    : '<span class="badge badge-warn">not pulled</span>';
-  const defaultBadge = isDefault ? '<span class="badge badge-info">default</span>' : '';
-  return `<div class="dl-item">
-    <div class="dl-item-top">
-      <span class="dl-item-name"><strong>${escHtml(img.name)}</strong> ${defaultBadge} ${presentBadge}</span>
-      <code class="list-meta-code" title="${escHtml(img.digest || '')}">${escHtml(digestShort)}</code>
-      <span class="list-meta-date">${escHtml(sizeMb)}</span>
-      <span class="list-meta-date">pulled: ${escHtml(pulledAt)}</span>
-      <button class="btn-xs btn-image-pull" data-image="${escHtml(img.name)}" data-engine="${engine}">
-        <i class="fa-solid fa-arrow-down"></i> Pull
-      </button>
-      <button class="btn-xs danger btn-image-delete" data-image="${escHtml(img.name)}" title="Delete (blocked while a running instance uses it)">
-        <i class="fa-solid fa-trash"></i>
-      </button>
-    </div>
+  const badges = (isDefault ? '<span class="img-badge is-default">Default</span>' : '')
+    + (img.present ? '<span class="img-badge is-local">Local</span>' : '<span class="img-badge is-missing">Not pulled</span>');
+  const pullLabel = img.present ? 'Pull again (update)' : 'Pull';
+  return `<div class="img-row${img.present ? '' : ' is-missing'}">
+    <span class="img-name"><span class="img-name-text" title="${escHtml(img.name)}">${escHtml(img.name)}</span>${badges}</span>
+    <code class="img-digest" title="${escHtml(img.digest || '')}">${escHtml(digestShort)}</code>
+    <span class="img-size">${escHtml(size)}</span>
+    <span class="img-when">${escHtml(pulledAt)}</span>
+    <span class="ic-actions pill-group">
+      <button class="ic-btn btn-image-pull" data-image="${escHtml(img.name)}" data-engine="${engine}" title="${pullLabel}" aria-label="${pullLabel}"><i class="fa-solid ${img.present ? 'fa-rotate' : 'fa-arrow-down'}"></i></button>
+      <button class="ic-btn ic-btn-danger btn-image-delete" data-image="${escHtml(img.name)}" title="Delete (blocked while a running instance uses it)" aria-label="Delete image"><i class="fa-solid fa-trash"></i></button>
+    </span>
   </div>`;
 }
 
@@ -1084,7 +1009,7 @@ async function loadImages() {
     updateImagePullPlaceholder();
 
     if (!data.images || data.images.length === 0) {
-      list.innerHTML = '<div class="list-empty-state">No images tracked yet.</div>';
+      list.innerHTML = '<div class="list-empty-state">No images yet - add one below.</div>';
     } else {
       list.innerHTML = data.images.map(img => imageRowHtml(img, 'llamacpp', img.name === data.current_image)).join('');
       bindImageRowButtons(list);
@@ -1301,12 +1226,29 @@ if (btnRestoreModelsJson && fileRestoreModels) {
   });
 }
 
+// Strata's own add row (the llama.cpp card has the original one).
+const btnStrataPullByName = document.getElementById('btn-strata-pull-by-name');
+if (btnStrataPullByName) btnStrataPullByName.addEventListener('click', () => {
+  const input = document.getElementById('strata-pull-name');
+  const name = input ? input.value.trim() : '';
+  if (!name) { toast('Enter an image name first', 'error'); return; }
+  triggerImagePull(name, 'strata');
+  if (input) input.value = '';
+});
+['f-image-pull-name', 'strata-pull-name'].forEach(id => {
+  document.getElementById(id)?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById(id === 'f-image-pull-name' ? 'btn-pull-by-name' : 'btn-strata-pull-by-name')?.click();
+    }
+  });
+});
+
 const btnPullByName = document.getElementById('btn-pull-by-name');
 if (btnPullByName) btnPullByName.addEventListener('click', () => {
   const input = document.getElementById('f-image-pull-name');
   const name = input ? input.value.trim() : '';
   if (!name) { toast('Enter an image name first', 'error'); return; }
-  const engineSel = document.getElementById('f-image-pull-engine');
-  triggerImagePull(name, engineSel ? engineSel.value : 'llamacpp');
+  triggerImagePull(name, 'llamacpp');
   if (input) input.value = '';
 });

@@ -11,7 +11,7 @@
 <a id="getting-started"></a>
 ## Начало работы
 
-**1. Достаньте образ.** Для AMD см. [AMD (ROCm)](#amd-rocm) ниже. Для NVIDIA (хосту нужен NVIDIA драйвер **580+**, т.е. CUDA 13, и NVIDIA Container Toolkit). После включения Strata (шаг 2) либо подтяните доверенный по имени в **Settings → Docker Images** (движок *Strata* в строке pull), либо воспользуйтесь **Manage Strata images → Pull repo & build latest**, что скачивает репозиторий в `STRATA_SRC_DIR` и собирает `STRATA_BUILD_IMAGE` через Docker-сокет для GPU-поколений узла (считываются из драйвера; всех поддерживаемых, если это не удаётся), либо соберите вручную:
+**1. Достаньте образ.** Для AMD см. [AMD (ROCm)](#amd-rocm) ниже. Для NVIDIA (хосту нужен NVIDIA драйвер **580+**, т.е. CUDA 13, и NVIDIA Container Toolkit). После включения Strata (шаг 2) либо подтяните доверенный по имени в **Settings → Docker Images** (движок *Strata* в строке pull), либо воспользуйтесь **Pull repo & build latest**, что скачивает репозиторий в `STRATA_SRC_DIR` и собирает **Built image name** через Docker-сокет для GPU-поколений узла (считываются из драйвера; всех поддерживаемых, если это не удаётся), либо соберите вручную:
 
 ```bash
 git clone https://github.com/Niko1221/Strata && cd Strata
@@ -21,7 +21,7 @@ docker build -t strata --build-arg CUDA_ARCHITECTURES=89 .      # RTX 40 only (f
 
 ### AMD (ROCm)
 
-Upstream публикует по одному ROCm-образу на семейство GPU. Подтяните образ для своей карты в **Settings → Docker Images** (движок *Strata*) или задайте его как `STRATA_IMAGE`:
+Upstream публикует по одному ROCm-образу на семейство GPU. Подтяните образ для своей карты в **Settings → Docker Images** (движок *Strata*) или задайте его как **Default Strata image**:
 
 | Карта | Образ |
 |---|---|
@@ -29,13 +29,13 @@ Upstream публикует по одному ROCm-образу на семей�
 | Серия RX 7000 (RDNA 3) | `ghcr.io/niko1221/strata:latest-rocm-gfx110x` |
 | Ryzen AI Max "Strix Halo" (Radeon 8060S) | `ghcr.io/niko1221/strata:latest-rocm-gfx1151` |
 
-- Узел должен работать в режиме ROCm: определён по AMD-карте или `GPU_TYPE=rocm`. С `GPU_TYPE=vulkan` Strata отклоняется, потому что режим Vulkan не пробрасывает `/dev/kfd`. Задайте `GPU_TYPE=rocm` и тогда, когда рядом с AMD-картой стоит Intel iGPU.
+- Узел должен работать в режиме ROCm: определён по AMD-карте или **GPU type** `rocm` (Settings → Node & limits). С **GPU type** `vulkan` Strata отклоняется, потому что режим Vulkan не пробрасывает `/dev/kfd`. Задайте **GPU type** `rocm` и тогда, когда рядом с AMD-картой стоит Intel iGPU.
 - *Pull repo & build latest* скрыт на AMD-узлах: Dockerfile репозитория собирает только CUDA-движок.
 - Один образ содержит одно семейство GPU, поэтому узлу с картами двух семейств (например, RX 7900 XTX + RX 9070) нужно закрепить **GPU Devices** за одним семейством.
 - У RX 6000 (RDNA 2) и 780M нет опубликованного образа, они не поддерживаются.
 - Пока не проверено на AMD-железе; пожалуйста, сообщайте, что работает.
 
-**2. Включите** на узле llamaMan: `STRATA_ENABLED=true` (см. [Strata variables](CONFIGURATION.md#strata)). Settings → Docker Images тогда покажет *Manage Strata images*: подтянутые Strata-образы, собранный (скачанные и собранные коммиты, кнопка сборки) и их автообновление. Форма запуска предложит Strata, как только один из них окажется на узле.
+**2. Включите** на узле llamaMan: включите **Strata engine** в **Settings → Node & limits**. Затем Settings → Docker Images показывает карточку Strata: загруженные образы Strata, собранный (скачанный и собранный коммиты, кнопка сборки) и их автообновление. Форма запуска предлагает Strata, как только один из них есть на узле.
 
 **3. Запуск.** Библиотека моделей получает по одной виртуальной записи на семейство × размер: `strata/qwen-Q2_0`, `strata/qwen-IQ2_XS`, `strata/qwen-IQ3_XXS`, `strata/qwen-IQ3_S`, `strata/swift-IQ2_XS`, `strata/swift-IQ3_XXS`, `strata/coder-IQ1_M`, `strata/unsloth-UD-Q4_K_XL` *(experimental)*, `strata/unsloth-UD-IQ4_XS`, `strata/qwen36-UD-Q4_K_XL`, `strata/qwen36-UD-Q6_K_XL`, `strata/qwen36-Q8_0`. Каждая — отдельный инстанс и контейнер, поэтому переключение моделей работает как у llama.cpp: запустите или разбудите другой инстанс, с обычными правилами [вытеснения](MODELS.md#model-eviction) (Strata-инстанс — одна chat-модель). Записи также появляются в `/api/tags` и `/v1/models`, и запросы могут использовать id (`strata/qwen-IQ2_XS`, любой регистр, `:tag` игнорируется) или собственное обслуживаемое имя Strata (`qwen3.8-flash-next-iq2_xs`).
 
@@ -93,9 +93,9 @@ Strata запускает Inkling-2-Mini от Thinking Machines (26.4B-A3.4B) н
 - **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) выключен по умолчанию начиная со Strata 0.2.17. Выбранный ранг (7 — это «On» в Strata) ускоряет декодирование, но ответы немного отличаются от полной модели. Значение записывается в run config модели при каждом запуске, поэтому его изменение не требует нового setup. Для Qwen3.6-35B-A3B не предлагается.
 - **Новый пин Coder (0.2.17).** Strata теперь закрепляет для модели Coder новый шард 1 IQ1_M того же размера, что и старый. Скачанный ранее через llamaMan Coder продолжает работать, но setup сообщает «not the published file» и использует старые веса. Чтобы перейти на новую сборку, удалите папку модели в `MODELS_DIR/strata/`, скачайте её заново и перезапустите.
 - **Настройки запекаются в setup Strata.** Context / image input / KV / Low-RAM / закрепление GPU записываются по моделям на томе данных. llamaMan помнит настройки, с которыми каждая модель последний раз стала healthy, и передаёт `REINSTALL=1` только при их изменении (файлы переиспользуются).
-- **Idle timeout** работает (сон останавливает контейнер; следующий запрос будит), но холодный старт занимает минуты, и будящий запрос ждёт (`STRATA_LOAD_TIMEOUT`).
+- **Idle timeout** работает (сон останавливает контейнер; следующий запрос будит), но холодный старт занимает минуты, и будящий запрос ждёт (**Strata load timeout**, Settings → Node & limits).
 - **Один инстанс на Strata-модель на узел** (инстансы одной модели делят её setup на томе).
-- **Только NVIDIA или AMD (ROCm).** Опция недоступна, с указанием причины, на Intel / Vulkan / CPU узлах и когда `STRATA_ENABLED` выкл. В кластере каждый узел рекламирует свои движки, поэтому Strata-модели предлагают только способные узлы.
+- **Только NVIDIA или AMD (ROCm).** Опция недоступна, с указанием причины, на Intel / Vulkan / CPU узлах и когда **Strata engine** (Settings → Node & limits) выкл. В кластере каждый узел рекламирует свои движки, поэтому Strata-модели предлагают только способные узлы.
 - llamaMan в bare-metal режиме обращается к Strata так же, как к llama-server (опубликованный порт на `LLAMA_HOST_ADDR`).
 
 ---
@@ -134,11 +134,11 @@ core/engines/
 
   | | |
   |---|---|
-  | image | `STRATA_IMAGE` (иначе собранный, затем подтянутый Strata-образ) |
+  | image | **Default Strata image** (Settings → Docker Images) (иначе собранный, затем подтянутый Strata-образ) |
   | command | нет (entrypoint читает только переменные окружения) |
   | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `ROUTE_TAIL_SKIP` (семейства Flash-Next; записывается в `env` run config как `STRATA_ROUTE_TAIL_SKIP`), `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`? (только семейства с собственным путём; запросы одновременно; setup Inkling-2-Mini также получает его как `--parallel`) |
   | ulimits | `memlock=-1` |
-  | GPU | NVIDIA `device_requests`, а на AMD `/dev/kfd` + `/dev/dri`, render/video GID хоста и `ROCR_VISIBLE_DEVICES` (`gpu_devices` / `LLAMA_GPU_DEVICES`) |
+  | GPU | NVIDIA `device_requests`, а на AMD `/dev/kfd` + `/dev/dri`, render/video GID хоста и `ROCR_VISIBLE_DEVICES` (`gpu_devices` / **GPUs instances may use** (Settings → Node & limits)) |
   | mounts | том данных → `/data`; логи; `MODELS_DIR/strata/<tag>[/<SIZE>]` → `/data/models/<SIZE>` (`<family>-<SIZE>` для не-qwen; чувствительная к регистру папка шардов setup.py) (rw), когда llamaMan держит полные шарды, а также однофайловая модель, запущенная из библиотеки, как бы она ни называлась |
   | mem_limit | из System Memory Limit (принудительно `LOW_RAM=on`) |
   | network / ports / labels | как для llama-server (`llamaman-net`, `8080 → host port`, `llamaman.*`) |
@@ -192,7 +192,7 @@ core/engines/
 - **Запуск отвергается, пока llamaMan ещё скачивает эту модель**, чтобы контейнер не скачал её второй раз в свой
   том.
 - **Предварительно скачанные шарды пропускают provenance проверки обновлений.** Закреплённый файл нельзя "обновить" до `main` репозитория.
-- **Виртуальные модели перечисляются только там, где могут работать** (`STRATA_ENABLED` плюс NVIDIA или ROCm GPU): в `/api/models`,
+- **Виртуальные модели перечисляются только там, где могут работать** (**Strata engine**, Settings → Node & limits плюс NVIDIA или ROCm GPU): в `/api/models`,
   `/api/tags`, `/v1/models` и разрешении имён. Сканы обновлений и кластерный снимок моделей остаются только по файлам. Пиры
   узнают доступность движков из `snapshot.system.engines` (вложены в `system`, поэтому старые пиры их игнорируют).
 - **Стадия загрузки** берётся из последних 64 КБ лога контейнера: заголовки setup `=== Step N ===`, строка прогресса
@@ -221,7 +221,7 @@ core/engines/
   не использует и не управляет им. Его idle-unload функция не используется; сон llamaMan вместо этого останавливает контейнер.
 - Смена настройки, записываемой в setup, перезапускает проход setup Strata при следующем старте (файлы переиспользуются).
 - Первый старт может длиться дольше таймаута самого HTTP-клиента (Open WebUI и другие). llamaMan продолжает ждать до
-  `STRATA_LOAD_TIMEOUT`, но клиент может сдаться первым. Предварительно скачайте, или запустите один раз из UI, прежде чем открывать его клиентам.
+  **Strata load timeout** (Settings → Node & limits), но клиент может сдаться первым. Предварительно скачайте, или запустите один раз из UI, прежде чем открывать его клиентам.
 - Каталог (семейства, размеры, закрепленные ревизии, имена файлов) — зеркало `setup.py` Strata. Новое upstream-семейство
   или размер требует парной правки в `core/engines/strata.py`.
 
@@ -234,10 +234,10 @@ core/engines/
 1. **Сборка:** `git clone https://github.com/Niko1221/Strata && cd Strata && docker build -t strata .`. Опционально
    добавьте `--build-arg CUDA_ARCHITECTURES=<your arch>`. Или, после шага 2, Settings → Docker Images → *Manage Strata
    images* → **Pull repo & build latest** Собирает только для GPU-поколений этого узла.
-2. **Включение:** задайте `STRATA_ENABLED=true` и перезапустите llamaMan.
+2. **Включение:** включите **Strata engine** в **Settings → Node & limits** (перезапуск не нужен).
    - `GET /api/engines` показывает strata `available: true`, с его моделями (12 во встроенном списке).
    - Settings → Docker Images → *Manage Strata images* показывает `strata:latest` как **local**.
-3. **Гейтинг:** на узле без NVIDIA и без ROCm GPU (или с `GPU_TYPE=intel` / `vulkan`) Strata-модели не
+3. **Гейтинг:** на узле без NVIDIA и без ROCm GPU (или с **GPU type** `intel` / `vulkan` (Settings → Node & limits)) Strata-модели не
    перечисляются, а `POST /api/instances` для `/strata/qwen-IQ2_XS` возвращает 400 с причиной.
 4. **Запуск из UI:** выберите `strata/qwen-IQ2_XS`.
    - Поля только для llama.cpp скрыты, секция Strata показана, и Max Concurrent зафиксирован на 1.

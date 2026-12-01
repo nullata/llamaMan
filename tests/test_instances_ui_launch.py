@@ -46,7 +46,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         storage.get_settings.return_value = {"admin_ui_enforce_max_models": False}
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["chat"] = {
                     "id": "chat",
@@ -71,7 +71,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 409)
         data = resp.get_json()
         self.assertTrue(data["confirm_required"])
-        self.assertIn("LLAMAMAN_MAX_MODELS=1", data["error"])
+        self.assertIn("the model limit (1)", data["error"])
         launch_mock.assert_not_called()
 
     @patch("api.instances.stop_instance_by_id")
@@ -89,7 +89,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         }, None)
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["older"] = {
                     "id": "older",
@@ -130,7 +130,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         }, None)
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["chat"] = {
                     "id": "chat",
@@ -160,3 +160,40 @@ class InstancesUiLaunchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopAllInstancesTests(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.app.register_blueprint(instances_api.bp)
+        self.client = self.app.test_client()
+        with instances_lock:
+            self._saved_instances = {inst_id: dict(inst) for inst_id, inst in instances.items()}
+            instances.clear()
+            for inst_id, status in (("a", "healthy"), ("b", "starting"), ("c", "sleeping"),
+                                    ("d", "stopping"), ("e", "stopped")):
+                instances[inst_id] = {"id": inst_id, "status": status, "config": {}}
+
+    def tearDown(self):
+        with instances_lock:
+            instances.clear()
+            instances.update(self._saved_instances)
+
+    @patch("api.instances.stop_instance_async", return_value=True)
+    def test_stops_every_instance_not_already_stopping(self, stop_mock):
+        resp = self.client.post("/api/instances/stop-all")
+
+        self.assertEqual(resp.status_code, 202)
+        self.assertEqual(sorted(resp.get_json()["stopping"]), ["a", "b", "c"])
+        self.assertEqual(sorted(c.args[0] for c in stop_mock.call_args_list), ["a", "b", "c"])
+
+    @patch("api.instances.stop_instance_async", return_value=True)
+    def test_nothing_running_is_a_no_op(self, stop_mock):
+        with instances_lock:
+            for inst in instances.values():
+                inst["status"] = "stopped"
+
+        resp = self.client.post("/api/instances/stop-all")
+
+        self.assertEqual(resp.get_json()["count"], 0)
+        stop_mock.assert_not_called()

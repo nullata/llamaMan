@@ -16,10 +16,10 @@ llamaMan 自体には推論コードも GPU への依存関係もありません
 
 ## 機能
 
-- **ユニバーサル GPU イメージ** - NVIDIA、AMD (ROCm)、Intel Arc、CPU を単一のフローでサポート。ハードウェアベンダーを自動検出（`GPU_TYPE=vulkan` によるオプトインで Vulkan も利用可能）
+- **ユニバーサル GPU イメージ** - NVIDIA、AMD (ROCm)、Intel Arc、CPU を単一のフローでサポート。ハードウェアベンダーを自動検出（**GPU type** `vulkan`, Settings → Node & limits によるオプトインで Vulkan も利用可能）
 - **モデルライブラリ + ダウンローダー** - 速度制限、レジューム（中断再開）、自動リトライ、アトミックな再プルを伴う再公開検出に対応して Hugging Face からプル
 - **ワンクリック起動 + プリセット** - llama.cpp のすべての調整パラメータ（投機的デコード、MoE オフロード、KV キャッシュ量子化、mmproj、PDF 入力…）を第一級の UI フィールドとして用意。再起動が不要なフィールドはプリセットのリアルタイム更新に対応
-- **`:42069` での Ollama + OpenAI プロキシ** - Open WebUI にそのまま組み込み可能。モデルをオンデマンドで自動起動し、`LLAMAMAN_MAX_MODELS` 到達後は LRU でエビクション
+- **`:42069` での Ollama + OpenAI プロキシ** - Open WebUI にそのまま組み込み可能。モデルをオンデマンドで自動起動し、**Max models loaded at once** (Settings → Node & limits) 到達後は LRU でエビクション
 - **画像および PDF 入力** - `--mmproj` によるビジョンモデル対応。PDF をページ単位でラスタライズ
 - **インスタンス監視** - GPU ごとの VRAM、コンテナの CPU/RAM、インスタンスごとの TTFT / スループット / レイテンシ
 - **認証** - ユーザーアカウント、API キー（Bearer トークン）、エンドポイントごとの認証切り替えトグル
@@ -43,27 +43,19 @@ llamaMan 自体には推論コードも GPU への依存関係もありません
 - `HOST_MODELS_DIR` / `HOST_LOGS_DIR` に、ボリュームマウントの背後にある**実際のホストパス**を設定します（llamaMan は兄弟コンテナを生成する際にこれらを Docker デーモンに渡します）。
 - `LLAMAMAN_NODE_NAME`（サンプルの compose では `srv1`。**組み込みのデフォルト値はありません** - これがないとアプリの起動が拒否されます）は**すべてのインストールで必須**です - このデプロイの保存された状態のパーティションキーとなります。一度決めたら保持してください（後で変更すると保存された状態が孤立します）。
 
-お使いの GPU に適した llama.cpp イメージをプルして起動します:
-
-| GPU | `LLAMA_IMAGE` |
-|---|---|
-| NVIDIA | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
-| AMD (ROCm) | `ghcr.io/ggml-org/llama.cpp:server-rocm` |
-| Intel Arc | `ghcr.io/ggml-org/llama.cpp:server-sycl` |
-| Vulkan (AMD/Intel フォールバック) | `ghcr.io/ggml-org/llama.cpp:server-vulkan` (`GPU_TYPE=vulkan` を設定) |
-| CPU のみ | `ghcr.io/ggml-org/llama.cpp:server` |
+起動します:
 
 ```bash
-docker pull <LLAMA_IMAGE>          # from the table above
-# For non-CUDA: also set LLAMA_IMAGE=... in docker-compose.yml
 docker compose up --build
 ```
+
+llamaMan は GPU を検出し、対応する llama.cpp イメージ（CUDA、ROCm、SYCL、CPU）を選びます。別のイメージに固定する場合や Vulkan を使う場合は、**Settings → Docker Images** と **Settings → Node & limits** で設定します。compose の変更は不要です。
 
 NVIDIA ネイティブ VRAM 監視を行う場合は、`docker-compose.yml` 内の `deploy.resources.reservations` のコメントアウトも解除してください。
 
 - **管理 UI**: <http://localhost:5000>（`/setup` で管理者を作成）
 - **Ollama 互換 API**: <http://localhost:42069>
-- **llama-server インスタンスポート**: 8000-8020
+- **llama-server インスタンスポート**: 8000-8020（サンプルの compose では、llamaMan のプロキシ配下のインスタンスにはホストポート 18000-18020 で接続します）
 
 > **セキュリティに関する注意:** マウントされた `/var/run/docker.sock` は、コンテナにホスト上の Docker に対する完全な制御権を与えます。Docker ソケットへのアクセスに関する標準的な安全上の影響が適用されます。
 
@@ -86,7 +78,7 @@ open-webui:
 
 Open WebUI は `/api/tags` 経由でモデルを一覧表示します（**Display Name** を設定していない限り GGUF ファイル名語幹で表示）。モデルを選択すると自動的に起動し、正常（healthy）になるまで待機してからプロキシ転送します。生の量子化ファイル名の代わりにわかりやすい名前を表示するには、モデルごとに **Display Name** を設定してください。
 
-> **上限に関する注意点:** サンプルの compose には `LLAMAMAN_MAX_MODELS=1` が設定されています。上限が設定されている場合、満杯になると Ollama 接続は LRU モデルをエビクションしますが、OpenAI 接続（`OPENAI_API_BASE_URLS`）はデフォルトで **503** を返します - どちらかのパスを選択するか、上限を引き上げてください。ルール: [モデルのエビクション](MODELS.md#model-eviction)
+> **上限に関する注意点:** モデル上限の既定値は 1 です（**Settings → Node & limits**）。上限が設定されている場合、満杯になると Ollama 接続は LRU モデルをエビクションしますが、OpenAI 接続（`OPENAI_API_BASE_URLS`）はデフォルトで **503** を返します - どちらかのパスを選択するか、上限を引き上げてください。ルール: [モデルのエビクション](MODELS.md#model-eviction)
 
 問題が発生した場合は、後述の [トラブルシューティング](#トラブルシューティング) で初回のよくある失敗事例をカバーしています。
 
@@ -160,17 +152,18 @@ flowchart LR
 | [REST API](API.md) | コアエンドポイント: インスタンス、ダウンロード、プリセット、設定、リクエストログ、起動リクエスト本文の特殊動作 |
 | [トラブルシューティング](TROUBLESHOOTING.md) | 完全な「症状 → 解決策」対応表 |
 
-## 環境変数
+## 最小 compose 構成
 
-初日に使用する主要な変数（完全なリファレンス: [環境変数](CONFIGURATION.md#environment-variables)）:
+必須の変数は 3 つです。それ以外は既定値があるか、アプリ内で設定します:
 
-| 変数名 | デフォルト値 | 説明 |
-|---|---|---|
-| `LLAMAMAN_NODE_NAME` | *(必須)* | 一意で安定した識別子 - 一度決めたら保持してください |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | *(= コンテナパス)* | ボリュームマウントの背後にある実際のホストパス |
-| `LLAMA_IMAGE` | *(自動)* | llama.cpp イメージ。GPU ベンダーから自動選択、固定する場合に設定。サンプルの compose は `server-cuda` を固定 - NVIDIA 以外の GPU では変更してください |
-| `LLAMAMAN_MAX_MODELS` | `0` | プロキシ経由の最大同時チャットモデル数（LRU エビクション、0 = 無制限）。サンプルの compose では `1` に設定 |
-| `DATABASE_URL` | *(未設定)* | MariaDB/MySQL 接続文字列。未設定 = JSON ファイル |
+| 変数 | 説明 |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | このデプロイの一意で不変の名前。一度決めたら変えないでください |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | モデルとログのボリュームの実際のホストパス（Docker デーモンが llama-server コンテナにマウントします） |
+
+任意: `DATABASE_URL`（JSON ファイルの代わりに MariaDB）、`SECRET_KEY`、クラスタ用の `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL`。Docker ネットワークとアーカイブボリュームはコンテナから検出されます。
+
+モデル上限、各種タイムアウト、GPU の種類とデバイス、既定のイメージ、Strata のオプションは **Settings → Node & limits** と **Settings → Docker Images** に移りました。旧環境変数は Settings で値を保存するまで有効ですが、非推奨です。まだ使われているものは UI と起動ログに表示されます。完全なリファレンス:[環境変数](CONFIGURATION.md#environment-variables)。
 
 ## トラブルシューティング
 
@@ -183,7 +176,7 @@ flowchart LR
 | GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認 |
 | OpenWebUI にモデルが表示されない | `OLLAMA_BASE_URL=http://llamaman:42069` を確認。`/api/tags` がモデルを返すか確認 |
 | OpenWebUI で 401 が発生する | `require_auth` が有効（デフォルト）。API キーを作成し、OpenWebUI で `OPENAI_API_KEYS` を設定 |
-| モデル満杯時に OpenAI クライアントで 503 が発生する | `LLAMAMAN_MAX_MODELS` の上限に達しており、OpenAI API はデフォルトでエビクションを実行できません。上限を引き上げるか、エビクショントグルを有効にしてください: [モデルのエビクション](MODELS.md#model-eviction) |
+| モデル満杯時に OpenAI クライアントで 503 が発生する | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API はデフォルトでエビクションを実行できません。上限を引き上げるか、エビクショントグルを有効にしてください: [モデルのエビクション](MODELS.md#model-eviction) |
 | ポートの競合 | フォームが未使用のポートを自動提案します。必要に応じて調整してください |
 
 完全な対応表: [トラブルシューティング](TROUBLESHOOTING.md)

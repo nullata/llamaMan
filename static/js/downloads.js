@@ -29,8 +29,14 @@ function closeDownloadModal() {
   document.getElementById('dl-form-status').textContent = '';
 }
 
+// The launcher library's download button: close the launcher and go to the
+// Models page, where the new download shows up, then open the form.
 const btnOpenDownload = document.getElementById('btn-open-download');
-if (btnOpenDownload) btnOpenDownload.addEventListener('click', openDownloadModal);
+if (btnOpenDownload) btnOpenDownload.addEventListener('click', () => {
+  if (typeof closeLauncher === 'function') closeLauncher();
+  if (typeof gotoView === 'function') gotoView('models');
+  openDownloadModal();
+});
 
 const btnCloseDownload = document.getElementById('btn-close-download');
 if (btnCloseDownload) btnCloseDownload.addEventListener('click', closeDownloadModal);
@@ -69,13 +75,9 @@ if (downloadForm) downloadForm.addEventListener('submit', async (e) => {
       closeDownloadModal();
       document.getElementById('download-form').reset();
       await pollDownloads();
-      // Expand downloads panel if collapsed
-      const panel = document.getElementById('downloads-panel');
-      const hdr = document.getElementById('dl-section-toggle');
-      if (panel && hdr) {
-        panel.classList.remove('hidden');
-        hdr.classList.remove('collapsed');
-      }
+      // Make sure the Downloads section on the Models page is expanded.
+      const body = document.querySelector('.collapsible-body[data-section="lib-downloads"]');
+      if (body && body.classList.contains('hidden') && typeof toggleSection === 'function') toggleSection('lib-downloads');
     } else {
       toast(`Download failed: ${data.error}`, 'error');
       status.textContent = '';
@@ -123,195 +125,174 @@ async function pollDownloads() {
   } catch (e) { /* ignore */ }
 }
 
-function createDownloadItem(dl) {
-  const item = document.createElement('div');
-  item.className = 'dl-item';
-  item.dataset.id = dl.id;
-  item.innerHTML = `
-    <div class="dl-item-top">
-      <span class="dl-item-name"></span>
-      <span class="dl-status"></span>
-    </div>
-    <div class="dl-item-actions"></div>
-  `;
-  return item;
+// -------------------------------------------------------------------------
+// Rendering: every .dl-list on the page (the Models page lists everything;
+// the dashboard's has data-active-only and lists transfers in flight).
+// Model archive moves (archive.js) are listed with the downloads.
+// -------------------------------------------------------------------------
+const DL_ACTIVE = ['downloading', 'queued', 'moving', 'paused'];
+const dlIsActive = (d) => DL_ACTIVE.includes(d.status);
+const DL_STATUS_LABEL = {
+  downloading: 'Downloading', queued: 'Queued', moving: 'Moving', paused: 'Paused',
+  completed: 'Done', failed: 'Failed', cancelled: 'Cancelled',
+};
+
+function dlBytes(n) {
+  if (!n) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
 }
 
-function updateDownloadItem(item, dl) {
-  if (dl._archive && typeof updateArchiveItem === 'function') {
-    updateArchiveItem(item, dl);
-    return;
-  }
-  item.dataset.id = dl.id;
+function dlEta(remaining, speed) {
+  if (!speed || speed <= 0 || remaining <= 0) return '';
+  const s = Math.round(remaining / speed);
+  if (s < 60) return `${s}s left`;
+  if (s < 3600) return `${Math.round(s / 60)} min left`;
+  return `${(s / 3600).toFixed(1)} h left`;
+}
 
-  const label = dl.filename ? dl.filename : dl.repo_id.split('/').pop();
-  const top = item.querySelector('.dl-item-top');
-  let spinner = top.querySelector('.spinner');
-  if (dl.status === 'downloading') {
-    if (!spinner) {
-      spinner = document.createElement('span');
-      spinner.className = 'spinner';
-      top.prepend(spinner);
-    }
-  } else if (spinner) {
-    spinner.remove();
+// {pct, text} for the progress line, or null when there is nothing to show.
+function dlProgress(dl) {
+  const p = dl._archive
+    ? { bytes_done: dl.bytes_done, bytes_total: dl.bytes_total, speed: dl.status === 'moving' ? dl.speed : 0 }
+    : dl.progress;
+  if (!p || !p.bytes_total) {
+    if (dl._archive && dl.method === 'rename' && dl.status === 'completed') return { pct: 100, text: `${dlBytes(dl.bytes_total)} · moved instantly (same disk)` };
+    return null;
   }
+  const pct = Math.min(100, Math.round((p.bytes_done / p.bytes_total) * 100));
+  const bits = [`${dlBytes(p.bytes_done)} / ${dlBytes(p.bytes_total)}`];
+  if (p.speed > 0) bits.push(`${dlBytes(p.speed)}/s`, dlEta(p.bytes_total - p.bytes_done, p.speed));
+  if (p.files > 1) bits.push(`file ${Math.min(p.files_done + 1, p.files)} of ${p.files}`);
+  return { pct, text: bits.filter(Boolean).join(' · ') };
+}
 
+function downloadRowHtml(dl) {
+  const st = dl.status;
+  const archive = !!dl._archive;
+  const icon = st === 'downloading' || st === 'moving' ? '<span class="spinner"></span>'
+    : st === 'paused' ? '<i class="fa-solid fa-pause"></i>'
+    : st === 'queued' ? '<i class="fa-regular fa-clock"></i>'
+    : st === 'completed' ? '<i class="fa-solid fa-circle-check"></i>'
+    : st === 'failed' ? '<i class="fa-solid fa-circle-exclamation"></i>'
+    : '<i class="fa-solid fa-ban"></i>';
+  const name = archive
+    ? `${dl.kind === 'archive' ? 'Archive' : 'Restore'}: ${dl.name || ''}`
+    : (dl.filename || (dl.repo_id || '').split('/').pop() || 'download');
+  const sub = archive ? `${dl.src_base || ''} → ${dl.dst_base || ''}` : (dl.repo_id || '');
   const clusterActive = (typeof isClusterActive === 'function') && isClusterActive();
-  const name = item.querySelector('.dl-item-name');
-  name.textContent = label;
-  name.title = dl.repo_id;
+  const node = clusterActive && dl._node_name
+    ? `<span class="node-badge"><i class="fa-solid fa-server"></i> ${escHtml(dl._node_name)}</span>` : '';
+  const prog = dlProgress(dl);
+  const err = dl.error ? `<div class="dl-row-error">${escHtml(dl.error)}</div>` : '';
+  const progHtml = prog && st !== 'completed' && st !== 'cancelled'
+    ? `<div class="dl-row-progress"><div class="meter-track"><div class="meter-fill" style="width:${prog.pct}%"></div></div>
+         <span class="dl-row-pct">${prog.pct}%</span></div><div class="dl-row-meta">${escHtml(prog.text)}</div>`
+    : (prog ? `<div class="dl-row-meta">${escHtml(prog.text)}</div>` : '');
 
-  const status = item.querySelector('.dl-status');
-  status.textContent = dl.status;
-  status.className = `dl-status dl-status-${dl.status}`;
-
-  // Node badge, as a sibling of the name inside .dl-item-top - never inside
-  // .dl-item-name. The name is ellipsized, and a GGUF filename is long enough
-  // to scroll a badge appended inside it out of view, which made downloads on
-  // this node and on a peer look identical. Before the status, so the row
-  // reads: name · node · status.
-  const prevBadge = top.querySelector('.node-badge');
-  if (prevBadge) prevBadge.remove();
-  if (clusterActive && dl._node_name) {
-    const badge = document.createElement('span');
-    badge.className = 'node-badge';
-    badge.innerHTML = `<i class="fa-solid fa-server"></i> ${escHtml(dl._node_name)}`;
-    top.insertBefore(badge, status);
-  }
-
-  const actions = item.querySelector('.dl-item-actions');
-  actions.innerHTML = '';
-
-  // A peer download is driven on its owning node via the cluster proxy. When that
-  // node is offline there's no path to it, so show a read-only note instead.
+  const nodeAttr = dl._node_id ? ` data-node="${escHtml(dl._node_id)}"` : '';
+  const btn = (act, icn, title, cls = '') =>
+    `<button type="button" class="ic-btn ${cls}" data-act="${act}" data-id="${escHtml(String(dl.id))}"${nodeAttr} title="${title}" aria-label="${title}"><i class="fa-solid ${icn}"></i></button>`;
+  let actions = '';
   if (dl._remote && dl._node_online === false) {
-    const note = document.createElement('span');
-    note.className = 'meta inst-remote-note';
-    note.innerHTML = `<i class="fa-solid fa-server"></i> ${escHtml(dl._node_name || 'peer')} offline`;
-    actions.appendChild(note);
-    return;
+    actions = `<span class="ic-offline"><i class="fa-solid fa-plug-circle-xmark"></i> ${escHtml(dl._node_name || 'peer')} offline</span>`;
+  } else if (archive) {
+    actions = `<div class="ic-actions">${(st === 'queued' || st === 'moving')
+      ? btn('arch-cancel', 'fa-ban', 'Cancel the move', 'ic-btn-danger')
+      : btn('arch-remove', 'fa-trash', 'Remove from the list', 'ic-btn-danger')}</div>`;
+  } else {
+    const b = [btn('logs', 'fa-chart-line', 'Progress and log')];
+    if (st === 'downloading') b.push(btn('pause', 'fa-pause', 'Pause'), btn('cancel', 'fa-ban', 'Cancel', 'ic-btn-danger'));
+    if (st === 'paused') b.push(btn('resume', 'fa-play', 'Resume', 'ic-btn-primary'), btn('cancel', 'fa-ban', 'Cancel', 'ic-btn-danger'));
+    if (st === 'completed') {
+      const path = dl.filename ? `${dl.dest_path}/${dl.filename}` : dl.dest_path;
+      b.push(`<button type="button" class="ic-btn ic-btn-primary" data-act="use" data-path="${escHtml(path || '')}"${nodeAttr} title="Open in the launcher" aria-label="Open in the launcher"><i class="fa-solid fa-rocket"></i></button>`);
+    }
+    if (st === 'failed') b.push(btn('retry', 'fa-rotate-right', 'Retry', 'ic-btn-primary'));
+    if (['failed', 'cancelled', 'completed'].includes(st)) b.push(btn('remove', 'fa-trash', 'Remove from the list', 'ic-btn-danger'));
+    actions = `<div class="ic-actions">${b.join('')}</div>`;
   }
 
-  const nodeId = dl._node_id || '';
-  const mkBtn = (cls, html) => {
-    const b = document.createElement('button');
-    b.className = cls;
-    b.dataset.id = dl.id;
-    if (nodeId) b.dataset.node = nodeId;
-    b.innerHTML = html;
-    actions.appendChild(b);
-    return b;
-  };
+  return `<div class="dl-row is-${escHtml(st)}${archive ? ' is-archive' : ''}">
+    <div class="dl-row-icon">${icon}</div>
+    <div class="dl-row-main">
+      <div class="dl-row-title"><span class="dl-row-name" title="${escHtml(sub)}">${escHtml(name)}</span>${node}</div>
+      <div class="dl-row-sub">${escHtml(sub)}</div>
+      ${progHtml}${err}
+    </div>
+    <span class="dl-row-status">${DL_STATUS_LABEL[st] || escHtml(st)}</span>
+    ${actions}
+  </div>`;
+}
 
-  mkBtn('btn-xs btn-dl-logs', '<i class="fa-solid fa-chart-line"></i> Progress');
-
-  if (dl.status === 'downloading') {
-    mkBtn('btn-xs danger btn-dl-cancel', '<i class="fa-solid fa-ban"></i> Cancel');
-    mkBtn('btn-xs btn-dl-pause', '<i class="fa-solid fa-pause"></i> Pause');
-  }
-
-  if (dl.status === 'paused') {
-    mkBtn('btn-xs btn-dl-resume', '<i class="fa-solid fa-play"></i> Resume');
-    mkBtn('btn-xs danger btn-dl-cancel', '<i class="fa-solid fa-ban"></i> Cancel');
-  }
-
-  if (dl.status === 'completed') {
-    const useBtn = mkBtn('btn-xs btn-dl-use', '<i class="fa-solid fa-arrow-right"></i> Use');
-    useBtn.dataset.path = dl.dest_path;
-    useBtn.dataset.filename = dl.filename || '';
-  }
-
-  if (dl.status === 'failed') {
-    mkBtn('btn-xs btn-dl-retry', '<i class="fa-solid fa-rotate-right"></i> Retry');
-  }
-
-  if (['failed', 'cancelled', 'completed'].includes(dl.status)) {
-    mkBtn('btn-xs danger btn-dl-remove', '<i class="fa-solid fa-trash"></i> Remove');
-  }
+function _dlSummaryChips(list) {
+  return list.slice(0, 5).map(d => {
+    const prog = dlProgress(d);
+    const name = d._archive ? (d.name || '') : (d.filename || (d.repo_id || '').split('/').pop());
+    return `<span class="sum-chip"><span class="sum-name">${escHtml(name)}</span>${prog ? ` ${prog.pct}%` : ` <span class="sum-k">${DL_STATUS_LABEL[d.status] || d.status}</span>`}</span>`;
+  }).join('') + (list.length > 5 ? `<span class="sum-more">+${list.length - 5}</span>` : '');
 }
 
 function renderDownloads() {
-  const panel = document.getElementById('downloads-panel');
-  if (!panel) return;
   const all = Object.values(downloads);
+  all.sort((a, b) => (dlIsActive(b) ? 1 : 0) - (dlIsActive(a) ? 1 : 0) || (b.started_at || 0) - (a.started_at || 0));
+  const active = all.filter(dlIsActive);
 
-  if (all.length === 0) {
-    panel.innerHTML = '<div id="dl-empty">No downloads yet.</div>';
-    return;
-  }
-
-  // Sort: active first, then by started_at desc
-  const isActive = d => d.status === 'downloading' || d.status === 'moving' || d.status === 'queued';
-  all.sort((a, b) => {
-    const aActive = isActive(a) ? 1 : 0;
-    const bActive = isActive(b) ? 1 : 0;
-    return bActive - aActive || b.started_at - a.started_at;
+  document.querySelectorAll('.dl-list').forEach(box => {
+    const list = box.dataset.activeOnly ? active : all;
+    box.innerHTML = list.map(downloadRowHtml).join('')
+      || '<div class="log-empty"><i class="fa-solid fa-download"></i><span>No downloads yet.</span></div>';
   });
 
-  const emptyState = panel.querySelector('#dl-empty');
-  if (emptyState) emptyState.remove();
+  const libSection = document.getElementById('lib-downloads-section');
+  if (libSection) libSection.hidden = all.length === 0;
+  const dashSection = document.getElementById('dash-downloads-section');
+  if (dashSection) dashSection.hidden = active.length === 0;
+  const meta = active.length ? `${active.length} active` + (all.length > active.length ? ` · ${all.length} total` : '') : `${all.length}`;
+  const libMeta = document.getElementById('lib-downloads-meta');
+  if (libMeta) libMeta.textContent = all.length ? meta : '';
+  const dashMeta = document.getElementById('dash-downloads-meta');
+  if (dashMeta) dashMeta.textContent = active.length ? `${active.length} active` : '';
+  const libSum = document.getElementById('lib-downloads-summary');
+  if (libSum) libSum.innerHTML = _dlSummaryChips(active.length ? active : all);
+  const dashSum = document.getElementById('dash-downloads-summary');
+  if (dashSum) dashSum.innerHTML = _dlSummaryChips(active);
 
-  const existingItems = new Map(
-    [...panel.querySelectorAll('.dl-item')].map(item => [item.dataset.id, item]),
-  );
-  let insertBeforeNode = panel.querySelector('.dl-item');
-
+  // Refresh the model list when a download has just completed.
   all.forEach(dl => {
-    const item = existingItems.get(String(dl.id)) || createDownloadItem(dl);
-    updateDownloadItem(item, dl);
-    if (item !== insertBeforeNode) {
-      panel.insertBefore(item, insertBeforeNode || null);
-    }
-    insertBeforeNode = item.nextElementSibling;
-    existingItems.delete(String(dl.id));
-  });
-
-  existingItems.forEach(item => item.remove());
-
-  // Bind buttons (data-node routes the call to the owning node, if remote)
-  panel.querySelectorAll('.btn-dl-logs').forEach(btn => {
-    btn.addEventListener('click', () => openLogModal('download', btn.dataset.id, btn.dataset.node));
-  });
-  panel.querySelectorAll('.btn-dl-cancel').forEach(btn => {
-    btn.addEventListener('click', () => cancelDownload(btn.dataset.id, btn.dataset.node));
-  });
-  panel.querySelectorAll('.btn-dl-pause').forEach(btn => {
-    btn.addEventListener('click', () => pauseDownload(btn.dataset.id, btn.dataset.node));
-  });
-  panel.querySelectorAll('.btn-dl-resume').forEach(btn => {
-    btn.addEventListener('click', () => resumeDownload(btn.dataset.id, btn.dataset.node));
-  });
-  panel.querySelectorAll('.btn-dl-retry').forEach(btn => {
-    btn.addEventListener('click', () => retryDownload(btn.dataset.id, btn.dataset.node));
-  });
-  panel.querySelectorAll('.btn-dl-remove').forEach(btn => {
-    btn.addEventListener('click', () => removeDownload(btn.dataset.id, btn.dataset.node));
-  });
-  if (typeof bindArchiveItemButtons === 'function') bindArchiveItemButtons(panel);
-  panel.querySelectorAll('.btn-dl-use').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const fullPath = btn.dataset.filename
-        ? btn.dataset.path + '/' + btn.dataset.filename
-        : btn.dataset.path;
-      // The model file lives on the owning node, so launch it there: carry the
-      // node id so the launch form preselects it after reload (see cluster.js).
-      const cs = window.clusterState || {};
-      const node = btn.dataset.node;
-      const nodeQ = (node && cs.self_id && node !== cs.self_id)
-        ? `&launch_node=${encodeURIComponent(node)}` : '';
-      window.location.href = `/?model_path=${encodeURIComponent(fullPath)}${nodeQ}`;
-    });
-  });
-
-  // Auto-refresh models list when a download just completed
-  all.forEach(dl => {
-    if (dl.status === 'completed' && !dl.hasNotified) {
+    if (dl.status === 'completed' && !dl._archive && !dl.hasNotified) {
       dl.hasNotified = true;
       loadModels();
     }
   });
 }
+
+// One delegated handler for every download row's buttons (data-node routes
+// the call to the owning node, if remote).
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.dl-list [data-act]');
+  if (!btn) return;
+  const { act, id, node } = btn.dataset;
+  if (act === 'logs') openLogModal('download', id, node);
+  else if (act === 'pause') pauseDownload(id, node);
+  else if (act === 'resume') resumeDownload(id, node);
+  else if (act === 'cancel') cancelDownload(id, node);
+  else if (act === 'retry') retryDownload(id, node);
+  else if (act === 'remove') removeDownload(id, node);
+  else if (act === 'use' && typeof openInstanceConfig === 'function') openInstanceConfig(btn.dataset.path, node);
+  else if (act === 'arch-cancel' || act === 'arch-remove') {
+    const job = (downloads[id] || {}).job_id;
+    if (!job) return;
+    if (act === 'arch-cancel') {
+      const ok = await showConfirm('Cancel move', 'Stop this move? The model stays where it was and the partial copy is deleted.');
+      if (ok) await _archiveJobAction(job, 'Move cancelled');
+    } else {
+      await _archiveJobAction(job, 'Removed from the list');
+    }
+  }
+});
 
 // Route to the owning node when clustering is active; a direct local call for
 // self/single-node. nodeFetch / nodeSuffix live in cluster.js (always loaded).

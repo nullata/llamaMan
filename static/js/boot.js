@@ -3,17 +3,28 @@
 // -------------------------------------------------------------------------
 // Boot - event wiring, intervals, initial loads
 // -------------------------------------------------------------------------
+// Rescan (launcher library and Models page): spin while scanning, then say
+// what was found, so the click visibly does something.
+async function rescanModels(btn) {
+  if (btn && btn.classList.contains('is-busy')) return;
+  if (btn) { btn.classList.add('is-busy'); btn.disabled = true; }
+  const started = Date.now();
+  try {
+    await loadModels();
+    // Keep the spin visible long enough to register on a fast scan.
+    const left = 500 - (Date.now() - started);
+    if (left > 0) await new Promise(r => setTimeout(r, left));
+    const n = (typeof _modelSets === 'function') ? (_modelSets().present || []).length : (allModels || []).length;
+    toast(`Library rescanned - ${n} model${n === 1 ? '' : 's'}`, 'success');
+  } catch (e) {
+    toast('Rescan failed: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.classList.remove('is-busy'); btn.disabled = false; }
+  }
+}
 const refreshModelsBtn = document.getElementById('btn-refresh-models');
-if (refreshModelsBtn) refreshModelsBtn.addEventListener('click', loadModels);
+if (refreshModelsBtn) refreshModelsBtn.addEventListener('click', () => rescanModels(refreshModelsBtn));
 
-// Downloads sidebar section toggle
-const dlSectionToggle = document.getElementById('dl-section-toggle');
-if (dlSectionToggle) dlSectionToggle.addEventListener('click', () => {
-  const panel = document.getElementById('downloads-panel');
-  const collapsed = panel.classList.toggle('hidden');
-  dlSectionToggle.classList.toggle('collapsed', collapsed);
-  saveSectionState('downloads', collapsed);
-});
 
 const modelSearch = document.getElementById('model-search');
 if (modelSearch) modelSearch.addEventListener('input', renderModels);
@@ -63,7 +74,7 @@ const params = new URLSearchParams(window.location.search);
 const presetModelPath = params.get('model_path');
 if (presetModelPath && modelPathField) {
   modelPathField.value = presetModelPath;
-  if (typeof setActiveTab === 'function') setActiveTab('settings', 'launch');
+  if (typeof gotoView === 'function') gotoView('launch');
   updateGpuLayersTotal(presetModelPath);
 }
 
@@ -85,6 +96,8 @@ function updateShareQueueClusterRow() {
   if (!t || !row) return;
   const on = t.checked;
   row.hidden = !on;
+  const fallbackPair = document.getElementById('f-share-queue-fallback-pair');
+  if (fallbackPair) fallbackPair.hidden = !on;
   const groupIn = document.getElementById('f-share-queue-group');
   const fbIn = document.getElementById('f-share-queue-fallback');
   if (groupIn) {
@@ -118,9 +131,9 @@ if (downloadNodeSel) downloadNodeSel.addEventListener('change', refreshDownloadD
 //
 // The left bound isn't the viewport edge - it's the right edge of any
 // left-side layout column that visually holds content the tooltip would
-// otherwise overlap. On this page that's `.sidebar` (the model library),
-// which is a 260px flex column, so a tooltip on a leftmost field extends
-// into the sidebar area and sits on top of model rows there. We resolve
+// otherwise overlap. On this page that's `.rail` (the primary nav), which is
+// a fixed-width flex column, so a tooltip on a leftmost field extends
+// into the rail area and sits on top of nav items there. We resolve
 // this once per invocation (getBoundingClientRect is fast and the layout
 // might have shifted between opens - sidebar can collapse, etc).
 function updateInfoTipClipping(tip) {
@@ -128,7 +141,7 @@ function updateInfoTipClipping(tip) {
   const center = rect.left + rect.width / 2;
   const halfMax = tip.classList.contains('info-tip-wide') ? 180 : 120;
   let leftBound = 0;
-  const sidebar = document.querySelector('.sidebar');
+  const sidebar = document.querySelector('.rail');
   if (sidebar) {
     const sr = sidebar.getBoundingClientRect();
     // Only treat the sidebar as an obstacle when the tip itself is to the

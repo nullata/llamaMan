@@ -80,7 +80,7 @@ Wenn ein Modell nicht bedient werden kann, geben die Ollama-Routen `{"error": "<
 | `503` | `model_stopping` | Das Mitglied wird heruntergefahren |
 | `503` | `wake_failed` | Das Aufwecken des Modells ist fehlgeschlagen |
 | `503` | `wake_timeout` | Das Modell wurde nicht rechtzeitig healthy |
-| `503` | `model_limit` | `LLAMAMAN_MAX_MODELS` ist erreicht und nichts kann verdrängt werden |
+| `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) ist erreicht und nichts kann verdrängt werden |
 
 Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück (als `500` auf Ollama-Routen und `503` auf OpenAI-Routen, ohne Code). Eine weitergeleitete Anfrage, die auf einem Peer in ein Timeout läuft, gibt `504` zurück. Ein Modell, das gestartet wurde oder bereits geladen wurde, aber nie bereit wird, gibt `500` ohne Code zurück, und die Anfrage versucht kein anderes Mitglied.
 

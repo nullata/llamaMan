@@ -111,14 +111,14 @@ def request_local_worker(url, *, method="POST", json=None, data=None,
     right after a model starts up.
     """
     import requests as _requests
-    from config import REQUEST_TIMEOUT
+    from core.runtime_settings import request_timeout
     last_err = None
     for _ in range(3):
         try:
             return _requests.request(
                 method=method, url=url,
                 json=json, data=data, headers=headers,
-                stream=stream, timeout=REQUEST_TIMEOUT,
+                stream=stream, timeout=request_timeout(),
             )
         except (_requests.ConnectionError, ConnectionRefusedError) as e:
             last_err = e
@@ -648,12 +648,13 @@ def list_llama_containers(all: bool = False) -> list:
 def ensure_docker_network() -> None:
     """Create the llamaman Docker network if it doesn't already exist."""
     import docker
-    from config import LLAMA_NETWORK
+    from core.self_container import llama_network
+    network = llama_network()
     client = get_docker_client()
     try:
-        client.networks.get(LLAMA_NETWORK)
+        client.networks.get(network)
     except docker.errors.NotFound:
-        client.networks.create(LLAMA_NETWORK, driver="bridge")
+        client.networks.create(network, driver="bridge")
     except Exception:
         pass
 

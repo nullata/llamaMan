@@ -72,10 +72,10 @@ class CapCountingTests(unittest.TestCase):
         self.assertEqual(ids, {"chat", "emb_counted"})
 
     def test_incoming_excluded_never_blocked(self):
-        with patch.object(instances_api, "LLAMAMAN_MAX_MODELS", 1):
+        with patch("core.runtime_settings.max_models", return_value=1):
             self.assertTrue(instances_api._would_ui_launch_exceed_limit())
             self.assertFalse(instances_api._would_ui_launch_exceed_limit(incoming_excluded=True))
-        with patch.object(llamaman, "LLAMAMAN_MAX_MODELS", 1):
+        with patch("core.runtime_settings.max_models", return_value=1):
             self.assertTrue(llamaman._evict_llamaman_instances_if_needed(incoming_excluded=True,
                                                                           can_evict_admin=False))
 

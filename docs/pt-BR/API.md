@@ -83,7 +83,7 @@ Quando um modelo não pode ser servido, as rotas Ollama retornam `{"error": "<me
 | `503` | `model_stopping` | O membro está sendo encerrado |
 | `503` | `wake_failed` | O modelo não conseguiu acordar |
 | `503` | `wake_timeout` | O modelo não ficou healthy a tempo |
-| `503` | `model_limit` | `LLAMAMAN_MAX_MODELS` foi atingido e nada pode ser desalojado |
+| `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) foi atingido e nada pode ser desalojado |
 
 Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `500` nas rotas Ollama e `503` nas rotas OpenAI, sem código. Uma requisição encaminhada que expira em um peer retorna `504`. Um modelo que foi lançado ou já estava carregando, mas nunca fica pronto, retorna `500`, sem código, e a requisição não tenta outro membro.
 

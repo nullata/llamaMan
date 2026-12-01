@@ -172,14 +172,14 @@ class Engine:
     def container_spec(self, *, inst_id: str, container_name: str,
                        model_path: str, server_port: int, config: dict) -> dict:
         """containers.run(**kwargs) for this instance, without GPU devices."""
-        from config import LLAMA_NETWORK
+        from core.self_container import llama_network
 
         kwargs = dict(
             image=self.image(config),
             # None, not [], for an entrypoint that takes no arguments.
             command=self.command(model_path, config) or None,
             name=container_name,
-            network=LLAMA_NETWORK,
+            network=llama_network(),
             volumes=self.volumes(model_path, config),
             ports={self.internal_port: server_port},
             detach=True,
@@ -204,8 +204,8 @@ class Engine:
     # --------------------------------------------------------------- readiness
     def load_timeout(self) -> int:
         """Seconds to wait for a freshly started container to become ready."""
-        from config import MODEL_LOAD_TIMEOUT
-        return MODEL_LOAD_TIMEOUT
+        from core.runtime_settings import model_load_timeout
+        return model_load_timeout()
 
     def on_ready(self, inst: dict) -> None:
         """Called when an instance of this engine first reports healthy."""
