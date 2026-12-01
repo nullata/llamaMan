@@ -13,12 +13,13 @@ services:
       - "5000:5000"
       # Llamaman proxy (Ollama-compatible API for OpenWebUI)
       - "42069:42069"
-      # llama-server instance ports / per-instance idle proxy ports.
-      # Maps host:8000-8020 → llamaman container:9000-9020 to avoid conflicts
-      # with sibling llama-server containers that bind host:8000-8020 directly
-      # in non-proxy mode. Proxy-enabled instances use the 9000-9020 internal
-      # range and are reached via the Docker network, not these host bindings.
-      - "8000-8020:9000-9020"
+      # Instance ports for instances behind llamaMan's proxy (idle timeout,
+      # max concurrent, sampling overrides): the proxy listens inside this
+      # container on PORT_RANGE_START-END (8000-8020), so the container side
+      # must be that range. The host side is any free range that doesn't
+      # collide with ports the llama-server containers publish themselves
+      # (8000-8020 for plain instances, 9000-9020 behind the proxy).
+      - "18000-18020:8000-8020"
     volumes:
       - ./models:/models
       - ./data:/data

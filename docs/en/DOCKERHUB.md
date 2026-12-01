@@ -51,7 +51,7 @@ docker network create llamaman-net
 docker run -d \
   --name llamaman \
   --network llamaman-net \
-  -p 5000:5000 -p 42069:42069 -p 8000-8020:9000-9020 \
+  -p 5000:5000 -p 42069:42069 -p 18000-18020:8000-8020 \
   -v /path/to/models:/models \
   -v /path/to/data:/data \
   -v /path/to/logs:/tmp/llama-logs \
@@ -83,7 +83,7 @@ services:
     ports:
       - "5000:5000"
       - "42069:42069"
-      - "8000-8020:9000-9020"
+      - "18000-18020:8000-8020"
     volumes:
       - /path/to/models:/models
       - /path/to/data:/data

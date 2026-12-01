@@ -648,12 +648,13 @@ def list_llama_containers(all: bool = False) -> list:
 def ensure_docker_network() -> None:
     """Create the llamaman Docker network if it doesn't already exist."""
     import docker
-    from config import LLAMA_NETWORK
+    from core.self_container import llama_network
+    network = llama_network()
     client = get_docker_client()
     try:
-        client.networks.get(LLAMA_NETWORK)
+        client.networks.get(network)
     except docker.errors.NotFound:
-        client.networks.create(LLAMA_NETWORK, driver="bridge")
+        client.networks.create(network, driver="bridge")
     except Exception:
         pass
 

@@ -80,7 +80,8 @@ CLUSTER_ADVERTISE_URL = os.environ.get("CLUSTER_ADVERTISE_URL", "").strip().rstr
 # Docker-in-Docker settings
 # Fixed port llama-server listens on inside every spawned container.
 LLAMA_CONTAINER_PORT = 8080
-LLAMA_NETWORK = os.environ.get("LLAMA_NETWORK", "llamaman-net")
+# Docker network for the sibling llama-server containers: LLAMA_NETWORK when
+# set, else the network llamaMan's own container is on (core/self_container.py).
 LLAMA_CONTAINER_PREFIX = os.environ.get("LLAMA_CONTAINER_PREFIX", "llamaman-")
 
 
@@ -189,6 +190,9 @@ STRATA_SRC_DIR = os.environ.get("STRATA_SRC_DIR", "").strip() or os.path.join(DA
 # unset, the feature is hidden. llamaman moves the files itself - no sibling
 # container mounts it - so no HOST_ path is needed.
 ARCHIVE_DIR = os.environ.get("ARCHIVE_DIR", "").strip().rstrip("/")
+# Mounting a volume at /archive is enough; ARCHIVE_DIR only picks another path.
+if not ARCHIVE_DIR and os.path.isdir("/archive") and os.path.ismount("/archive"):
+    ARCHIVE_DIR = "/archive"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(LOGS_DIR, exist_ok=True)

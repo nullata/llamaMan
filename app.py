@@ -143,6 +143,13 @@ try:
 except Exception as _e:
     logger.warning("archive partial cleanup failed: %s", _e)
 
+# Check the Docker network and published ports against this container.
+try:
+    from core.self_container import startup_checks as _container_checks
+    _container_checks()
+except Exception as _e:
+    logger.warning("container self-check failed: %s", _e)
+
 # Runtime settings still configured by environment variables (issue #124):
 # they work, but the environment route is deprecated - say which ones.
 try:

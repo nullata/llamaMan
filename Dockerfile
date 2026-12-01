@@ -24,16 +24,9 @@ EXPOSE 5000
 EXPOSE 42069
 EXPOSE 8000-8020
 
-ENV MODELS_DIR=/models
-ENV DATA_DIR=/data
-ENV LOGS_DIR=/tmp/llama-logs
-ENV PORT_RANGE_START=8000
-ENV PORT_RANGE_END=8020
-ENV INTERNAL_PORT_RANGE_START=9000
-ENV INTERNAL_PORT_RANGE_END=9020
-ENV LLAMAMAN_PROXY_PORT=42069
-ENV LLAMA_NETWORK=llamaman-net
-ENV LLAMA_CONTAINER_PREFIX=llamaman-
+# No ENV defaults: config.py has them, and an ENV here would look like a
+# setting the user chose (it would stop LLAMA_NETWORK being detected, and
+# show runtime settings as coming from the environment).
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD curl -f http://localhost:5000/health || exit 1
