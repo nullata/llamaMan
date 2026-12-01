@@ -14,10 +14,10 @@ It has no inference code and no GPU dependency of its own: engines run as siblin
 
 ## Features
 
-- **Universal GPU image** - one flow for NVIDIA, AMD (ROCm), Intel Arc, CPU; vendor auto-detected (Vulkan is opt-in via `GPU_TYPE=vulkan`)
+- **Universal GPU image** - one flow for NVIDIA, AMD (ROCm), Intel Arc, CPU; vendor auto-detected (Vulkan is opt-in: GPU type in **Settings -> Node & limits**)
 - **Model library + downloader** - HuggingFace pulls with speed limits, resume, auto-retry, republish detection with atomic re-pull
 - **One-click launch + presets** - every llama.cpp knob (spec-decoding, MoE offload, KV quant, mmproj, PDF input…) is a first-class UI field, with live preset updates for fields that don't need a relaunch
-- **Ollama + OpenAI proxy on `:42069`** - Open WebUI drops in; models auto-start on demand and LRU-evict once `LLAMAMAN_MAX_MODELS` is hit
+- **Ollama + OpenAI proxy on `:42069`** - Open WebUI drops in; models auto-start on demand and LRU-evict once the model limit is hit
 - **Image & PDF input** - vision models with `--mmproj`; PDFs rasterized page-by-page
 - **Instance monitoring** - per-GPU VRAM, container CPU/RAM, per-instance TTFT / throughput / latency
 - **Auth** - user accounts, API keys (bearer tokens), per-endpoint auth toggle
@@ -41,27 +41,19 @@ Edit `docker-compose.yml` first:
 - Set `HOST_MODELS_DIR` / `HOST_LOGS_DIR` to the **real host paths** that back your volume mounts (llamaMan passes them to the Docker daemon when spawning sibling containers).
 - `LLAMAMAN_NODE_NAME` (`srv1` in the sample compose; there is **no built-in default** - the app refuses to start without it) is **required for every install** - it's the partition key for this deployment's stored state. Pick once, keep it (changing later orphans stored state).
 
-Pull the llama.cpp image for your GPU and start:
-
-| GPU | `LLAMA_IMAGE` |
-|---|---|
-| NVIDIA | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
-| AMD (ROCm) | `ghcr.io/ggml-org/llama.cpp:server-rocm` |
-| Intel Arc | `ghcr.io/ggml-org/llama.cpp:server-sycl` |
-| Vulkan (AMD/Intel fallback) | `ghcr.io/ggml-org/llama.cpp:server-vulkan` (set `GPU_TYPE=vulkan`) |
-| CPU only | `ghcr.io/ggml-org/llama.cpp:server` |
+Start it:
 
 ```bash
-docker pull <LLAMA_IMAGE>          # from the table above
-# For non-CUDA: also set LLAMA_IMAGE=... in docker-compose.yml
 docker compose up --build
 ```
+
+llamaMan detects the GPU and picks the matching llama.cpp image (CUDA, ROCm, SYCL or CPU). To pin another image, or to use Vulkan, set it in **Settings -> Docker Images** and **Settings -> Node & limits** - no compose change needed.
 
 For NVIDIA native VRAM monitoring, also uncomment `deploy.resources.reservations` in `docker-compose.yml`.
 
 - **Management UI**: <http://localhost:5000> (create admin on `/setup`)
 - **Ollama-compatible API**: <http://localhost:42069>
-- **llama-server instance ports**: 8000-8020
+- **llama-server instance ports**: 8000-8020 (instances behind llamaMan's proxy are reached on host ports 18000-18020 with the sample compose)
 
 > **Security note:** the mounted `/var/run/docker.sock` gives the container full control of Docker on the host. Standard Docker-socket-access implications apply.
 
@@ -84,7 +76,7 @@ open-webui:
 
 Open WebUI lists your models via `/api/tags` (by GGUF filename stem unless you set a **Display Name**); picking one auto-starts it, waits until healthy, then proxies. Set a per-model **Display Name** to show a friendly name instead of the raw quant filename.
 
-> **Cap caveat:** the sample compose ships `LLAMAMAN_MAX_MODELS=1`. With a cap set, the Ollama connection evicts the LRU model when full, but the OpenAI connection (`OPENAI_API_BASE_URLS`) returns **503** by default - pick one path or raise the cap. Rules: [Model Eviction](docs/en/MODELS.md#model-eviction).
+> **Cap caveat:** the model limit defaults to 1 (**Settings -> Node & limits**). With a cap set, the Ollama connection evicts the LRU model when full, but the OpenAI connection (`OPENAI_API_BASE_URLS`) returns **503** by default - pick one path or raise the cap. Rules: [Model Eviction](docs/en/MODELS.md#model-eviction).
 
 If something goes wrong, [Troubleshooting](#troubleshooting) below covers the common first-run failures.
 
@@ -151,24 +143,25 @@ How it works in depth - request flow, queue-aware dispatch, failure behavior, de
 |---|---|
 | [Launch settings](docs/en/LAUNCH-SETTINGS.md) | Every launch-form field and its llama-server flag: ctx, KV cache, GPU layers, MoE offload, spec decoding, sampling overrides, concurrency & queueing, live preset updates, [Image & PDF input](docs/en/LAUNCH-SETTINGS.md#image--pdf-input), [Anti-Loop](docs/en/LAUNCH-SETTINGS.md#anti-loop), per-instance proxy, idle timeout |
 | [Models](docs/en/MODELS.md) | Display names, model updates, [Decision Models](docs/en/MODELS.md#decision-models) (`/v1/systemone`), [Model Eviction](docs/en/MODELS.md#model-eviction), download settings, Docker image management, model archive, backup & restore, cleanup |
-| [Configuration & storage](docs/en/CONFIGURATION.md) | Bare-metal installs, auth detail, GPU stats, request recording, JSON vs MariaDB backends, [surviving a DB outage](docs/en/CONFIGURATION.md#surviving-a-database-outage-local-mirror), and the full [Environment Variables](docs/en/CONFIGURATION.md#environment-variables) reference |
+| [Configuration & storage](docs/en/CONFIGURATION.md) | Bare-metal installs, auth detail, GPU stats, request recording, JSON vs MariaDB backends, [surviving a DB outage](docs/en/CONFIGURATION.md#surviving-a-database-outage-local-mirror), and the full [Environment Variables](docs/en/CONFIGURATION.md#environment-variables) reference (including which ones moved to Settings) |
 | [Clustering](docs/en/CLUSTERING.md) | Multi-node setup: shared DB, heartbeats, shared-queue load balancing, waking under load, routing errors |
 | [Knowledge Base & MCP](docs/en/KNOWLEDGE-BASE.md) | Topics, embeddings, MCP endpoint, access modes |
 | [Strata](docs/en/STRATA.md) | The second inference engine: setup, catalogue, limits, design notes |
 | [REST API](docs/en/API.md) | Core endpoints: instances, downloads, presets, settings, request log, launch-body quirks |
 | [Troubleshooting](docs/en/TROUBLESHOOTING.md) | The full symptom → fix table |
 
-## Environment Variables
+## Minimum compose config
 
-The ones you'll touch on day one (full reference: [Environment Variables](docs/en/CONFIGURATION.md#environment-variables)):
+Three variables are required; everything else has a default or is set in the app:
 
-| Variable | Default | Description |
-|---|---|---|
-| `LLAMAMAN_NODE_NAME` | *(required)* | Unique stable identity - pick once, keep it |
-| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | *(= container paths)* | Real host paths behind the volume mounts |
-| `LLAMA_IMAGE` | *(auto)* | llama.cpp image; auto-selected from GPU vendor, set to pin. The sample compose pins `server-cuda` - change it for non-NVIDIA GPUs |
-| `LLAMAMAN_MAX_MODELS` | `0` | Max concurrent chat models via the proxy (LRU eviction; 0 = unlimited). The sample compose sets `1` |
-| `DATABASE_URL` | *(unset)* | MariaDB/MySQL connection string. Unset = JSON files |
+| Variable | Description |
+|---|---|
+| `LLAMAMAN_NODE_NAME` | Unique, stable name for this deployment - pick once, keep it |
+| `HOST_MODELS_DIR` / `HOST_LOGS_DIR` | Real host paths behind the models and logs volumes (the Docker daemon mounts them into llama-server containers) |
+
+Optional: `DATABASE_URL` (MariaDB instead of JSON files), `SECRET_KEY`, and `CLUSTER_ENABLED` / `CLUSTER_SECRET` / `CLUSTER_ADVERTISE_URL` for clustering. The Docker network and the archive volume are detected from the container.
+
+The model limit, timeouts, GPU type and devices, default images and Strata options moved to **Settings -> Node & limits** and **Settings -> Docker Images**. Their old environment variables still apply until a value is saved in Settings, but are deprecated - the UI and the startup log list any that are still in use. Full reference: [Environment Variables](docs/en/CONFIGURATION.md#environment-variables).
 
 ## Troubleshooting
 
@@ -181,7 +174,7 @@ The ones you'll touch on day one (full reference: [Environment Variables](docs/e
 | GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted |
 | Model not showing in OpenWebUI | Ensure `OLLAMA_BASE_URL=http://llamaman:42069`. Check `/api/tags` returns models |
 | OpenWebUI gets 401 | `require_auth` is on (default). Create an API key and set `OPENAI_API_KEYS` in OpenWebUI |
-| OpenAI client gets 503 when models are full | `LLAMAMAN_MAX_MODELS` cap reached and the OpenAI API can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](docs/en/MODELS.md#model-eviction) |
+| OpenAI client gets 503 when models are full | Model limit reached and the OpenAI API can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](docs/en/MODELS.md#model-eviction) |
 | Port conflict | The form auto-suggests an unused port; adjust if needed |
 
 Full table: [Troubleshooting](docs/en/TROUBLESHOOTING.md).

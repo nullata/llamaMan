@@ -48,7 +48,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 ## Model Eviction
 
-`LLAMAMAN_MAX_MODELS` caps concurrent **chat** models via the proxy. When the cap is full and a new chat model is requested, the LRU chat model is evicted:
+The model limit (**Settings -> Node & limits**, default 1; formerly `LLAMAMAN_MAX_MODELS`) caps concurrent **chat** models via the proxy. When the cap is full and a new chat model is requested, the LRU chat model is evicted:
 
 | Launcher | Evicts | Cannot evict |
 |---|---|---|
@@ -58,7 +58,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 
 Three toggles under **Settings → App Settings** relax these defaults:
 
-- **Enforce `LLAMAMAN_MAX_MODELS` for admin UI launches** - silent LRU-evict before launch (Ollama-managed first). Off by default → UI prompts first.
+- **Enforce the model limit for admin UI launches** - silent LRU-evict before launch (Ollama-managed first). Off by default → UI prompts first.
 - **Allow Ollama API to evict admin-launched models** - fallback when no Ollama-managed models are available. Off by default.
 - **Allow OpenAI API to evict admin-launched models** - grants OpenAI API the same LRU eviction as Ollama. Off by default.
 
@@ -67,7 +67,7 @@ Other details:
 - All running chat instances count (both admin UI and proxy-managed).
 - **Sleeping instances still count** (slot claim persists across the idle pause) - but waking a sleeper for its own model is never blocked by the cap. That includes a queue group member [waking under load](CLUSTERING.md#waking-under-load).
 - Instances with **Exclude from Max Models** on (launch form) are not counted and never evicted: embedding models, decision models, anything small that should stay up. Turning **Embedding Model** on turns it on too, and presets saved before the toggle existed get it from their Embedding Model setting.
-- `LLAMAMAN_MAX_MODELS=0` disables eviction entirely.
+- A model limit of `0` disables eviction entirely.
 
 ## Download Settings
 
@@ -79,22 +79,20 @@ Under **Settings → Download Settings**:
 
 ## Docker Image Management
 
-**Settings → Docker Images**: pull any llama.cpp image by name, delete old local images (disabled for the active `LLAMA_IMAGE`, and returns an error if Docker refuses because a container is using it), and optionally auto-update the node's llama.cpp images (`LLAMA_IMAGE` and every image pulled there) on a schedule. The pull row has an engine select: with `STRATA_ENABLED`, an image pulled as *Strata* goes to *Manage Strata images* (there is no default Strata source; type the name). **Pull repo & build latest** downloads the newest commit of the Strata repository (a GitHub tarball, into `STRATA_SRC_DIR`) and builds `STRATA_BUILD_IMAGE` with BuildKit through the Docker socket. Strata's own auto-update re-pulls the pulled Strata images and, when the repository was downloaded, fetches its newest commit and rebuilds when it changed (or the image is missing); it never downloads the repository on its own. **Delete image & repo** removes the built image (refused while a running instance uses it) and the downloaded repository, for a node that runs a pulled image. Strata launches use `STRATA_IMAGE` when it is on the node, else the built image, else a pulled one. See [Strata](STRATA.md).
+**Settings → Docker Images**: pull any llama.cpp image by name, delete old local images (disabled for the default image, and returns an error if Docker refuses because a container is using it), and optionally auto-update the node's llama.cpp images (the default image and every image pulled there) on a schedule. Each engine has its own card with its images, an add row, its default image and auto-update; the Strata card appears when **Strata engine** is on (there is no default Strata source; type the name). **Pull repo & build latest** downloads the newest commit of the Strata repository (a GitHub tarball, into `STRATA_SRC_DIR`) and builds the *Built image name* with BuildKit through the Docker socket. Strata's own auto-update re-pulls the pulled Strata images and, when the repository was downloaded, fetches its newest commit and rebuilds when it changed (or the image is missing); it never downloads the repository on its own. **Delete image & repo** removes the built image (refused while a running instance uses it) and the downloaded repository, for a node that runs a pulled image. Strata launches use the Strata card's default image when it is on the node, else the built image, else a pulled one. See [Strata](STRATA.md).
 
 ## Model Archive
 
 *(opt-in)* Move models off fast storage to a second volume and back from the UI, instead of shuffling files by hand on the host.
 
-**Enable it** by mounting the archive volume into the llamaMan container and pointing `ARCHIVE_DIR` at it:
+**Enable it** by mounting the archive volume into the llamaMan container at `/archive`:
 
 ```yaml
     volumes:
       - /opt/backup/llms:/archive
-    environment:
-      - ARCHIVE_DIR=/archive
 ```
 
-Unset, the feature is hidden. llamaMan moves the files itself, so no `HOST_` path is needed.
+That's all: a volume mounted at `/archive` turns the feature on (set `ARCHIVE_DIR` only to use another container path). Without one, the feature is hidden. llamaMan moves the files itself, so no `HOST_` path is needed.
 
 **Use it.**
 

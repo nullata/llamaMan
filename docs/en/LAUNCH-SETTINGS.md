@@ -47,7 +47,7 @@ Each instance exposes an OpenAI-compatible API on its assigned port. When a GGUF
 | **Idle Timeout min** | `0` | - | Auto-sleep after N minutes idle. `0` = off. Live-updated from preset (no relaunch). See [Idle Timeout](#idle-timeout) |
 | **Max Concurrent** | `0` | - | Max in-flight inference requests; excess queues. `0` = no gating. See [Concurrency & queueing](#concurrency--queueing) |
 | **Max Queue Depth** | `200` | - | Queue cap before HTTP 429 |
-| **Exclude from Max Models** | off | - | Not counted toward `LLAMAMAN_MAX_MODELS`, never evicted. See [Model Eviction](MODELS.md#model-eviction). Live-updated from preset |
+| **Exclude from Max Models** | off | - | Not counted toward the model limit, never evicted. See [Model Eviction](MODELS.md#model-eviction). Live-updated from preset |
 
 **GPU Settings**
 
@@ -181,4 +181,4 @@ When **Idle Timeout**, **Max Concurrent**, or **Proxy Sampling Overrides** are o
 
 Set **Idle Timeout min** in the launch form (0 = disabled). When enabled, after N minutes with no requests the llama-server container is stopped to free VRAM; the next request wakes a new container with the same config. Clients see the same port with a cold-start delay. A sleeping queue group member can also wake with no request reaching it, when its group stays saturated: see [Waking under load](CLUSTERING.md#waking-under-load).
 
-For proxy-managed (OpenWebUI) instances, use `LLAMAMAN_IDLE_TIMEOUT` instead.
+For proxy-managed (OpenWebUI) instances, use **Idle timeout for API-loaded models** in **Settings -> Node & limits** instead.
