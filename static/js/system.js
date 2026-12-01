@@ -948,13 +948,7 @@ async function saveStrataImageSettings() {
         strata_auto_update_interval_hours: parseInt(interval.value) || 24,
       }),
     });
-    if (res && res.ok) {
-      const status = document.getElementById('strata-image-settings-status');
-      if (status) {
-        status.textContent = 'Saved.';
-        setTimeout(() => { status.textContent = ''; }, 2000);
-      }
-    }
+    if (!res || !res.ok) toast('Could not save the auto-update setting', 'error');
   } catch (e) {
     toast('Error saving Strata image settings: ' + e.message, 'error');
   }
@@ -1112,13 +1106,7 @@ async function saveImageSettings() {
         auto_update_interval_hours: parseInt(intervalInput.value) || 24,
       }),
     });
-    if (res && res.ok) {
-      const status = document.getElementById('image-settings-status');
-      if (status) {
-        status.textContent = 'Saved.';
-        setTimeout(() => { status.textContent = ''; }, 2000);
-      }
-    }
+    if (!res || !res.ok) toast('Could not save the auto-update setting', 'error');
   } catch (e) {
     toast('Error saving image settings: ' + e.message, 'error');
   }
