@@ -16,7 +16,8 @@ import threading
 
 from flask import Blueprint, Response, g, has_request_context, jsonify, request
 
-from config import REQUEST_TIMEOUT, logger
+from config import logger
+from core import runtime_settings as rs
 from core import cluster as cl
 from core.perf import phase
 from core.helpers import iter_response_chunks, model_name_from_path
@@ -34,7 +35,6 @@ bp = Blueprint("cluster", __name__)
 # even when healthy. A tight 30s window made nodes flap offline under load / mild
 # skew, which made peers skip them and surface 500s; default raised and made
 # tunable. If your clocks are well-synced you can lower it again.
-NODE_ONLINE_WINDOW_S = int(os.environ.get("CLUSTER_NODE_ONLINE_WINDOW_S", "45"))
 
 
 import time as _time
@@ -192,7 +192,7 @@ def _is_online(node) -> bool:
         age = node.get("heartbeat_age_s")
         if age is not None:
             # Small negative grace for sub-ms write/read ordering on the DB clock.
-            return -2 <= age <= NODE_ONLINE_WINDOW_S
+            return -2 <= age <= rs.cluster_online_window()
         hb = node.get("last_heartbeat_at")
     else:
         hb = node
@@ -202,7 +202,7 @@ def _is_online(node) -> bool:
         age = (now_utc() - parse_iso(hb)).total_seconds()
     except (ValueError, TypeError):
         return False
-    return 0 <= age <= NODE_ONLINE_WINDOW_S
+    return 0 <= age <= rs.cluster_online_window()
 
 
 _reach_cache_lock = threading.Lock()
@@ -778,16 +778,16 @@ def _forward_inference(node: dict, path: str, body: bytes, content_type: str | N
         # 5s (not 3) because a dropped SYN over a VPN link retransmits at ~1s
         # then ~3s, and a false negative here needlessly relocates real work.
         resp = cl.cluster_request(node, "POST", path, data=body, headers=headers,
-                                  stream=True, timeout=(5, REQUEST_TIMEOUT))
+                                  stream=True, timeout=(5, rs.request_timeout()))
     except _requests.ReadTimeout as e:
         # Peer accepted the request and is still working on it; we just gave up
         # waiting. Falling back to local would re-process the same prompt while
         # the peer continues in the background. Surface 504 to the client.
         _inflight_dec(nid)
         logger.warning("cluster forward to %s read-timeout after %ss: %s",
-                       name, REQUEST_TIMEOUT, e)
+                       name, rs.request_timeout(), e)
         msg = (f"peer {name} accepted the request but did not respond within "
-               f"REQUEST_TIMEOUT ({REQUEST_TIMEOUT}s); it may still be processing")
+               f"the request timeout ({rs.request_timeout()}s); it may still be processing")
         # Ollama's surface carries the error as a plain string, OpenAI's nested.
         error = msg if request.path.startswith("/api/") else {"message": msg}
         return Response(_json.dumps({"error": error}),
@@ -1198,7 +1198,7 @@ def acquire_or_overflow(gate, model_name: str):
     hops = _request_hops()
     if not (cl.is_cluster_enabled() and hops < MAX_HOPS):
         # No migration: one plain bounded wait. queued still accurate via the gate.
-        if gate.acquire(timeout=REQUEST_TIMEOUT):
+        if gate.acquire(timeout=rs.request_timeout()):
             return (True, None, None)
         # gate.acquire returns False on queue_full, closed, or deadline; the gate
         # itself doesn't distinguish in this simpler API. Surface "deadline" by
@@ -1224,7 +1224,7 @@ def acquire_or_overflow(gate, model_name: str):
         return _forward_inference(peer, path, body, content_type, hops=hops + 1)
 
     outcome, value = gate.acquire_or_overflow(
-        REQUEST_TIMEOUT, _OVERFLOW_POLL_S, find_target, do_forward)
+        rs.request_timeout(), _OVERFLOW_POLL_S, find_target, do_forward)
     if outcome == "acquired":
         return (True, None, None)
     if outcome == "overflow":

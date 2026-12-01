@@ -111,14 +111,14 @@ def request_local_worker(url, *, method="POST", json=None, data=None,
     right after a model starts up.
     """
     import requests as _requests
-    from config import REQUEST_TIMEOUT
+    from core.runtime_settings import request_timeout
     last_err = None
     for _ in range(3):
         try:
             return _requests.request(
                 method=method, url=url,
                 json=json, data=data, headers=headers,
-                stream=stream, timeout=REQUEST_TIMEOUT,
+                stream=stream, timeout=request_timeout(),
             )
         except (_requests.ConnectionError, ConnectionRefusedError) as e:
             last_err = e

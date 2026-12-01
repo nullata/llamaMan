@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from config import LLAMAMAN_IDLE_TIMEOUT, HEALTH_CHECK_TIMEOUT, logger
+from config import logger
+from core import runtime_settings as rs
 from core.helpers import is_container_running, kill_instance_process, stop_container
 from core.state import (
     instances, instances_lock,
@@ -572,7 +573,7 @@ def _background_poller():
             try:
                 resp = requests.get(
                     f"http://{server_host}:{port}/health",
-                    timeout=HEALTH_CHECK_TIMEOUT,
+                    timeout=rs.health_check_timeout(),
                 )
                 new_status = "healthy" if resp.json().get("status") == "ok" else "starting"
             except Exception:
@@ -612,8 +613,8 @@ def _background_poller():
 
                 config = inst.get("config", {})
                 timeout_min = config.get("idle_timeout_min", 0)
-                if inst.get("_llamaman_managed") and LLAMAMAN_IDLE_TIMEOUT > 0:
-                    timeout_min = timeout_min or LLAMAMAN_IDLE_TIMEOUT
+                if inst.get("_llamaman_managed") and rs.idle_timeout_min() > 0:
+                    timeout_min = timeout_min or rs.idle_timeout_min()
 
                 if timeout_min <= 0:
                     continue

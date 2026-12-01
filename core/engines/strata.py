@@ -1526,8 +1526,8 @@ class StrataEngine(Engine):
 
     # ------------------------------------------------------------ readiness
     def load_timeout(self) -> int:
-        from config import STRATA_LOAD_TIMEOUT
-        return STRATA_LOAD_TIMEOUT
+        from core.runtime_settings import strata_load_timeout
+        return strata_load_timeout()
 
     def load_stage(self, inst: dict) -> dict | None:
         log_file = inst.get("log_file")

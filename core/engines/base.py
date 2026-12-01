@@ -204,8 +204,8 @@ class Engine:
     # --------------------------------------------------------------- readiness
     def load_timeout(self) -> int:
         """Seconds to wait for a freshly started container to become ready."""
-        from config import MODEL_LOAD_TIMEOUT
-        return MODEL_LOAD_TIMEOUT
+        from core.runtime_settings import model_load_timeout
+        return model_load_timeout()
 
     def on_ready(self, inst: dict) -> None:
         """Called when an instance of this engine first reports healthy."""

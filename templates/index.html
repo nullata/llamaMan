@@ -327,6 +327,8 @@
             <span class="settings-nav-label">General</span>
             <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-appsettings"
               aria-controls="settings-tab-appsettings" aria-selected="false" tabindex="-1" data-tab="appsettings"><i class="fa-solid fa-sliders"></i><span>Application</span></button>
+            <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-runtime"
+              aria-controls="settings-tab-runtime" aria-selected="false" tabindex="-1" data-tab="runtime"><i class="fa-solid fa-gauge"></i><span>Limits &amp; timeouts</span></button>
             <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cleanup"
               aria-controls="settings-tab-cleanup" aria-selected="false" tabindex="-1" data-tab="cleanup"><i class="fa-solid fa-broom"></i><span>Cleanup</span></button>
             <span class="settings-nav-label">Models</span>
@@ -357,7 +359,7 @@
               <div class="set-rows">
               <div class="set-row">
                 <div class="set-text">
-                  <label for="s-admin-ui-enforce-max-models">Enforce <code>LLAMAMAN_MAX_MODELS</code> for admin UI launches</label>
+                  <label for="s-admin-ui-enforce-max-models">Enforce the model limit for admin UI launches</label>
                   <p class="set-help"><span id="admin-ui-eviction-hint">Admin UI launches can go beyond the cap after a confirmation prompt instead of evicting an existing model.</span></p>
                 </div>
                 <div class="set-control">
@@ -453,6 +455,27 @@
               </div>
             </section>
           </div>
+          <div class="tab-panel set-panel" id="settings-tab-runtime" role="tabpanel"
+            aria-labelledby="settings-tab-btn-runtime" data-tab-panel="runtime" hidden>
+            <div class="set-head">
+              <h3>Limits &amp; timeouts</h3>
+              <p>How many models run at once, and how long llamaMan waits for models and requests.</p>
+            </div>
+            <div class="env-banner" id="rt-env-banner" hidden></div>
+            <section class="set-group">
+              <h4 id="rt-node-title">This node</h4>
+              <div class="set-rows" id="rt-node-rows"></div>
+            </section>
+            <section class="set-group">
+              <h4>All nodes</h4>
+              <div class="set-rows" id="rt-cluster-rows"></div>
+            </section>
+            <div class="set-actions">
+              <button class="btn btn-primary" type="button" id="btn-save-runtime"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              <span id="runtime-status" class="status-text"></span>
+            </div>
+          </div>
+
           <div class="tab-panel set-panel" id="settings-tab-cleanup" role="tabpanel"
             aria-labelledby="settings-tab-btn-cleanup" data-tab-panel="cleanup" hidden>
             <div class="set-head">
@@ -1944,6 +1967,7 @@
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
   <script src="{{ url_for('static', filename='js/logging.js') }}"></script>
   <script src="{{ url_for('static', filename='js/library.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/runtime_settings.js') }}"></script>
   <script src="{{ url_for('static', filename='js/launcher.js') }}"></script>
   <script src="{{ url_for('static', filename='js/shell.js') }}"></script>
   <script src="{{ url_for('static', filename='js/release_notes.js') }}"></script>

@@ -47,17 +47,10 @@ INTERNAL_PORT_RANGE_START = int(os.environ.get("INTERNAL_PORT_RANGE_START", 9000
 INTERNAL_PORT_RANGE_END = int(os.environ.get("INTERNAL_PORT_RANGE_END", 9020))
 
 PRESETS_FILE = os.path.join(DATA_DIR, "presets.json")
-LLAMAMAN_MAX_MODELS = int(os.environ.get("LLAMAMAN_MAX_MODELS", 0))
 LLAMAMAN_PROXY_PORT = int(os.environ.get("LLAMAMAN_PROXY_PORT", 42069))
-LLAMAMAN_IDLE_TIMEOUT = int(os.environ.get("LLAMAMAN_IDLE_TIMEOUT", 0))  # minutes, 0=disabled
-# Cap on concurrent PDF rasterizations across the whole process. Each raster is
-# CPU-heavy and can spike a few hundred MB of transient RAM, so this budget is
-# independent of any per-instance RequestGate. 4 fits a modest host; raise for
-# beefy boxes with PDF-heavy traffic.
-LLAMAMAN_PDF_MAX_CONCURRENT = int(os.environ.get("LLAMAMAN_PDF_MAX_CONCURRENT", 4))
-HEALTH_CHECK_TIMEOUT = int(os.environ.get("HEALTH_CHECK_TIMEOUT", 3))
-MODEL_LOAD_TIMEOUT = int(os.environ.get("MODEL_LOAD_TIMEOUT", 300))
-REQUEST_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", 300))
+# Model limit, idle timeout, timeouts and PDF concurrency are runtime settings
+# now (core/runtime_settings.py): the environment variables still seed them
+# until they are saved in the UI.
 
 # Diagnostics: when on, core/perf.py logs per-phase timings for suspected slow
 # paths (remote instance stop, cluster forwarder, heartbeat snapshot, auth,
@@ -179,9 +172,6 @@ STRATA_BUILD_IMAGE = os.environ.get("STRATA_BUILD_IMAGE", "").strip() or "strata
 # path in HOST_STRATA_DATA_DIR wins over the named volume.
 STRATA_DATA_VOLUME = os.environ.get("STRATA_DATA_VOLUME", "").strip() or "llamaman-strata-data"
 HOST_STRATA_DATA_DIR = os.environ.get("HOST_STRATA_DATA_DIR", "").strip()
-# A first start downloads ~60-110 GB and builds the pack before the server
-# opens its port, so this is far above MODEL_LOAD_TIMEOUT.
-STRATA_LOAD_TIMEOUT = int(os.environ.get("STRATA_LOAD_TIMEOUT", 3600))
 # Extra host names / IPs (comma-separated) a browser uses to open a Strata
 # instance's own web app. Strata (no API key) refuses other Host / Origin
 # names; the host of CLUSTER_ADVERTISE_URL is allowed without listing it.

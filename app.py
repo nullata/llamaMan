@@ -23,6 +23,7 @@ import api.downloads as downloads
 import api.system_info as system_info
 import api.llamaman as llamaman
 import api.settings as settings
+import api.runtime_settings as runtime_settings_api
 import api.api_keys as api_keys
 import api.images as images
 import api.restore as restore
@@ -64,6 +65,7 @@ def create_app() -> Flask:
     application.register_blueprint(system_info.bp)
     application.register_blueprint(llamaman.bp)
     application.register_blueprint(settings.bp)
+    application.register_blueprint(runtime_settings_api.bp)
     application.register_blueprint(api_keys.bp)
     application.register_blueprint(images.bp)
     application.register_blueprint(restore.bp)
@@ -140,6 +142,20 @@ try:
     _cleanup_archive_partials()
 except Exception as _e:
     logger.warning("archive partial cleanup failed: %s", _e)
+
+# Runtime settings still configured by environment variables (issue #124):
+# they work, but the environment route is deprecated - say which ones.
+try:
+    from core.runtime_settings import env_sourced as _env_sourced
+    _from_env = _env_sourced()
+    if _from_env:
+        logger.warning(
+            "These settings still come from environment variables: %s. Environment "
+            "configuration will be deprecated - save them in Settings to store them "
+            "in the %s backend instead.",
+            ", ".join(_from_env), "database" if os.environ.get("DATABASE_URL") else "JSON")
+except Exception as _e:
+    logger.warning("runtime settings check failed: %s", _e)
 
 # Start background health/download poller
 start_background_poller()

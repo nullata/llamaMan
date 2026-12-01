@@ -3227,6 +3227,54 @@ body.launcher-open {
   font-size: var(--fs-md);
 }
 
+/* Settings that still come from environment variables (issue #124) */
+.env-banner {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--warning-subtle);
+  border: 1px solid var(--warning);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+}
+
+.env-banner[hidden] {
+  display: none;
+}
+
+.env-banner > i {
+  color: var(--warning);
+  margin-top: 3px;
+}
+
+.env-banner code {
+  font-size: var(--fs-sm);
+}
+
+.src-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-subtle);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.src-tag.is-env {
+  color: var(--warning);
+  border-color: var(--warning);
+  background: var(--warning-subtle);
+  font-family: var(--font-mono);
+}
+
 /* Number field with its unit inside the box, so it right-aligns with toggles */
 .set-num {
   display: inline-flex;

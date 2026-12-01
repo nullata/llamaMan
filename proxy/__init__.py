@@ -8,7 +8,8 @@ import time
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request as WerkzeugRequest
 
-from config import REQUEST_TIMEOUT, logger
+from config import logger
+from core import runtime_settings as rs
 from core.helpers import iter_response_chunks, model_name_from_path, request_local_worker
 from core.loop_detect import (
     SSETextExtractor as _LoopDetectSSEExtractor,
@@ -570,7 +571,7 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
 
         gate = get_gate(effective_id) if _is_inference_request(environ) else None
         if gate:
-            if not gate.acquire(timeout=REQUEST_TIMEOUT):
+            if not gate.acquire(timeout=rs.request_timeout()):
                 start_response("429 Too Many Requests",
                                [("Content-Type", "application/json")])
                 return [json.dumps({"error": "request queue full"}).encode()]

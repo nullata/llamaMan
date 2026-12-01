@@ -46,7 +46,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         storage.get_settings.return_value = {"admin_ui_enforce_max_models": False}
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["chat"] = {
                     "id": "chat",
@@ -71,7 +71,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 409)
         data = resp.get_json()
         self.assertTrue(data["confirm_required"])
-        self.assertIn("LLAMAMAN_MAX_MODELS=1", data["error"])
+        self.assertIn("the model limit (1)", data["error"])
         launch_mock.assert_not_called()
 
     @patch("api.instances.stop_instance_by_id")
@@ -89,7 +89,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         }, None)
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["older"] = {
                     "id": "older",
@@ -130,7 +130,7 @@ class InstancesUiLaunchTests(unittest.TestCase):
         }, None)
 
         with patch("api.instances.get_storage", return_value=storage), \
-             patch("api.instances.LLAMAMAN_MAX_MODELS", 1):
+             patch("core.runtime_settings.max_models", return_value=1):
             with instances_lock:
                 instances["chat"] = {
                     "id": "chat",

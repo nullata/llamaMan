@@ -100,7 +100,7 @@ class EngineRegistryTests(unittest.TestCase):
         self.assertEqual(d["capabilities"]["max_concurrency"], 0)
 
     def test_llamacpp_load_timeout_is_model_load_timeout(self):
-        self.assertEqual(get_engine("llamacpp").load_timeout(), config.MODEL_LOAD_TIMEOUT)
+        self.assertEqual(get_engine("llamacpp").load_timeout(), __import__("core.runtime_settings", fromlist=["x"]).model_load_timeout())
 
 
 if __name__ == "__main__":

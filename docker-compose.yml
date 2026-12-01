@@ -3,6 +3,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Or run a published image instead of building: remove the build: block
+    # above and uncomment one image line (both registries get every release).
+    # image: nullata/llamaman:latest           # Docker Hub
+    # image: ghcr.io/nullata/llamaman:latest   # GitHub Container Registry
+    # pull_policy: always
     ports:
       # Management UI
       - "5000:5000"
@@ -40,12 +45,11 @@ services:
       - PORT_RANGE_END=8020
       - INTERNAL_PORT_RANGE_START=9000
       - INTERNAL_PORT_RANGE_END=9020
-      - LLAMAMAN_MAX_MODELS=1
       - LLAMAMAN_PROXY_PORT=42069
-      - LLAMAMAN_IDLE_TIMEOUT=0
-      - HEALTH_CHECK_TIMEOUT=3
-      - MODEL_LOAD_TIMEOUT=300
-      - REQUEST_TIMEOUT=300
+      # The model limit, idle timeout and timeouts are in the app now:
+      # Settings -> Limits & timeouts. (LLAMAMAN_MAX_MODELS, LLAMAMAN_IDLE_TIMEOUT,
+      # HEALTH_CHECK_TIMEOUT, MODEL_LOAD_TIMEOUT and REQUEST_TIMEOUT still work
+      # until the values are saved there, but are deprecated.)
       # Docker-in-Docker settings
       #
       # LLAMA_IMAGE: which llama.cpp image to use for spawned containers.

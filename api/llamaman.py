@@ -13,13 +13,11 @@ import requests as http_requests
 from flask import Blueprint, Response, jsonify, request
 
 from config import (
-    HEALTH_CHECK_TIMEOUT,
     MODELS_DIR,
-    LLAMAMAN_MAX_MODELS,
-    REQUEST_TIMEOUT,
     VERSION,
     logger,
 )
+from core import runtime_settings as rs
 from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
@@ -441,7 +439,7 @@ def _find_any_instance_for_model(model_path: str) -> dict | None:
 
 
 def _count_running_instances() -> int:
-    """Count instances (not excluded from the cap) holding a slot against LLAMAMAN_MAX_MODELS.
+    """Count instances (not excluded from the cap) holding a slot against the model limit.
 
     Sleeping instances still count: the admin (or a prior auto-launch) claimed
     that slot for that model's config; sleep is a resource-saving pause, not a
@@ -515,30 +513,30 @@ def _evict_llamaman_instances_if_needed(incoming_excluded: bool = False,
         can_evict_admin = _ollama_can_evict_admin_instances()
     from api.instances import stop_instance_by_id
 
-    if LLAMAMAN_MAX_MODELS <= 0:
+    if rs.max_models() <= 0:
         return True  # 0 = no limit, never evict
     if incoming_excluded:
         return True  # an excluded model never counts toward the cap
 
     total = _count_running_instances()
-    if total < LLAMAMAN_MAX_MODELS:
+    if total < rs.max_models():
         return True  # still under the limit
 
     # First pass: evict only Ollama-managed instances (LRU order).
     managed = _get_llamaman_managed_instances()
-    to_free = total - LLAMAMAN_MAX_MODELS + 1
+    to_free = total - rs.max_models() + 1
     freed = 0
     while managed and freed < to_free:
         victim = managed.pop(0)
         logger.info(
             "llamaman: evicting %s (port %d) to make room (%d/%d total, max %d)",
-            victim["model_name"], victim["port"], total - freed, total, LLAMAMAN_MAX_MODELS,
+            victim["model_name"], victim["port"], total - freed, total, rs.max_models(),
         )
         stop_instance_by_id(victim["id"])
         freed += 1
 
     # Check if first pass freed enough slots.
-    if _count_running_instances() < LLAMAMAN_MAX_MODELS:
+    if _count_running_instances() < rs.max_models():
         return True
 
     # Still over limit - only proceed if the override setting allows evicting
@@ -548,7 +546,7 @@ def _evict_llamaman_instances_if_needed(incoming_excluded: bool = False,
 
     # Second pass: also evict admin-UI instances (LRU order).
     remaining = _get_all_evictable_instances()
-    while remaining and _count_running_instances() >= LLAMAMAN_MAX_MODELS:
+    while remaining and _count_running_instances() >= rs.max_models():
         victim = remaining.pop(0)
         logger.info(
             "llamaman: evicting admin-launched %s (port %d) - override enabled",
@@ -556,7 +554,7 @@ def _evict_llamaman_instances_if_needed(incoming_excluded: bool = False,
         )
         stop_instance_by_id(victim["id"])
 
-    return _count_running_instances() < LLAMAMAN_MAX_MODELS
+    return _count_running_instances() < rs.max_models()
 
 
 def _wait_for_model_ready(host: str, port: int, timeout: float) -> bool:
@@ -677,7 +675,7 @@ def _ensure_model_running(
         if not would_wake_existing:
             if allow_eviction:
                 # Evict LRU Ollama-managed instances (and admin-UI ones if the
-                # override toggle is on) to stay within LLAMAMAN_MAX_MODELS.
+                # override toggle is on) to stay within the model limit.
                 room = _evict_llamaman_instances_if_needed(
                     incoming_excluded=incoming_excluded,
                     can_evict_admin=can_evict_admin,
@@ -685,17 +683,17 @@ def _ensure_model_running(
                 if not room:
                     return None, ModelUnavailable(
                         "model_limit",
-                        f"model limit reached (LLAMAMAN_MAX_MODELS={LLAMAMAN_MAX_MODELS}); "
+                        f"model limit reached ({rs.max_models()} at once); "
                         "admin-launched models cannot be evicted via the API",
                         retry_elsewhere=False,
                     )
             else:
                 # OpenAI API: never evict - only proceed if there is already room.
-                if not incoming_excluded and LLAMAMAN_MAX_MODELS > 0:
-                    if _count_running_instances() >= LLAMAMAN_MAX_MODELS:
+                if not incoming_excluded and rs.max_models() > 0:
+                    if _count_running_instances() >= rs.max_models():
                         return None, ModelUnavailable(
                             "model_limit",
-                            f"model limit reached (LLAMAMAN_MAX_MODELS={LLAMAMAN_MAX_MODELS}); "
+                            f"model limit reached ({rs.max_models()} at once); "
                             "the OpenAI API does not evict running models",
                             retry_elsewhere=False,
                         )
@@ -862,7 +860,7 @@ def _probe_server_ready(host: str, port: int) -> bool:
     try:
         resp = http_requests.get(
             f"http://{host}:{port}/health",
-            timeout=HEALTH_CHECK_TIMEOUT,
+            timeout=rs.health_check_timeout(),
         )
         return resp.json().get("status") == "ok"
     except Exception:
