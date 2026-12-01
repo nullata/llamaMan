@@ -749,6 +749,8 @@ function renderEngineImages(engineImages) {
   const section = document.getElementById('strata-images-section');
   const img = engineImages.find(i => i.engine === 'strata');
   if (section) section.hidden = !img;
+  const local = document.getElementById('strata-local-section');
+  if (local) local.hidden = !img;
   if (!img) return;
   const pulledBox = document.getElementById('strata-pulled-list');
   if (pulledBox) {
