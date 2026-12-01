@@ -52,3 +52,44 @@ loglevel = os.environ.get("GUNICORN_LOG_LEVEL", "info")
 # or any state changes.  Worker crashes also reset state to the master's
 # original snapshot instead of reading from disk.
 preload_app = False
+
+
+def when_ready(server):
+    """Startup banner: printed once by the master when it's ready to accept
+    connections (preload_app is off, so nothing else runs here). Read from
+    the environment only - the app itself isn't loaded in the master."""
+    import sys
+    from pathlib import Path
+    from urllib.parse import urlparse
+
+    here = Path(__file__).parent
+    try:
+        art = (here / "banner.txt").read_text().rstrip()
+    except OSError:
+        art = "llamaMan"
+    try:
+        version = (here / "VERSION").read_text().strip()
+    except OSError:
+        version = "?"
+
+    db_url = os.environ.get("DATABASE_URL", "").strip()
+    if db_url:
+        u = urlparse(db_url)  # never print the credentials
+        storage = f"MariaDB ({u.hostname or '?'}{f':{u.port}' if u.port else ''}{u.path or ''})"
+    else:
+        storage = f"JSON files ({os.environ.get('DATA_DIR', '/data')})"
+    cluster_on = os.environ.get("CLUSTER_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+    cluster = (f"on, advertising {os.environ.get('CLUSTER_ADVERTISE_URL', '(no CLUSTER_ADVERTISE_URL)')}"
+               if cluster_on else "off")
+    ports = ", ".join(b.rsplit(":", 1)[-1] for b in bind)
+
+    info = [
+        f"version   v{version}",
+        f"node      {os.environ.get('LLAMAMAN_NODE_NAME', '').strip() or '(not set)'}",
+        f"storage   {storage}",
+        f"cluster   {cluster}",
+        (f"ports     dashboard {bind[0].rsplit(':', 1)[-1]}, inference API {_default_inference_port}"
+         if "GUNICORN_BIND" not in os.environ else f"listening {ports}"),
+    ]
+    sys.stderr.write("\n" + art + "\n\n" + "\n".join("  " + line for line in info) + "\n\n")
+    sys.stderr.flush()
