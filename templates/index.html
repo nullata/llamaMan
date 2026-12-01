@@ -701,7 +701,7 @@
             <section class="img-card" id="strata-images-section" data-rt-scope hidden>
               <div class="img-card-head">
                 <span class="img-engine"><span class="badge badge-engine badge-engine-strata">Strata</span></span>
-                <span class="img-card-sub">pulled images, or one built from the Strata repository</span>
+                <span class="img-card-sub">pulled Strata images</span>
               </div>
               <div class="img-table">
                 <div class="img-th"><span>Image</span><span>Digest</span><span>Size</span><span>Last pulled</span><span></span></div>
@@ -711,6 +711,35 @@
                 <i class="fa-solid fa-plus"></i>
                 <input id="strata-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. registry/owner/strata:tag" aria-label="Strata image to pull" />
                 <button class="btn btn-secondary" type="button" id="btn-strata-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
+              </div>
+              <div class="img-sub">
+                <div class="img-sub-head"><span><i class="fa-solid fa-broom"></i> Unused Strata data</span></div>
+                <p class="set-help">Packs, run configs and shared files Strata prepared for models no longer in the library. Deleting a model removes its own; this finds what is left over from before.</p>
+                <div class="set-actions">
+                  <button class="btn btn-secondary" type="button" id="btn-strata-cleanup-scan"><i class="fa-solid fa-magnifying-glass"></i> Find unused data</button>
+                  <button class="btn btn-danger" type="button" id="btn-strata-cleanup-apply" hidden><i class="fa-solid fa-trash"></i> <span id="strata-cleanup-apply-label">Remove</span></button>
+                </div>
+                <div id="strata-cleanup-status" class="set-help" hidden></div>
+              </div>
+              <div class="img-defaults">
+                <div class="rt-rows rt-flat" data-rt-keys="strata_image,strata_web_hosts"></div>
+              </div>
+              <div class="img-foot">
+                <label class="img-auto" for="s-strata-auto-update">
+                  <span class="toggle-switch"><input id="s-strata-auto-update" type="checkbox" aria-label="Auto-update Strata images periodically" /><span class="toggle-slider"></span></span>
+                  Pull updates (and rebuild Strata local) automatically every
+                </label>
+                <span class="set-num"><input id="s-strata-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
+                <span class="img-foot-spacer"></span>
+                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              </div>
+            </section>
+
+            <!-- Strata local build -->
+            <section class="img-card" id="strata-local-section" data-rt-scope hidden>
+              <div class="img-card-head">
+                <span class="img-engine"><span class="badge badge-engine badge-engine-strata">Strata local</span></span>
+                <span class="img-card-sub">an image built from the Strata repository on this node</span>
               </div>
               <div class="img-sub strata-image-card">
                 <div class="img-sub-head">
@@ -728,26 +757,12 @@
                 </div>
                 <div id="strata-build-status" class="set-help" hidden></div>
               </div>
-              <div class="img-sub">
-                <div class="img-sub-head"><span><i class="fa-solid fa-broom"></i> Unused Strata data</span></div>
-                <p class="set-help">Packs, run configs and shared files Strata prepared for models no longer in the library. Deleting a model removes its own; this finds what is left over from before.</p>
-                <div class="set-actions">
-                  <button class="btn btn-secondary" type="button" id="btn-strata-cleanup-scan"><i class="fa-solid fa-magnifying-glass"></i> Find unused data</button>
-                  <button class="btn btn-danger" type="button" id="btn-strata-cleanup-apply" hidden><i class="fa-solid fa-trash"></i> <span id="strata-cleanup-apply-label">Remove</span></button>
-                </div>
-                <div id="strata-cleanup-status" class="set-help" hidden></div>
-              </div>
               <div class="img-defaults">
-                <div class="rt-rows rt-flat" data-rt-keys="strata_image,strata_build_image,strata_repo,strata_repo_ref,strata_web_hosts"></div>
+                <div class="rt-rows rt-flat" data-rt-keys="strata_build_image,strata_repo,strata_repo_ref"></div>
               </div>
               <div class="img-foot">
-                <label class="img-auto" for="s-strata-auto-update">
-                  <span class="toggle-switch"><input id="s-strata-auto-update" type="checkbox" aria-label="Auto-update Strata images periodically" /><span class="toggle-slider"></span></span>
-                  Update automatically every
-                </label>
-                <span class="set-num"><input id="s-strata-update-interval" type="number" value="24" min="1" aria-label="Update interval in hours" /><span>hours</span></span>
                 <span class="img-foot-spacer"></span>
-                <button class="btn btn-secondary" type="button" id="btn-save-strata-image-settings" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
             </section>
           </div>
