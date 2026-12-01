@@ -1,29 +1,12 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/nullata/llamaMan/main/docs/images/llamaman-logo.png" alt="llamaMan" width="720">
-</p>
+![llamaMan](https://raw.githubusercontent.com/nullata/llamaMan/main/docs/images/llamaman-logo.png)
 
-<h3 align="center">One endpoint for all your local models.</h3>
+### One endpoint for all your local models.
 
-<p align="center">
-  Launch, sleep, wake and evict <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> and <a href="https://github.com/Niko1221/Strata">Strata</a> containers on one machine or a whole cluster,<br>
-  behind a single Ollama- and OpenAI-compatible API, driven from a browser UI.
-</p>
+Launch, sleep, wake and evict [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Strata](https://github.com/Niko1221/Strata) containers on one machine or a whole cluster, behind a single Ollama- and OpenAI-compatible API, driven from a browser UI.
 
-<p align="center">
-  <a href="https://github.com/nullata/llamaMan/releases"><img src="https://img.shields.io/github/v/release/nullata/llamaMan?style=flat-square&color=10b981&label=release" alt="Release"></a>
-  <a href="https://hub.docker.com/r/nullata/llamaman"><img src="https://img.shields.io/docker/pulls/nullata/llamaman?style=flat-square&color=10b981&logo=docker&logoColor=white" alt="Docker pulls"></a>
-  <a href="https://github.com/nullata/llamaMan/pkgs/container/llamaman"><img src="https://img.shields.io/badge/ghcr.io-nullata%2Fllamaman-10b981?style=flat-square&logo=github" alt="GHCR"></a>
-  <a href="https://github.com/nullata/llamaMan/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Elastic%202.0-10b981?style=flat-square" alt="License"></a>
-  <a href="https://github.com/nullata/llamaMan/stargazers"><img src="https://img.shields.io/github/stars/nullata/llamaMan?style=flat-square&color=10b981" alt="Stars"></a>
-</p>
+**[Source & full docs on GitHub](https://github.com/nullata/llamaMan)** · [Releases](https://github.com/nullata/llamaMan/releases) · [Also on ghcr.io](https://github.com/nullata/llamaMan/pkgs/container/llamaman) · [Elastic License 2.0](https://github.com/nullata/llamaMan/blob/main/LICENSE)
 
-<p align="center">
-  <b><a href="https://github.com/nullata/llamaMan">Source & full docs on GitHub</a></b>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/nullata/llamaMan/main/docs/images/dashboard.png" alt="llamaMan dashboard: systems, GPUs and instances" width="900">
-</p>
+![llamaMan dashboard: systems, GPUs and instances](https://raw.githubusercontent.com/nullata/llamaMan/main/docs/images/dashboard.png)
 
 ## 🦙 What it is
 
