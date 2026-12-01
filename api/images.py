@@ -5,9 +5,10 @@ import time
 
 from flask import Blueprint, jsonify, request
 
-from config import LLAMA_IMAGE, logger
+from config import logger
 from core.node_settings import get_effective_setting, merge_node_settings
 from storage import get_storage
+from core import runtime_settings as rs
 
 bp = Blueprint("images", __name__)
 
@@ -211,7 +212,7 @@ def check_and_pull_all_if_needed() -> list[str]:
     interval_hours = docker_images.get("auto_update_interval_hours", 24)
     records = {r.get("name"): r for r in docker_images.get("images", [])
                if r.get("name") and _record_engine(r) == "llamacpp"}
-    names = list(dict.fromkeys([n for n in (LLAMA_IMAGE, *records) if n]))
+    names = list(dict.fromkeys([n for n in (rs.llama_image(), *records) if n]))
     now = time.time()
     due = [n for n in names
            if now - (records.get(n) or {}).get("last_pulled_at", 0) >= interval_hours * 3600]
@@ -231,8 +232,8 @@ def list_images():
 
     # Always show the currently configured LLAMA_IMAGE first
     known_names = {r["name"] for r in images_list}
-    if LLAMA_IMAGE and LLAMA_IMAGE not in known_names:
-        images_list.insert(0, {"name": LLAMA_IMAGE})
+    if rs.llama_image() and rs.llama_image() not in known_names:
+        images_list.insert(0, {"name": rs.llama_image()})
 
     result = [_image_row(record) for record in images_list]
 
@@ -240,7 +241,7 @@ def list_images():
         "images": result,
         "auto_update_enabled": docker_images.get("auto_update_enabled", False),
         "auto_update_interval_hours": docker_images.get("auto_update_interval_hours", 24),
-        "current_image": LLAMA_IMAGE,
+        "current_image": rs.llama_image(),
         "engine_images": _engine_images(),
     })
 
@@ -264,26 +265,25 @@ def _engine_images() -> list[dict]:
     the llama.cpp auto-update), the one built from its repository (`name`,
     with the source download and the build state) and which of them launches
     use by default."""
-    from config import STRATA_BUILD_IMAGE, STRATA_ENABLED
-    if not STRATA_ENABLED:
+    if not rs.strata_enabled():
         return []
     from core import strata_build
     from core.engines.strata import resolve_image
-    local = _get_image_local_info(STRATA_BUILD_IMAGE)
+    local = _get_image_local_info(rs.strata_build_image())
     di = _read_docker_images()
     rec = di.get("strata") or {}
     pulled = [_image_row(r) for r in di.get("images", []) if _record_engine(r) == "strata"]
     return [{
         "engine": "strata",
         "label": "Strata",
-        "name": STRATA_BUILD_IMAGE,
+        "name": rs.strata_build_image(),
         "present": local.get("present", False),
         "size_mb": local.get("size_mb"),
         "created": local.get("created"),
         "default_image": resolve_image(),
         "pulled": pulled,
         "source": f"https://github.com/{strata_build.source_info()['repo']}",
-        "build_command": f"docker build -t {STRATA_BUILD_IMAGE} .",
+        "build_command": f"docker build -t {rs.strata_build_image()} .",
         "repo": strata_build.source_info(),
         "build": strata_build.get_state(),
         "build_supported": strata_build.build_supported(),
@@ -298,9 +298,8 @@ def _engine_images() -> list[dict]:
 @bp.route("/api/images/strata/build", methods=["POST"])
 def strata_build_start():
     """Download the Strata repository (or its newer commit) and build the image."""
-    from config import STRATA_ENABLED
-    if not STRATA_ENABLED:
-        return jsonify({"error": "Strata is not enabled on this node (STRATA_ENABLED)"}), 400
+    if not rs.strata_enabled():
+        return jsonify({"error": "Strata is not enabled on this node (Settings -> Node & limits)"}), 400
     from core import strata_build
     if not strata_build.build_supported():
         return jsonify({"error": "the Strata repository builds a CUDA image only: "
@@ -314,16 +313,15 @@ def strata_build_start():
 def strata_build_delete():
     """Delete the image built from the repository, the downloaded repository
     and the build record (for a node that runs a pulled Strata image)."""
-    from config import STRATA_BUILD_IMAGE
     from core import strata_build
     if strata_build.get_state()["status"] in ("fetching", "building"):
         return jsonify({"error": "a Strata update is running"}), 409
-    if STRATA_BUILD_IMAGE in tracked_images("strata"):
-        return jsonify({"error": f"{STRATA_BUILD_IMAGE} is also a pulled image: delete it from the list"}), 409
-    in_use = _image_in_use(STRATA_BUILD_IMAGE)
+    if rs.strata_build_image() in tracked_images("strata"):
+        return jsonify({"error": f"{rs.strata_build_image()} is also a pulled image: delete it from the list"}), 409
+    in_use = _image_in_use(rs.strata_build_image())
     if in_use:
         return jsonify({"error": in_use}), 409
-    removed, err = _remove_docker_image(STRATA_BUILD_IMAGE)
+    removed, err = _remove_docker_image(rs.strata_build_image())
     if err:
         return jsonify({"error": err}), 409
     strata_build.remove_source()
@@ -338,7 +336,7 @@ def strata_build_delete():
         refresh_catalogue_from_image()
     except Exception:
         pass
-    logger.info("Strata: removed the built image %s (docker=%s) and its repository", STRATA_BUILD_IMAGE, removed)
+    logger.info("Strata: removed the built image %s (docker=%s) and its repository", rs.strata_build_image(), removed)
     return jsonify({"ok": True, "removed_from_docker": removed})
 
 
@@ -362,12 +360,11 @@ def pull_image():
     if engine not in ("llamacpp", "strata"):
         return jsonify({"error": f"unknown engine {engine!r}"}), 400
     if engine == "strata":
-        from config import STRATA_ENABLED
-        if not STRATA_ENABLED:
-            return jsonify({"error": "Strata is not enabled on this node (STRATA_ENABLED)"}), 400
+        if not rs.strata_enabled():
+            return jsonify({"error": "Strata is not enabled on this node (Settings -> Node & limits)"}), 400
         image_name = (data.get("image") or "").strip()
     else:
-        image_name = (data.get("image") or "").strip() or LLAMA_IMAGE
+        image_name = (data.get("image") or "").strip() or rs.llama_image()
     if not image_name:
         return jsonify({"error": "no image specified"}), 400
 
@@ -381,7 +378,7 @@ def _engine_default_image(engine: str | None) -> str:
     if engine == "strata":
         from core.engines.strata import resolve_image
         return resolve_image()
-    return LLAMA_IMAGE
+    return rs.llama_image()
 
 
 def _image_in_use(image_name: str) -> str | None:

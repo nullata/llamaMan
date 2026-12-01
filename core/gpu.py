@@ -55,12 +55,19 @@ def detect_gpu_vendor() -> str | None:
 def get_vendor() -> str | None:
     """Return the effective GPU vendor.
 
-    Checks GPU_TYPE env var first (manual override), then auto-detects.
+    Checks the GPU type override (Settings, or GPU_TYPE) first, then auto-detects.
     Result is cached after first call.
     """
     global _detected
 
-    override = os.environ.get("GPU_TYPE", "").strip().lower()
+    # Settings (or GPU_TYPE until it's saved there) override detection. This
+    # also runs while config.py is still importing, before storage exists -
+    # then only the environment variable can apply.
+    try:
+        from core.runtime_settings import gpu_type_override
+        override = gpu_type_override()
+    except Exception:
+        override = os.environ.get("GPU_TYPE", "").strip().lower()
     if override:
         return override
 
@@ -263,3 +270,13 @@ def resolve_render_gids(dri_dir: str = "/dev/dri") -> list[int]:
             except OSError:
                 continue
     return sorted(gids)
+
+
+def detected_vendor() -> str | None:
+    """What auto-detection found, ignoring any override (for the Settings UI)."""
+    global _detected
+    if _detected == "__unset__":
+        with _lock:
+            if _detected == "__unset__":
+                _detected = detect_gpu_vendor()
+    return _detected

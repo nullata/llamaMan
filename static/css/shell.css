@@ -3227,6 +3227,33 @@ body.launcher-open {
   font-size: var(--fs-md);
 }
 
+/* Runtime settings inside an engine card (Docker Images) */
+.img-defaults {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.img-defaults .rt-rows {
+  flex: 1;
+  min-width: 0;
+}
+
+.rt-flat .set-row {
+  padding: var(--space-3) 0;
+}
+
+.rt-flat .set-row:last-child {
+  border-bottom: 0;
+}
+
+.set-text-input {
+  width: 320px;
+  max-width: 100%;
+}
+
 /* Settings that still come from environment variables (issue #124) */
 .env-banner {
   display: flex;

@@ -14,7 +14,6 @@ from config import (
     INTERNAL_PORT_RANGE_START,
     LLAMA_CONTAINER_PORT,
     LLAMA_CONTAINER_PREFIX,
-    LLAMA_GPU_DEVICES,
     LOGS_DIR,
     PORT_RANGE_END,
     PORT_RANGE_START,
@@ -328,14 +327,14 @@ def _start_log_relay(container, log_file: str) -> threading.Thread:
 def _resolve_gpu_devices(per_instance: str | None) -> str:
     """Resolve effective GPU device string.
 
-    Priority: per-instance > global LLAMA_GPU_DEVICES > empty (all).
+    Priority: per-instance > global rs.gpu_devices() > empty (all).
     Returns a comma-separated string of device indices, or "" for all.
 
     The literal "all" (the UI placeholder text, which a user might type) is
     normalized to "" so it means all GPUs everywhere - both for device
     attachment and the instance card's GPU label.
     """
-    effective = (per_instance or LLAMA_GPU_DEVICES or "").strip()
+    effective = (per_instance or rs.gpu_devices() or "").strip()
     if effective.lower() == "all":
         return ""
     return effective

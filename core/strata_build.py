@@ -3,9 +3,9 @@
 """Strata image from its repository: Settings -> Docker Images -> Manage
 Strata images.
 
-The node downloads the repository (a GitHub tarball of STRATA_REPO at
-STRATA_REPO_REF, no git needed) into STRATA_SRC_DIR and builds
-STRATA_BUILD_IMAGE from it through the Docker socket. The repository's
+The node downloads the repository (a GitHub tarball of rs.strata_repo() at
+rs.strata_repo_ref(), no git needed) into STRATA_SRC_DIR and builds
+rs.strata_build_image() from it through the Docker socket. The repository's
 Dockerfile builds the CUDA engine only, so AMD (and other non-NVIDIA) nodes
 don't build: they pull a published image for their card (build_supported). The image lands in
 the host's Docker, where Strata instances are launched from.
@@ -31,6 +31,7 @@ import threading
 import time
 
 from config import logger
+from core import runtime_settings as rs
 
 _lock = threading.Lock()
 _state: dict = {
@@ -53,9 +54,9 @@ def _source_meta_path() -> str:
 
 def source_info() -> dict:
     """Whether the repository is downloaded here, and which commit."""
-    from config import STRATA_REPO, STRATA_REPO_REF, STRATA_SRC_DIR
-    info = {"repo": STRATA_REPO, "ref": STRATA_REPO_REF, "dir": STRATA_SRC_DIR,
-            "url": f"https://github.com/{STRATA_REPO}",
+    from config import STRATA_SRC_DIR
+    info = {"repo": rs.strata_repo(), "ref": rs.strata_repo_ref(), "dir": STRATA_SRC_DIR,
+            "url": f"https://github.com/{rs.strata_repo()}",
             "present": os.path.isfile(os.path.join(STRATA_SRC_DIR, "Dockerfile"))}
     try:
         with open(_source_meta_path()) as f:
@@ -79,8 +80,7 @@ def _set(**kw) -> None:
 
 def remote_sha() -> str:
     import requests
-    from config import STRATA_REPO, STRATA_REPO_REF
-    r = requests.get(f"https://api.github.com/repos/{STRATA_REPO}/commits/{STRATA_REPO_REF}",
+    r = requests.get(f"https://api.github.com/repos/{rs.strata_repo()}/commits/{rs.strata_repo_ref()}",
                      headers={"Accept": "application/vnd.github.sha"}, timeout=30)
     r.raise_for_status()
     sha = r.text.strip()
@@ -93,13 +93,13 @@ def download_source(sha: str) -> None:
     """Replace STRATA_SRC_DIR with the repository at `sha` (a new copy is
     unpacked next to it and swapped in, so a failed download keeps the old)."""
     import requests
-    from config import STRATA_REPO, STRATA_SRC_DIR
+    from config import STRATA_SRC_DIR
     parent = os.path.dirname(STRATA_SRC_DIR.rstrip("/"))
     os.makedirs(parent, exist_ok=True)
     new_dir = tempfile.mkdtemp(prefix=".strata-new-", dir=parent)
     old_dir = None
     try:
-        with requests.get(f"https://codeload.github.com/{STRATA_REPO}/tar.gz/{sha}",
+        with requests.get(f"https://codeload.github.com/{rs.strata_repo()}/tar.gz/{sha}",
                           stream=True, timeout=60) as r:
             r.raise_for_status()
             r.raw.decode_content = True
@@ -119,7 +119,7 @@ def download_source(sha: str) -> None:
         os.rename(new_dir, STRATA_SRC_DIR)
         new_dir = None
         with open(_source_meta_path(), "w") as f:
-            json.dump({"repo": STRATA_REPO, "sha": sha, "fetched_at": time.time()}, f)
+            json.dump({"repo": rs.strata_repo(), "sha": sha, "fetched_at": time.time()}, f)
     finally:
         for d in (new_dir, old_dir):
             if d:
@@ -235,11 +235,11 @@ def build_image(archs: str = "", sha: str | None = None) -> str:
     architectures `archs` (empty: the Dockerfile's default). `sha` is the
     commit the sources are from: the download has no .git, and Strata's
     Terminal stage refuses to package without STRATA_COMMIT. Returns the image id."""
-    from config import STRATA_BUILD_IMAGE, STRATA_SRC_DIR
+    from config import STRATA_SRC_DIR
     from core.helpers import get_docker_client
 
     api = get_docker_client().api
-    params = {"t": STRATA_BUILD_IMAGE, "version": "2", "rm": "1", "forcerm": "1",
+    params = {"t": rs.strata_build_image(), "version": "2", "rm": "1", "forcerm": "1",
               "dockerfile": CONTEXT_DOCKERFILE}
     buildargs = {}
     if archs:
@@ -302,12 +302,10 @@ def build_supported(vendor: str | None = None) -> bool:
 
 def _image_present() -> bool:
     from api.images import _get_image_local_info
-    from config import STRATA_BUILD_IMAGE
-    return bool(_get_image_local_info(STRATA_BUILD_IMAGE).get("present"))
+    return bool(_get_image_local_info(rs.strata_build_image()).get("present"))
 
 
 def _run(trigger: str) -> None:
-    from config import STRATA_BUILD_IMAGE
     try:
         src = source_info()
         if trigger == "auto" and not src["present"]:
@@ -334,8 +332,8 @@ def _run(trigger: str) -> None:
             if (_read_docker_images().get("strata") or {}).get("built_sha") == sha:
                 _set(status="done", message="Up to date", finished_at=time.time())
                 return
-        _set(status="building", message=f"Building {STRATA_BUILD_IMAGE}")
-        logger.info("Strata: building %s from %s (%s)", STRATA_BUILD_IMAGE, src["repo"], (sha or "?")[:7])
+        _set(status="building", message=f"Building {rs.strata_build_image()}")
+        logger.info("Strata: building %s from %s (%s)", rs.strata_build_image(), src["repo"], (sha or "?")[:7])
         archs = cuda_architectures()
         image_id = build_image(archs, sha)
         _record_build(sha, image_id, archs)
@@ -346,8 +344,8 @@ def _run(trigger: str) -> None:
             refresh_catalogue_from_image()
         except Exception as e:
             logger.warning("Strata: could not read the new image's model list: %s", e)
-        _set(status="done", message=f"Built {STRATA_BUILD_IMAGE}", finished_at=time.time())
-        logger.info("Strata: built %s (%s)", STRATA_BUILD_IMAGE, image_id[:19])
+        _set(status="done", message=f"Built {rs.strata_build_image()}", finished_at=time.time())
+        logger.info("Strata: built %s (%s)", rs.strata_build_image(), image_id[:19])
     except Exception as e:
         _set(status="error", message=str(e), finished_at=time.time())
         logger.warning("Strata image update failed: %s", e)
@@ -371,8 +369,7 @@ def check_and_update_if_needed() -> bool:
     has passed, re-pull every Strata image pulled on this node (a newer
     version replaces it) and, when the repository was downloaded, fetch its
     newer commit and rebuild. True if anything started."""
-    from config import STRATA_ENABLED
-    if not STRATA_ENABLED:
+    if not rs.strata_enabled():
         return False
     from api.images import _read_docker_images, _trigger_pulls, _write_docker_images, tracked_images
     di = _read_docker_images()

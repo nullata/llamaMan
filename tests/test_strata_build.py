@@ -54,7 +54,7 @@ class LlamaCppAutoUpdateAllTests(unittest.TestCase):
     def _run(self, initial):
         store = _Store(initial)
         r, w = _store_patches(store)
-        with r, w, patch("api.images.LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-cuda"), \
+        with r, w, patch("core.runtime_settings.llama_image", return_value="ghcr.io/ggml-org/llama.cpp:server-cuda"), \
              patch("api.images._trigger_pulls", return_value=True) as trig:
             return images_api.check_and_pull_all_if_needed(), trig
 
@@ -103,7 +103,7 @@ class StrataPullTests(unittest.TestCase):
     def test_record_keeps_engine_and_llamacpp_autoupdate_skips_it(self):
         store = _Store({"auto_update_enabled": True})
         r, w = _store_patches(store)
-        with r, w, patch("api.images.LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-cuda"), \
+        with r, w, patch("core.runtime_settings.llama_image", return_value="ghcr.io/ggml-org/llama.cpp:server-cuda"), \
              patch("api.images._trigger_pulls", return_value=True):
             images_api._update_image_record("reg/strata:1", pulled_at=1.0, engine="strata")
             self.assertEqual(images_api.tracked_images("strata"), ["reg/strata:1"])

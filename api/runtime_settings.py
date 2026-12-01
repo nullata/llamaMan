@@ -15,9 +15,15 @@ bp = Blueprint("runtime_settings", __name__)
 
 
 def _payload():
+    try:
+        from core.gpu import detected_vendor
+        detected = detected_vendor()
+    except Exception:
+        detected = None
     return {
         "settings": rs.describe(),
         "backend": "mariadb" if os.environ.get("DATABASE_URL", "").strip() else "json",
+        "gpu_detected": detected,
     }
 
 

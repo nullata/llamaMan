@@ -8,10 +8,10 @@ saved, the stored value wins and the variable is ignored. The environment
 route is deprecated: the UI shows which settings still come from it.
 
 Scope: "cluster" settings are one value for every node (settings["runtime"]);
-"node" settings are per node (settings["node_runtime"][<node_id>]), because
-they describe a machine - its model capacity, GPUs, images. Both live in the
-shared settings blob, written with merge_settings so nodes never overwrite
-each other.
+"node" settings are per node, in the existing per-node namespace
+(settings["nodes"][<node_id>], core/node_settings.py), because they describe
+a machine - its model capacity, GPUs, images. Writes go through
+merge_settings, so nodes never overwrite each other.
 
 Reads are cached for a few seconds: some of these are read on every request.
 """
@@ -30,11 +30,16 @@ _CACHE_TTL_S = 5.0
 class Spec:
     key: str
     env: str
-    kind: str            # int | bool | str
+    kind: str            # int | bool | str | choice | list
     default: object
     scope: str           # node | cluster
     label: str
     minimum: int | None = None
+    # Where the env/default value comes from when nothing is stored: the name
+    # of a config attribute (read at call time, so tests patching config keep
+    # working), or None to parse the environment variable here.
+    fallback: str | None = None
+    choices: tuple = ()
 
 
 SPECS: tuple[Spec, ...] = (
@@ -56,6 +61,26 @@ SPECS: tuple[Spec, ...] = (
          "PDF pages rasterized at once", minimum=1),
     Spec("cluster_online_window_s", "CLUSTER_NODE_ONLINE_WINDOW_S", "int", 45, "cluster",
          "Seconds without a heartbeat before a node counts as offline", minimum=5),
+    # ---- hardware (per node) ----
+    Spec("gpu_type", "GPU_TYPE", "choice", "", "node", "GPU type",
+         choices=("", "cuda", "rocm", "intel", "vulkan")),
+    Spec("gpu_devices", "LLAMA_GPU_DEVICES", "str", "", "node", "GPUs instances may use",
+         fallback="LLAMA_GPU_DEVICES"),
+    # ---- images and Strata ----
+    Spec("llama_image", "LLAMA_IMAGE", "str", "", "node", "Default llama.cpp image",
+         fallback="@llama_image"),
+    Spec("strata_enabled", "STRATA_ENABLED", "bool", False, "node", "Strata engine",
+         fallback="STRATA_ENABLED"),
+    Spec("strata_image", "STRATA_IMAGE", "str", "strata:latest", "node", "Default Strata image",
+         fallback="STRATA_IMAGE"),
+    Spec("strata_build_image", "STRATA_BUILD_IMAGE", "str", "strata:latest", "node",
+         "Name of the image built from the repository", fallback="STRATA_BUILD_IMAGE"),
+    Spec("strata_repo", "STRATA_REPO", "str", "Niko1221/Strata", "cluster",
+         "Strata repository (GitHub owner/name)", fallback="STRATA_REPO"),
+    Spec("strata_repo_ref", "STRATA_REPO_REF", "str", "main", "cluster",
+         "Strata repository branch, tag or commit", fallback="STRATA_REPO_REF"),
+    Spec("strata_web_hosts", "STRATA_WEB_HOSTS", "list", [], "cluster",
+         "Extra host names for Strata's web app", fallback="STRATA_WEB_HOSTS"),
 )
 BY_KEY = {s.key: s for s in SPECS}
 
@@ -108,12 +133,25 @@ def _parse(spec: Spec, raw):
         if isinstance(raw, bool):
             return raw
         return str(raw).strip().lower() in ("1", "true", "yes", "on")
-    return str(raw).strip()
+    if spec.kind == "list":
+        items = raw if isinstance(raw, (list, tuple)) else str(raw or "").split(",")
+        return [str(i).strip() for i in items if str(i).strip()]
+    v = str(raw if raw is not None else "").strip()
+    if spec.kind == "choice":
+        v = v.lower()
+        if v not in spec.choices:
+            raise SettingError(f"{spec.label}: must be one of {', '.join(c or 'auto' for c in spec.choices)}")
+    if spec.key == "gpu_devices" and v and not all(p.strip().isdigit() for p in v.split(",")):
+        raise SettingError(f"{spec.label}: GPU numbers separated by commas, e.g. 0,1")
+    if spec.key in ("llama_image", "strata_image", "strata_build_image", "strata_repo",
+                    "strata_repo_ref") and spec.key != "llama_image" and not v:
+        raise SettingError(f"{spec.label}: can't be empty")
+    return v
 
 
 def _stored(spec: Spec, settings: dict):
     if spec.scope == "node":
-        node = (settings.get("node_runtime") or {}).get(_node_id()) or {}
+        node = (settings.get("nodes") or {}).get(_node_id()) or {}
         return node.get(spec.key)
     return (settings.get("runtime") or {}).get(spec.key)
 
@@ -129,15 +167,37 @@ def _env_value(spec: Spec):
         return None
 
 
+def _fallback_value(spec: Spec):
+    """The env-or-default value for a spec with a config fallback."""
+    import config
+    if spec.fallback == "@llama_image":
+        # Env LLAMA_IMAGE, else the image for this node's GPU type.
+        return config.LLAMA_IMAGE if os.environ.get("LLAMA_IMAGE", "").strip() else _vendor_image()
+    return getattr(config, spec.fallback)
+
+
+def _vendor_image() -> str:
+    import config
+    from core.gpu import get_vendor
+    return config._VENDOR_IMAGE_DEFAULTS.get(get_vendor() or "", "ghcr.io/ggml-org/llama.cpp:server")
+
+
 def resolve(key: str) -> tuple[object, str]:
     """(value, source) with source "stored", "env" or "default"."""
     spec = BY_KEY[key]
     stored = _stored(spec, _settings())
     if stored is not None:
         try:
-            return _parse(spec, stored), "stored"
+            value = _parse(spec, stored)
+            # An empty stored image means "pick by GPU type".
+            if spec.key == "llama_image" and not value:
+                return _vendor_image(), "stored"
+            return value, "stored"
         except SettingError:
             logger.warning("Stored %s is invalid (%r); ignoring it", key, stored)
+    source = "env" if os.environ.get(spec.env, "").strip() else "default"
+    if spec.fallback:
+        return _fallback_value(spec), source
     env = _env_value(spec)
     if env is not None:
         return env, "env"
@@ -160,10 +220,11 @@ def describe() -> list[dict]:
             "source": source,
             "scope": spec.scope,
             "env": spec.env,
-            "env_set": _env_value(spec) is not None,
+            "env_set": bool(os.environ.get(spec.env, "").strip()),
             "default": spec.default,
             "kind": spec.kind,
             "minimum": spec.minimum,
+            "choices": list(spec.choices),
         })
     return out
 
@@ -181,14 +242,14 @@ def save(values: dict) -> list[dict]:
     if cluster:
         patch["runtime"] = cluster
     if node:
-        patch["node_runtime"] = {_node_id(): node}
+        patch["nodes"] = {_node_id(): node}
     if patch:
         from storage import get_storage
         get_storage().merge_settings(patch)
         invalidate()
         for key in values:
             spec = BY_KEY[key]
-            if _env_value(spec) is not None:
+            if os.environ.get(spec.env, "").strip():
                 logger.info("%s is now stored in settings; the %s environment variable is ignored",
                             key, spec.env)
     return describe()
@@ -230,3 +291,40 @@ def pdf_max_concurrent() -> int:
 
 def cluster_online_window() -> int:
     return get("cluster_online_window_s")
+
+
+def gpu_type_override() -> str:
+    """The GPU type set in Settings or GPU_TYPE ("" = auto-detect)."""
+    return get("gpu_type")
+
+
+def gpu_devices() -> str:
+    return get("gpu_devices")
+
+
+def llama_image() -> str:
+    return get("llama_image")
+
+
+def strata_enabled() -> bool:
+    return bool(get("strata_enabled"))
+
+
+def strata_image() -> str:
+    return get("strata_image")
+
+
+def strata_build_image() -> str:
+    return get("strata_build_image")
+
+
+def strata_repo() -> str:
+    return get("strata_repo")
+
+
+def strata_repo_ref() -> str:
+    return get("strata_repo_ref")
+
+
+def strata_web_hosts() -> list:
+    return get("strata_web_hosts")

@@ -56,7 +56,7 @@ class RuntimeSettingsTests(unittest.TestCase):
 
     def test_node_scoped_values_are_per_node(self):
         rs.save({"max_models": 3})
-        self.assertEqual(self.settings["node_runtime"], {"node-a": {"max_models": 3}})
+        self.assertEqual(self.settings["nodes"], {"node-a": {"max_models": 3}})
         with patch("core.runtime_settings._node_id", return_value="node-b"):
             rs.invalidate()
             self.assertEqual(rs.resolve("max_models"), (1, "default"))

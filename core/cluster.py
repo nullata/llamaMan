@@ -23,6 +23,7 @@ from urllib3.poolmanager import PoolManager
 
 import config
 from config import logger
+from core import runtime_settings as rs
 
 
 # TCP keepalive on every node-to-node call. A non-streaming forward (the common
@@ -104,7 +105,7 @@ def local_node_descriptor() -> dict:
         "node_name": nid,
         "advertise_url": get_advertise_url(),
         "vendor": get_vendor() or "",
-        "llama_image": config.LLAMA_IMAGE,
+        "llama_image": rs.llama_image(),
     }
 
 

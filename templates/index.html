@@ -328,7 +328,7 @@
             <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-appsettings"
               aria-controls="settings-tab-appsettings" aria-selected="false" tabindex="-1" data-tab="appsettings"><i class="fa-solid fa-sliders"></i><span>Application</span></button>
             <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-runtime"
-              aria-controls="settings-tab-runtime" aria-selected="false" tabindex="-1" data-tab="runtime"><i class="fa-solid fa-gauge"></i><span>Limits &amp; timeouts</span></button>
+              aria-controls="settings-tab-runtime" aria-selected="false" tabindex="-1" data-tab="runtime"><i class="fa-solid fa-gauge"></i><span>Node &amp; limits</span></button>
             <button class="settings-tab" type="button" role="tab" id="settings-tab-btn-cleanup"
               aria-controls="settings-tab-cleanup" aria-selected="false" tabindex="-1" data-tab="cleanup"><i class="fa-solid fa-broom"></i><span>Cleanup</span></button>
             <span class="settings-nav-label">Models</span>
@@ -456,23 +456,23 @@
             </section>
           </div>
           <div class="tab-panel set-panel" id="settings-tab-runtime" role="tabpanel"
-            aria-labelledby="settings-tab-btn-runtime" data-tab-panel="runtime" hidden>
+            aria-labelledby="settings-tab-btn-runtime" data-tab-panel="runtime" data-rt-panel hidden>
             <div class="set-head">
-              <h3>Limits &amp; timeouts</h3>
-              <p>How many models run at once, and how long llamaMan waits for models and requests.</p>
+              <h3>Node &amp; limits</h3>
+              <p>This node's hardware and capacity, and how long llamaMan waits for models and requests.</p>
             </div>
-            <div class="env-banner" id="rt-env-banner" hidden></div>
+            <div class="env-banner" hidden></div>
             <section class="set-group">
-              <h4 id="rt-node-title">This node</h4>
-              <div class="set-rows" id="rt-node-rows"></div>
+              <h4 class="rt-node-title">This node</h4>
+              <div class="set-rows rt-rows" data-rt-keys="max_models,gpu_type,gpu_devices,strata_enabled"></div>
             </section>
             <section class="set-group">
               <h4>All nodes</h4>
-              <div class="set-rows" id="rt-cluster-rows"></div>
+              <div class="set-rows rt-rows" data-rt-keys="idle_timeout_min,health_check_timeout_s,model_load_timeout_s,request_timeout_s,strata_load_timeout_s,pdf_max_concurrent,cluster_online_window_s"></div>
             </section>
             <div class="set-actions">
-              <button class="btn btn-primary" type="button" id="btn-save-runtime"><i class="fa-solid fa-floppy-disk"></i> Save</button>
-              <span id="runtime-status" class="status-text"></span>
+              <button class="btn btn-primary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
+              <span class="status-text rt-status"></span>
             </div>
           </div>
 
@@ -644,10 +644,10 @@
             </section>
           </div>
           <div class="tab-panel set-panel" id="settings-tab-images" role="tabpanel"
-            aria-labelledby="settings-tab-btn-images" data-tab-panel="images" hidden>
+            aria-labelledby="settings-tab-btn-images" data-tab-panel="images" data-rt-panel data-rt-node="images" hidden>
             <div class="set-head">
               <h3>Docker Images</h3>
-              <p>The images instances run in, per engine. The default comes from <code>LLAMA_IMAGE</code> / <code>STRATA_IMAGE</code>; a launch can pick any pulled image. Changes apply on the next launch.</p>
+              <p>The images instances run in, per engine. Each card sets its engine's default image; a launch can pick any pulled image. Changes apply on the next launch.</p>
             </div>
             <div class="set-rows set-rows-flat">
               <div class="set-row node-select-row" hidden>
@@ -655,6 +655,7 @@
                 <div class="set-control"><select id="images-node" class="node-select set-input set-select"></select></div>
               </div>
             </div>
+            <div class="env-banner" hidden></div>
             <div id="image-pull-status" class="img-status" hidden></div>
 
             <!-- llama.cpp -->
@@ -675,6 +676,10 @@
                 <i class="fa-solid fa-plus"></i>
                 <input id="f-image-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. ghcr.io/ggml-org/llama.cpp:server-cuda" aria-label="Image to pull" />
                 <button class="btn btn-secondary" type="button" id="btn-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
+              </div>
+              <div class="img-defaults" data-rt-scope>
+                <div class="rt-rows rt-flat" data-rt-keys="llama_image"></div>
+                <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
               <div class="img-foot">
                 <label class="img-auto" for="s-image-auto-update">
@@ -727,6 +732,10 @@
                   <button class="btn btn-danger" type="button" id="btn-strata-cleanup-apply" hidden><i class="fa-solid fa-trash"></i> <span id="strata-cleanup-apply-label">Remove</span></button>
                 </div>
                 <div id="strata-cleanup-status" class="set-help" hidden></div>
+              </div>
+              <div class="img-defaults" data-rt-scope>
+                <div class="rt-rows rt-flat" data-rt-keys="strata_image,strata_build_image,strata_repo,strata_repo_ref,strata_web_hosts"></div>
+                <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
               <div class="img-foot">
                 <label class="img-auto" for="s-strata-auto-update">
