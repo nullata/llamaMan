@@ -416,6 +416,19 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
     return None, ModelUnavailable("wake_failed", "failed to wake model")
 
 
+def _claim_healthy(inst: dict) -> bool:
+    """Stamp a request on `inst` if it is still healthy, in one step under the
+    lock: the idle reaper checks _last_request_at and sets "sleeping" under the
+    same lock, so the instance either stays up for this request or reads as
+    asleep here and the caller takes the wake path."""
+    with instances_lock:
+        live = instances.get(inst["id"])
+        if live is None or live.get("status") != "healthy":
+            return False
+        live["_last_request_at"] = time.time()
+        return True
+
+
 def _inst_runs_file(inst: dict, model_path: str) -> bool:
     # A Strata instance is stored under its model id; the file it was
     # launched from is config.engine_source_path (launch_instance).
@@ -606,10 +619,7 @@ def _ensure_model_running(
     from core.model_alias import resolve_to_path
     if not resolve_to_path(model_name):
         aliased = _find_running_instance_by_alias(model_name)
-        if aliased and aliased["status"] == "healthy":
-            with instances_lock:
-                if aliased["id"] in instances:
-                    instances[aliased["id"]]["_last_request_at"] = time.time()
+        if aliased and _claim_healthy(aliased):
             return aliased, None
         if aliased:
             if _alias_of(aliased) == _alias_request(model_name) \
@@ -634,10 +644,7 @@ def _ensure_model_running(
 
     # Fast path: model is already healthy - no lock needed
     inst = _find_running_instance_for_model(model["path"])
-    if inst and inst["status"] == "healthy":
-        with instances_lock:
-            if inst["id"] in instances:
-                instances[inst["id"]]["_last_request_at"] = time.time()
+    if inst and _claim_healthy(inst):
         return inst, None
 
     # Slow path: need to launch/relaunch/wait - serialize so concurrent
