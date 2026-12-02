@@ -361,7 +361,9 @@ function instanceCardHtml(inst) {
     actions = [
       btn('btn-logs', 'fa-terminal', 'Logs'),
       btn('btn-stats', 'fa-chart-line', 'Stats', ` data-model="${escHtml(inst.model_name)}"`),
-      btn('btn-config', 'fa-sliders', 'Model settings', ` data-path="${escHtml(inst.model_path || '')}"`),
+      // A Strata instance runs /strata/<name>; its preset, name and library
+      // entry belong to the GGUF it was launched from.
+      btn('btn-config', 'fa-sliders', 'Model settings', ` data-path="${escHtml((inst.config || {}).engine_source_path || inst.model_path || '')}"`),
       (st === 'stopped' || st === 'sleeping') ? btn('ic-btn-primary btn-restart', 'fa-play', st === 'sleeping' ? 'Wake' : 'Restart') : '',
       (st !== 'stopped' && st !== 'stopping') ? btn('ic-btn-danger btn-stop', 'fa-stop', 'Stop') : '',
       st === 'stopped' ? btn('ic-btn-danger btn-remove', 'fa-trash', 'Remove from list') : '',
