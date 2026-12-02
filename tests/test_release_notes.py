@@ -10,7 +10,7 @@ os.environ.setdefault("DATA_DIR", os.path.join(REPO_ROOT, "test-data"))
 os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 
 import api.release_notes as release_api
-from core.release_notes import NOTES_PATH, render, section
+from core.release_notes import NOTES_PATH, render, section, versions
 
 TEXT = "## [2.0.0] - d\n\n### Added\n- **New** `x<y` thing\n\n## [1.9.0] - d\n- old\n"
 
@@ -25,6 +25,14 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(
             render(section("2.0.0", TEXT)),
             "<h4>Added</h4><ul><li><strong>New</strong> <code>x&lt;y</code> thing</li></ul>")
+
+    def test_patch_release_includes_its_base_release(self):
+        text = ("## [2.1.0.2] - d\n- c\n\n## [2.1.0.1] - d\n- b\n\n"
+                "## [2.1.0] - d\n- a\n\n## [2.0.9] - d\n- z\n")
+        self.assertEqual(versions("2.1.0.2", text), ["2.1.0.2", "2.1.0.1", "2.1.0"])
+        self.assertEqual(versions("2.1.0", text), ["2.1.0"])
+        self.assertEqual(versions("2.0.9", text), ["2.0.9"])
+        self.assertEqual(versions("9.9.9", text), [])
 
     def test_shipped_notes_cover_the_current_version(self):
         with open(os.path.join(REPO_ROOT, "VERSION")) as f:

@@ -1,3 +1,21 @@
+## [2.4.2.2] - 2026-12-02
+
+### Added
+- **Spinners on slow instance actions.** Wake/Restart, Stop and Remove on an instance card spin until the instance gets there (Ready, Stopped, or gone from the list), not just until the request returns. This matters most on a remote node or a model that takes minutes to load. Stop stays available while a woken model loads. Launch spins while its request runs. #136
+
+### Changed
+- **Instance cards no longer flicker.** The dashboard updates cards in place instead of rebuilding them every poll, so animations, hover and focus survive a refresh.
+- **One Save per Docker Images card.** Each engine card has a single Save button for its fields and auto-update setting, instead of one per group. #134
+- **Strata and Strata local are separate cards.** In **Settings → Docker Images**, **Strata** covers the pulled images (default image, web hosts, unused data, auto-update), and **Strata local** covers the image built from the Strata repository (build, image name, repository, branch). #135
+- **The release notes of a patch release include its base release.** This window shows 2.4.2 below the 2.4.2.2 notes.
+
+### Fixed
+- **Model settings on a Strata instance card opens the model it was launched from.** It opened the instance's virtual `/strata/<name>` path, so the display name, preset and proxy sampling overrides of the source GGUF were missing.
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.4.2] - 2026-12-01
 
 ### Added

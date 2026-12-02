@@ -52,9 +52,29 @@ def render(markdown: str) -> str:
     return "".join(out)
 
 
+def versions(version: str, text: str) -> list:
+    """The versions whose notes are shown for `version`: itself, then the
+    earlier patch releases on the same x.y.z down to x.y.z itself, so a
+    2.4.2.2 shows what 2.4.2 brought too. Newest first, as in the file."""
+    base = version.split(".")[:3]
+    listed = re.findall(r"^## \[([^\]]+)\]", text, re.M)
+    if version not in listed:
+        return []
+    out = []
+    for v in listed[listed.index(version):]:
+        if v.split(".")[:3] != base:
+            break
+        out.append(v)
+    return out
+
+
 def notes_html(version: str) -> str:
     try:
         text = NOTES_PATH.read_text(encoding="utf-8")
     except OSError:
         return ""
-    return render(section(version, text))
+    shown = versions(version, text)
+    if len(shown) <= 1:
+        return render(section(version, text))
+    return "".join(
+        f'<h3>v{html.escape(v)}</h3>{render(section(v, text))}' for v in shown)
