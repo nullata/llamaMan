@@ -229,7 +229,9 @@ def start_update_download(repo_id: str, filename: str, temp_dir: str, model_path
 def progress_summary(dl: dict) -> dict | None:
     """Totals from an active download's progress file, for list views that
     draw a progress bar without polling each download: bytes done and total,
-    current speed, and file counts. None when there is nothing to report."""
+    current speed, and file counts - plus [done, size] per file for a
+    multipart download, which the row draws as segments of its bar. None
+    when there is nothing to report."""
     if dl.get("status") not in ("downloading", "paused"):
         return None
     try:
@@ -240,17 +242,24 @@ def progress_summary(dl: dict) -> dict | None:
     if not parts:
         return None
     done = total = speed = files_done = 0
+    per_part = []
     for p in parts:
         size = p.get("size") or 0
         finished = p.get("status") == "done"
-        done += (size or p.get("downloaded") or 0) if finished else (p.get("downloaded") or 0)
+        part_done = (size or p.get("downloaded") or 0) if finished else (p.get("downloaded") or 0)
+        per_part.append([part_done, size])
+        done += part_done
         total += size
         if finished:
             files_done += 1
         else:
             speed += p.get("speed") or 0
-    return {"bytes_done": done, "bytes_total": total, "speed": speed if dl.get("status") == "downloading" else 0,
-            "files": len(parts), "files_done": files_done}
+    summary = {"bytes_done": done, "bytes_total": total,
+               "speed": speed if dl.get("status") == "downloading" else 0,
+               "files": len(parts), "files_done": files_done}
+    if len(parts) > 1:
+        summary["parts"] = per_part
+    return summary
 
 
 def public_download(dl: dict) -> dict:
@@ -267,6 +276,10 @@ def api_downloads_list():
     with downloads_lock:
         safe = [public_download(dl) for dl in downloads.values()]
     return jsonify(safe)
+
+
+# A download in one of these still owns its destination files.
+ACTIVE_DOWNLOAD_STATUSES = ("pending", "downloading", "paused")
 
 
 def start_download(repo_id: str, filename: str, token: str, token_id: str,
@@ -299,6 +312,19 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
 
     if dest_path is None:
         dest_path = default_dest_path(repo_id, filename)
+
+    # The same file into the same folder is already on its way: a second
+    # process would write over the first's partial files.
+    with downloads_lock:
+        running = next((d for d in downloads.values()
+                        if d.get("status") in ACTIVE_DOWNLOAD_STATUSES
+                        and d.get("dest_path") == dest_path
+                        and (d.get("filename") or "") == (filename or "")), None)
+    if running:
+        what = f"{repo_id}/{filename}" if filename else repo_id
+        hint = " - resume it instead" if running.get("status") == "paused" else ""
+        return None, f"{what} is already {running['status']} on this node{hint}", 409
+
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
 

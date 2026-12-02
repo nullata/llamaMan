@@ -37,7 +37,12 @@ class ProgressSummaryTests(unittest.TestCase):
             {"size": 300, "downloaded": 120, "speed": 50, "status": "downloading"},
         ])
         s = dl_api.progress_summary({"id": "d1", "status": "downloading"})
-        self.assertEqual(s, {"bytes_done": 220, "bytes_total": 400, "speed": 50, "files": 2, "files_done": 1})
+        self.assertEqual(s, {"bytes_done": 220, "bytes_total": 400, "speed": 50, "files": 2, "files_done": 1,
+                             "parts": [[100, 100], [120, 300]]})
+
+    def test_single_file_has_no_parts(self):
+        self._write("d6", [{"size": 10, "downloaded": 5, "status": "downloading"}])
+        self.assertNotIn("parts", dl_api.progress_summary({"id": "d6", "status": "downloading"}))
 
     def test_paused_download_reports_no_speed(self):
         self._write("d2", [{"size": 300, "downloaded": 120, "speed": 50, "status": "downloading"}])

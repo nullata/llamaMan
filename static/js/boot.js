@@ -125,7 +125,7 @@ const downloadNodeSel = document.getElementById('d-node');
 if (downloadNodeSel) downloadNodeSel.addEventListener('change', refreshDownloadDiskSpace);
 
 // Info-tip clipping fallback: when a centered tooltip would extend past the
-// viewport, switch to anchoring it on the icon's right (or left) edge. The
+// viewport or a clipping ancestor, switch to anchoring it on the icon's right (or left) edge. The
 // half-width has to match the CSS max-width in style.css - .info-tip::after
 // is 240px (halfMax 120), .info-tip-wide bumps that to 360px (halfMax 180).
 //
@@ -149,7 +149,18 @@ function updateInfoTipClipping(tip) {
     // but be defensive) shouldn't get force-anchored based on its own container.
     if (sr.right > leftBound && rect.left >= sr.right) leftBound = sr.right;
   }
-  const overflowsRight = center + halfMax > window.innerWidth;
+  // Clipping ancestors (e.g. the launcher pane's scrolling body) cut the
+  // tooltip at their own edges, not the viewport's, so narrow the bounds to
+  // every ancestor that doesn't let overflow show.
+  let rightBound = window.innerWidth;
+  for (let el = tip.parentElement; el && el !== document.body; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const r = el.getBoundingClientRect();
+    if (r.left > leftBound) leftBound = r.left;
+    if (r.right < rightBound) rightBound = r.right;
+  }
+  const overflowsRight = center + halfMax > rightBound;
   const overflowsLeft = center - halfMax < leftBound;
   tip.classList.toggle('clip-right', overflowsRight);
   tip.classList.toggle('clip-left', !overflowsRight && overflowsLeft);

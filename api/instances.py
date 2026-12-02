@@ -42,7 +42,7 @@ from core.state import (
 )
 from proxy import (
     create_gate, get_gate, remove_gate, refresh_gate,
-    start_idle_proxy, stop_idle_proxy,
+    start_idle_proxy, stop_idle_proxy, inflight_count,
 )
 from storage import get_storage
 
@@ -519,6 +519,7 @@ def relaunch_inactive_instance(inst_id: str) -> bool:
 
 
 def _relaunch_inactive_instance(inst_id: str) -> bool:
+    _wait_for_pending_sleep_stop(inst_id)
     with instances_lock:
         inst = instances.get(inst_id)
         if inst is None or inst["status"] not in ("sleeping", "stopped"):
@@ -1118,16 +1119,52 @@ def _publish_cluster_heartbeat_safe() -> None:
         logger.warning("piggyback cluster heartbeat failed: %s", e)
 
 
-def sleep_instance_by_id(inst_id: str) -> bool:
+# Sleeps whose container is still stopping: inst_id -> Event set once it's gone.
+# The status turns "sleeping" before the stop so new requests wake the instance
+# rather than reach a dying container; a wake waits on this so it doesn't start
+# a second container under the same name (Docker 409) or on a port the old one
+# still holds (which would mark the instance stopped).
+_pending_sleep_stops_lock = threading.Lock()
+_pending_sleep_stops: dict[str, threading.Event] = {}
+SLEEP_STOP_WAIT_S = 60
+
+
+def _wait_for_pending_sleep_stop(inst_id: str) -> None:
+    with _pending_sleep_stops_lock:
+        stopped = _pending_sleep_stops.get(inst_id)
+    if stopped is not None and not stopped.wait(timeout=SLEEP_STOP_WAIT_S):
+        logger.warning("Waking %s before its sleeping container finished stopping", inst_id)
+
+
+def sleep_instance_by_id(inst_id: str, idle_since: float | None = None) -> bool:
+    """Put a healthy instance to sleep. With `idle_since` (the last request
+    time the idle reaper judged by), it backs out if a request has arrived since
+    or one is still running: the check and the status change are under one
+    lock, and request paths stamp _last_request_at before reading the status,
+    so a request either stops the sleep or sees "sleeping" and wakes it."""
     with instances_lock:
         inst = instances.get(inst_id)
         if inst is None:
             return False
+        if idle_since is not None:
+            last_req = inst.get("_last_request_at", inst.get("started_at", 0))
+            if (inst.get("status") != "healthy" or last_req != idle_since
+                    or inflight_count(inst_id) > 0):
+                return False
         container_id = inst.get("container_id")
         inst["status"] = "sleeping"
         inst["container_id"] = None
-    if container_id:
-        stop_container(container_id)
+        stopped = threading.Event()
+        with _pending_sleep_stops_lock:
+            _pending_sleep_stops[inst_id] = stopped
+    try:
+        if container_id:
+            stop_container(container_id)
+    finally:
+        with _pending_sleep_stops_lock:
+            if _pending_sleep_stops.get(inst_id) is stopped:
+                del _pending_sleep_stops[inst_id]
+        stopped.set()
     refresh_gate(inst_id)
     save_state()
     logger.info("Instance %s put to sleep (idle timeout)", inst_id)

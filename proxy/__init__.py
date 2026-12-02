@@ -217,6 +217,12 @@ class InflightSlot:
                 _inflight[self._inst_id] = n
             else:
                 _inflight.pop(self._inst_id, None)
+        # The idle timeout counts from when the last request ended, not when it
+        # started, or a long generation would be put to sleep as soon as it ends.
+        with instances_lock:
+            inst = instances.get(self._inst_id)
+            if inst is not None:
+                inst["_last_request_at"] = time.time()
         if self._gate is not None:
             self._gate.release()
 

@@ -15,7 +15,7 @@ from core.state import (
     downloads, downloads_lock,
     save_state,
 )
-from proxy import idle_proxies, idle_proxies_lock, cleanup_orphan_idle_proxies, drain_gate
+from proxy import idle_proxies, idle_proxies_lock, cleanup_orphan_idle_proxies, drain_gate, inflight_count
 
 _last_cleanup_at: float = 0.0
 _CLEANUP_INTERVAL = 3600  # run at most once per hour
@@ -605,47 +605,56 @@ def _background_poller():
                     logger.warning("engine on_ready hook failed for %s: %s", inst_id, e)
 
         # --- Idle timeout reaper ---
-        for inst_id in inst_ids:
-            with instances_lock:
-                inst = instances.get(inst_id)
-                if inst is None or inst["status"] not in ("healthy",):
-                    continue
-
-                config = inst.get("config", {})
-                timeout_min = config.get("idle_timeout_min", 0)
-                if inst.get("_llamaman_managed") and rs.idle_timeout_min() > 0:
-                    timeout_min = timeout_min or rs.idle_timeout_min()
-
-                if timeout_min <= 0:
-                    continue
-
-                last_req = inst.get("_last_request_at", inst.get("started_at", now))
-                idle_secs = now - last_req
-
-                if idle_secs < timeout_min * 60:
-                    continue
-
-                with idle_proxies_lock:
-                    has_proxy = inst_id in idle_proxies
-                is_llamaman = inst.get("_llamaman_managed", False)
-
-            from api.instances import stop_instance_async, sleep_instance_by_id
-
-            if has_proxy or is_llamaman:
-                sleep_instance_by_id(inst_id)
-                logger.info("Idle reaper: %s slept after %d min idle",
-                            inst_id, int(idle_secs / 60))
-            else:
-                # Async: don't hold the 5s poller tick through docker's SIGTERM
-                # grace. The transition to "stopped" will be picked up on a
-                # subsequent tick (or via the piggyback heartbeat this triggers).
-                stop_instance_async(inst_id)
-                logger.info("Idle reaper: %s scheduled stop after %d min idle",
-                            inst_id, int(idle_secs / 60))
+        _reap_idle_instances(inst_ids, now)
 
         # --- Download process monitoring ---
         # (own function so the per-exit guard is testable; see _watch_downloads)
         _watch_downloads()
+
+
+def _reap_idle_instances(inst_ids: list[str], now: float) -> None:
+    """Sleep (or stop) instances idle past their timeout. Idle means no request
+    started or finished since the timeout and none still running."""
+    for inst_id in inst_ids:
+        with instances_lock:
+            inst = instances.get(inst_id)
+            if inst is None or inst["status"] not in ("healthy",):
+                continue
+
+            config = inst.get("config", {})
+            timeout_min = config.get("idle_timeout_min", 0)
+            if inst.get("_llamaman_managed") and rs.idle_timeout_min() > 0:
+                timeout_min = timeout_min or rs.idle_timeout_min()
+
+            if timeout_min <= 0:
+                continue
+
+            last_req = inst.get("_last_request_at", inst.get("started_at", now))
+            idle_secs = now - last_req
+
+            if idle_secs < timeout_min * 60:
+                continue
+            # A request still generating isn't idle, however long ago it began.
+            if inflight_count(inst_id) > 0:
+                continue
+
+            with idle_proxies_lock:
+                has_proxy = inst_id in idle_proxies
+            is_llamaman = inst.get("_llamaman_managed", False)
+
+        from api.instances import stop_instance_async, sleep_instance_by_id
+
+        if has_proxy or is_llamaman:
+            if sleep_instance_by_id(inst_id, idle_since=last_req):
+                logger.info("Idle reaper: %s slept after %d min idle",
+                            inst_id, int(idle_secs / 60))
+        else:
+            # Async: don't hold the 5s poller tick through docker's SIGTERM
+            # grace. The transition to "stopped" will be picked up on a
+            # subsequent tick (or via the piggyback heartbeat this triggers).
+            stop_instance_async(inst_id)
+            logger.info("Idle reaper: %s scheduled stop after %d min idle",
+                        inst_id, int(idle_secs / 60))
 
 
 def _watch_downloads() -> None:

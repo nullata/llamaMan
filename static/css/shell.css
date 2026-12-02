@@ -2561,6 +2561,21 @@ body.launcher-open {
   background: var(--warning);
 }
 
+/* A multipart download: one segment per file, with a gap between them. */
+.dl-row-progress .meter-track.is-segmented {
+  display: flex;
+  gap: 2px;
+  background: none;
+}
+
+.meter-seg {
+  flex-basis: 0;
+  min-width: 4px;
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
 .dl-row-pct {
   font-size: var(--fs-xs);
   color: var(--text-muted);

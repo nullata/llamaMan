@@ -76,8 +76,10 @@ if (downloadForm) downloadForm.addEventListener('submit', async (e) => {
       document.getElementById('download-form').reset();
       await pollDownloads();
       // Make sure the Downloads section on the Models page is expanded.
-      const body = document.querySelector('.collapsible-body[data-section="lib-downloads"]');
-      if (body && body.classList.contains('hidden') && typeof toggleSection === 'function') toggleSection('lib-downloads');
+      // (Not named `body`: a block-scoped `body` here shadowed the request
+      // body above, so the toast threw before the form could close.)
+      const section = document.querySelector('.collapsible-body[data-section="lib-downloads"]');
+      if (section && section.classList.contains('hidden') && typeof toggleSection === 'function') toggleSection('lib-downloads');
     } else {
       toast(`Download failed: ${data.error}`, 'error');
       status.textContent = '';
@@ -121,6 +123,7 @@ async function pollDownloads() {
     // Model archive moves (static/js/archive.js) show in this panel too.
     if (typeof mergeArchiveJobs === 'function') await mergeArchiveJobs(map);
     downloads = map;
+    settleDownloadActions();
     renderDownloads();
   } catch (e) { /* ignore */ }
 }
@@ -166,7 +169,63 @@ function dlProgress(dl) {
   const bits = [`${dlBytes(p.bytes_done)} / ${dlBytes(p.bytes_total)}`];
   if (p.speed > 0) bits.push(`${dlBytes(p.speed)}/s`, dlEta(p.bytes_total - p.bytes_done, p.speed));
   if (p.files > 1) bits.push(`file ${Math.min(p.files_done + 1, p.files)} of ${p.files}`);
-  return { pct, text: bits.filter(Boolean).join(' · ') };
+  return { pct, text: bits.filter(Boolean).join(' · '), parts: p.parts };
+}
+
+// The bar: one fill, or for a multipart download one segment per file, each
+// as wide as its share of the total and filled with its own progress.
+function dlMeterHtml(prog) {
+  const parts = prog.parts || [];
+  if (parts.length < 2) {
+    return `<div class="meter-track"><div class="meter-fill" style="width:${prog.pct}%"></div></div>`;
+  }
+  const sized = parts.every(([, size]) => size > 0);
+  return `<div class="meter-track is-segmented">${parts.map(([done, size], i) => {
+    const pct = size > 0 ? Math.min(100, Math.round(done * 100 / size)) : 0;
+    const tip = `File ${i + 1} of ${parts.length}: ${dlBytes(done)}${size ? ` / ${dlBytes(size)} · ${pct}%` : ''}`;
+    return `<div class="meter-seg" style="flex-grow:${sized ? size : 1}" title="${escHtml(tip)}"><div class="meter-fill" style="width:${pct}%"></div></div>`;
+  }).join('')}</div>`;
+}
+
+// Row actions in flight, by download id. As on instance cards, the button
+// spins until the download reaches the state the action leads to - a peer's
+// row only changes once its next snapshot arrives.
+const _pendingDlActions = new Map();
+const PENDING_DL_MAX_MS = 5 * 60 * 1000;
+const DL_ACTION_DONE = {
+  pause: ['paused', 'completed', 'failed', 'cancelled'],
+  resume: ['downloading', 'completed', 'failed', 'cancelled'],
+  // Not "failed": a retry starts there, and a peer still reports it until
+  // its next snapshot.
+  retry: ['downloading', 'completed', 'cancelled'],
+  cancel: ['cancelled', 'completed', 'failed'],
+};
+
+async function runDownloadAction(btn, fn) {
+  const { id, act } = btn.dataset;
+  if (_pendingDlActions.has(id)) return;
+  const cls = [...btn.classList].filter(c => c !== 'ic-btn').join(' ');
+  _pendingDlActions.set(id, { act, cls, title: btn.title, started: Date.now() });
+  renderDownloads();
+  let ok = false;
+  try {
+    ok = await fn();
+  } finally {
+    if (!ok) _pendingDlActions.delete(id);
+    settleDownloadActions();
+    renderDownloads();
+  }
+}
+
+function settleDownloadActions() {
+  _pendingDlActions.forEach((p, id) => {
+    const dl = downloads[id];
+    const st = dl && dl.status;
+    const done = !dl
+      || Date.now() - p.started > PENDING_DL_MAX_MS
+      || (DL_ACTION_DONE[p.act] || []).includes(st);
+    if (done) _pendingDlActions.delete(id);
+  });
 }
 
 function downloadRowHtml(dl) {
@@ -188,7 +247,7 @@ function downloadRowHtml(dl) {
   const prog = dlProgress(dl);
   const err = dl.error ? `<div class="dl-row-error">${escHtml(dl.error)}</div>` : '';
   const progHtml = prog && st !== 'completed' && st !== 'cancelled'
-    ? `<div class="dl-row-progress"><div class="meter-track"><div class="meter-fill" style="width:${prog.pct}%"></div></div>
+    ? `<div class="dl-row-progress">${dlMeterHtml(prog)}
          <span class="dl-row-pct">${prog.pct}%</span></div><div class="dl-row-meta">${escHtml(prog.text)}</div>`
     : (prog ? `<div class="dl-row-meta">${escHtml(prog.text)}</div>` : '');
 
@@ -203,7 +262,11 @@ function downloadRowHtml(dl) {
       ? btn('arch-cancel', 'fa-ban', 'Cancel the move', 'ic-btn-danger')
       : btn('arch-remove', 'fa-trash', 'Remove from the list', 'ic-btn-danger')}</div>`;
   } else {
-    const b = [btn('logs', 'fa-chart-line', 'Progress and log')];
+    const b = [];
+    const pending = _pendingDlActions.get(String(dl.id));
+    if (pending) {
+      b.push(`<button type="button" class="ic-btn ${pending.cls} is-pending" disabled title="${escHtml(pending.title)}" aria-label="${escHtml(pending.title)}"><i class="fa-solid fa-spinner"></i></button>`);
+    } else {
     if (st === 'downloading') b.push(btn('pause', 'fa-pause', 'Pause'), btn('cancel', 'fa-ban', 'Cancel', 'ic-btn-danger'));
     if (st === 'paused') b.push(btn('resume', 'fa-play', 'Resume', 'ic-btn-primary'), btn('cancel', 'fa-ban', 'Cancel', 'ic-btn-danger'));
     if (st === 'completed') {
@@ -212,6 +275,7 @@ function downloadRowHtml(dl) {
     }
     if (st === 'failed') b.push(btn('retry', 'fa-rotate-right', 'Retry', 'ic-btn-primary'));
     if (['failed', 'cancelled', 'completed'].includes(st)) b.push(btn('remove', 'fa-trash', 'Remove from the list', 'ic-btn-danger'));
+    }
     actions = `<div class="ic-actions">${b.join('')}</div>`;
   }
 
@@ -242,8 +306,11 @@ function renderDownloads() {
 
   document.querySelectorAll('.dl-list').forEach(box => {
     const list = box.dataset.activeOnly ? active : all;
-    box.innerHTML = list.map(downloadRowHtml).join('')
+    // Patched in place, not rebuilt, so spinners keep turning across polls.
+    const tpl = document.createElement('div');
+    tpl.innerHTML = list.map(downloadRowHtml).join('')
       || '<div class="log-empty"><i class="fa-solid fa-download"></i><span>No downloads yet.</span></div>';
+    morphChildren(box, tpl);
   });
 
   const libSection = document.getElementById('lib-downloads-section');
@@ -275,12 +342,11 @@ document.addEventListener('click', async (e) => {
   const btn = e.target.closest('.dl-list [data-act]');
   if (!btn) return;
   const { act, id, node } = btn.dataset;
-  if (act === 'logs') openLogModal('download', id, node);
-  else if (act === 'pause') pauseDownload(id, node);
-  else if (act === 'resume') resumeDownload(id, node);
-  else if (act === 'cancel') cancelDownload(id, node);
-  else if (act === 'retry') retryDownload(id, node);
-  else if (act === 'remove') removeDownload(id, node);
+  if (act === 'pause') runDownloadAction(btn, () => pauseDownload(id, node));
+  else if (act === 'resume') runDownloadAction(btn, () => resumeDownload(id, node));
+  else if (act === 'cancel') runDownloadAction(btn, () => cancelDownload(id, node));
+  else if (act === 'retry') runDownloadAction(btn, () => retryDownload(id, node));
+  else if (act === 'remove') runDownloadAction(btn, () => removeDownload(id, node));
   else if (act === 'use' && typeof openInstanceConfig === 'function') openInstanceConfig(btn.dataset.path, node);
   else if (act === 'arch-cancel' || act === 'arch-remove') {
     const job = (downloads[id] || {}).job_id;
@@ -309,12 +375,14 @@ async function cancelDownload(id, nodeId) {
     if (res.ok) {
       toast('Download cancelled' + dlNodeLabel(nodeId), 'info');
       await pollDownloads();
+      return true;
     } else {
       toast('Failed to cancel download', 'error');
     }
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function pauseDownload(id, nodeId) {
@@ -323,13 +391,15 @@ async function pauseDownload(id, nodeId) {
     if (res.ok) {
       toast('Download paused' + dlNodeLabel(nodeId), 'info');
       await pollDownloads();
+      return true;
     } else {
-      const data = await res.json();
+      const data = await readApiResponse(res);
       toast(`Failed to pause: ${data.error}`, 'error');
     }
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function resumeDownload(id, nodeId) {
@@ -338,13 +408,15 @@ async function resumeDownload(id, nodeId) {
     if (res.ok) {
       toast('Download resumed' + dlNodeLabel(nodeId), 'success');
       await pollDownloads();
+      return true;
     } else {
-      const data = await res.json();
+      const data = await readApiResponse(res);
       toast(`Failed to resume: ${data.error}`, 'error');
     }
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function retryDownload(id, nodeId) {
@@ -353,13 +425,15 @@ async function retryDownload(id, nodeId) {
     if (res.ok) {
       toast('Download retry started' + dlNodeLabel(nodeId), 'success');
       await pollDownloads();
+      return true;
     } else {
-      const data = await res.json();
+      const data = await readApiResponse(res);
       toast(`Failed to retry: ${data.error}`, 'error');
     }
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function removeDownload(id, nodeId) {
@@ -368,11 +442,13 @@ async function removeDownload(id, nodeId) {
     if (res.ok) {
       toast('Download removed' + dlNodeLabel(nodeId), 'info');
       await pollDownloads();
+      return true;
     } else {
-      const data = await res.json();
+      const data = await readApiResponse(res);
       toast(`Cannot remove: ${data.error}`, 'error');
     }
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+  return false;
 }
