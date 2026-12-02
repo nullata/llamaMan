@@ -1579,11 +1579,18 @@ def llamaman_show():
     body = request.get_json(force=True)
     model_name = body.get("model", body.get("name", "")).strip()
     model = _find_model_by_name(model_name)
-    if model is None:
-        # Fall back to cluster share_queue_group alias: a client that picked the
-        # group's name out of /api/tags will hit this path, and _find_model_by_name
-        # only matches filenames/pretty-name aliases.
-        model = _resolve_group_to_local_model(model_name)
+    # A share_queue_group name wins over a file it only partially matches, the
+    # same rule the request path follows (_ensure_model_running): asked for
+    # "humanizer-12b", a node holding humanizer-12b-Q8_0.gguf must describe the
+    # group that serves the request, not its own idle file's trained context.
+    # A pretty name or a file named exactly that still wins.
+    from core.model_alias import resolve_to_path
+    if not resolve_to_path(model_name) and not _names_file_exactly(model, model_name):
+        group_model = _resolve_group_to_local_model(model_name)
+        if group_model is not None:
+            model = group_model
+        elif _group_effective_ctx(model_name)[0]:
+            model = None   # peer-only group: answered below from its members
     if model is None:
         # Peer-only group: no local file to read GGUF from, but the peer's
         # instance state (via cluster snapshot) or the preset row (shared DB)

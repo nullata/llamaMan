@@ -512,6 +512,37 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         self.assertTrue(body["modelfile"].startswith("FROM cluster:"))
         self.assertIn("n2", body["capped_by"])
 
+    def test_api_show_peer_only_group_beats_a_local_file_it_partially_names(self):
+        """The group runs only on a peer at ctx 60000; this node holds an idle
+        file whose name contains the group name (humanizer-12b-Q8_0) and has no
+        preset. /api/show for the group name must report the group's 60000, not
+        the local file's trained 262144 - the request itself goes to the group."""
+        self._add_peer("n2", "humanizer-12b", ctx=60000, path="/peer/humanizer-12b-Q4_K_M.gguf")
+        local = {"name": "humanizer-12b-Q8_0", "path": "/models/humanizer-12b-Q8_0.gguf",
+                 "type": "gguf", "quant": "Q8_0", "size_bytes": 42, "size_display": ""}
+        meta = {"general.architecture": "gemma4", "gemma4.context_length": 262144}
+        with patch("api.llamaman._library", return_value=[local]), \
+             patch("api.llamaman.discover_models", return_value=[local]), \
+             patch("api.llamaman._gguf_meta_for", return_value=meta):
+            group = self._post_api_show("humanizer-12b")
+            own_file = self._post_api_show("humanizer-12b-Q8_0")
+        self.assertEqual(group.status_code, 200)
+        info = group.get_json()["model_info"]
+        self.assertEqual(info[f"{info['general.architecture']}.context_length"], 60000)
+        self.assertTrue(group.get_json()["modelfile"].startswith("FROM cluster:"))
+        # Asked for by its own exact name, the local file still describes itself.
+        self.assertEqual(own_file.get_json()["model_info"]["gemma4.context_length"], 262144)
+
+    def test_api_show_partial_file_name_without_a_group_still_finds_the_file(self):
+        local = {"name": "humanizer-12b-Q8_0", "path": "/models/humanizer-12b-Q8_0.gguf",
+                 "type": "gguf", "quant": "Q8_0", "size_bytes": 42, "size_display": ""}
+        meta = {"general.architecture": "gemma4", "gemma4.context_length": 262144}
+        with patch("api.llamaman._library", return_value=[local]), \
+             patch("api.llamaman._gguf_meta_for", return_value=meta):
+            r = self._post_api_show("humanizer-12b")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["modelfile"], "FROM /models/humanizer-12b-Q8_0.gguf")
+
     def test_api_show_local_group_member_advertises_min_when_peer_is_smaller(self):
         """Local qwen at ctx=32768 in group g, peer at ctx=8192 in group g.
         /api/show for the group name resolves to the local rep (via
