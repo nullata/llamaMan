@@ -57,6 +57,20 @@ class DownloadPathTests(unittest.TestCase):
             with open(os.path.join(self.logs, f"dl-{dl_id}.progress.json"), "w") as f:
                 json.dump({"parts": [{"name": n} for n in parts]}, f)
 
+    def test_same_download_twice_is_refused_while_active(self):
+        dest = downloads_api.default_dest_path("o/r", "")
+        for status, code in (("downloading", 409), ("paused", 409), ("completed", None)):
+            self._record("x", dest, "", status)
+            spawn = Mock(side_effect=RuntimeError("spawned"))
+            with patch.object(downloads_api, "_spawn_download_process", spawn):
+                dl, err, got = downloads_api.start_download("o/r", "", "", "", 0)
+            if code:
+                self.assertEqual(got, code)
+                self.assertIn("already " + status, err)
+                spawn.assert_not_called()
+            else:
+                spawn.assert_called_once()
+
     def test_same_filename_from_two_repos_gets_two_folders(self):
         a = downloads_api.default_dest_path("orga/vision", "mmproj.gguf")
         b = downloads_api.default_dest_path("orgb/vision", "mmproj.gguf")
