@@ -30,6 +30,7 @@ async function pollInstances() {
     }
 
     instances = map;
+    settlePendingActions();
     noteReadyTransitions(map);
     renderInstances();
   } catch (e) { /* ignore */ }
@@ -256,36 +257,44 @@ function renderInstanceList(container, ordered) {
     if (!ids.has(el.dataset.id)) el.remove();
   });
 
+  // Patch existing cards in place rather than rebuilding them: a rebuilt card
+  // restarts its animations (spinners, the busy dot), drops hover and focus,
+  // and flickers on every poll.
+  let prev = null;
   ordered.forEach(inst => {
     let card = container.querySelector(`.inst-card[data-id="${inst.id}"]`);
     if (!card) {
       card = document.createElement('article');
       card.dataset.id = inst.id;
     }
-    card.className = `inst-card is-${inst.status}${inst._remote ? ' is-remote' : ''}${instanceBusy(inst) ? ' is-busy' : ''}`;
-    card.innerHTML = instanceCardHtml(inst);
-    container.appendChild(card);  // also puts existing cards in order
+    const cls = `inst-card is-${inst.status}${inst._remote ? ' is-remote' : ''}${instanceBusy(inst) ? ' is-busy' : ''}`;
+    if (card.className !== cls) card.className = cls;
+    const tpl = document.createElement('div');
+    tpl.innerHTML = instanceCardHtml(inst);
+    morphChildren(card, tpl);
+    // Move only cards that are out of order; re-inserting a node also
+    // restarts its animations.
+    const ref = prev ? prev.nextSibling : container.firstChild;
+    if (card !== ref) container.insertBefore(card, ref);
+    prev = card;
   });
 
-  // Bind buttons (data-node routes the call to the owning node, if remote)
-  container.querySelectorAll('.btn-stop').forEach(btn => {
-    btn.addEventListener('click', () => stopInstance(btn.dataset.id, btn.dataset.node));
-  });
-  container.querySelectorAll('.btn-remove').forEach(btn => {
-    btn.addEventListener('click', () => removeInstance(btn.dataset.id, btn.dataset.node));
-  });
-  container.querySelectorAll('.btn-restart').forEach(btn => {
-    btn.addEventListener('click', () => restartInstance(btn.dataset.id, btn.dataset.node));
-  });
-  container.querySelectorAll('.btn-logs').forEach(btn => {
-    btn.addEventListener('click', () => openLogModal('instance', btn.dataset.id, btn.dataset.node));
-  });
-  container.querySelectorAll('.btn-stats').forEach(btn => {
-    btn.addEventListener('click', () => openStatsModal(btn.dataset.id, btn.dataset.model, btn.dataset.node));
-  });
-  container.querySelectorAll('.btn-config').forEach(btn => {
-    btn.addEventListener('click', () => openInstanceConfig(btn.dataset.path, btn.dataset.node));
-  });
+  // One delegated listener per list, so patched cards keep working.
+  // data-node routes the call to the owning node, if remote.
+  if (!container._instClicks) {
+    container._instClicks = true;
+    container.addEventListener('click', (e) => {
+      const btn = e.target.closest('.ic-btn');
+      if (!btn || btn.disabled || !container.contains(btn)) return;
+      const { id, node } = btn.dataset;
+      if (btn.classList.contains('btn-stop')) runInstanceAction(btn, 'stop', () => stopInstance(id, node));
+      else if (btn.classList.contains('btn-remove')) runInstanceAction(btn, 'remove', () => removeInstance(id, node));
+      else if (btn.classList.contains('btn-restart')) runInstanceAction(btn, 'restart', () => restartInstance(id, node));
+      else if (btn.classList.contains('btn-logs')) openLogModal('instance', id, node);
+      else if (btn.classList.contains('btn-stats')) openStatsModal(id, btn.dataset.model, node);
+      else if (btn.classList.contains('btn-config')) openInstanceConfig(btn.dataset.path, node);
+    });
+  }
 }
 
 // Open the Launch form on an instance's model with its saved preset - the
@@ -339,6 +348,49 @@ function _instUrlRow(inst) {
   return `<div class="meta inst-web-ui is-empty" title="${why}"><i class="fa-solid fa-link"></i><span>&mdash;</span></div>`;
 }
 
+// Lifecycle actions in flight, by instance id. The spinner stays until the
+// instance reaches the state the action leads to, not just until the request
+// returns: a remote node answers at once and its snapshot catches up later,
+// and a woken model still has to load.
+const _pendingInstanceActions = new Map();
+const PENDING_ACTION_MAX_MS = 15 * 60 * 1000;
+
+async function runInstanceAction(btn, action, fn) {
+  const id = btn.dataset.id;
+  // A restart whose request went through can still be stopped while the
+  // model loads; anything else in flight blocks a second action.
+  const cur = _pendingInstanceActions.get(id);
+  if (cur && !(cur.sent && action === 'stop')) return;
+  const cls = [...btn.classList].filter(c => c !== 'ic-btn').join(' ');
+  const entry = { action, cls, title: btn.title, started: Date.now(), left: false };
+  _pendingInstanceActions.set(id, entry);
+  renderInstances();
+  let ok = false;
+  try {
+    ok = await fn();
+  } finally {
+    if (!ok) _pendingInstanceActions.delete(id);
+    else entry.sent = true;
+    settlePendingActions();
+    renderInstances();
+  }
+}
+
+// Clear actions whose instance has arrived. A restart that falls back to
+// stopped after it was seen starting has failed, and is done too.
+function settlePendingActions() {
+  _pendingInstanceActions.forEach((p, id) => {
+    const inst = instances[id];
+    const st = inst && inst.status;
+    if (st === 'starting' || st === 'stopping') p.left = true;
+    const done = !inst
+      || Date.now() - p.started > PENDING_ACTION_MAX_MS
+      || (p.action === 'stop' && st === 'stopped')
+      || (p.action === 'restart' && (st === 'healthy' || (p.left && st === 'stopped')));
+    if (done) _pendingInstanceActions.delete(id);
+  });
+}
+
 function instanceCardHtml(inst) {
   const st = inst.status;
   const live = st === 'healthy' || st === 'starting';
@@ -358,15 +410,28 @@ function instanceCardHtml(inst) {
   } else {
     const btn = (cls, icon, title, extra = '') =>
       `<button class="ic-btn ${cls}" data-id="${inst.id}"${nodeAttr}${extra} title="${title}" aria-label="${title}"><i class="fa-solid ${icon}"></i></button>`;
+    // While an action runs, its button alone stands in for the lifecycle
+    // buttons and spins - also through the starting/stopping states, which
+    // would otherwise swap it for a different button mid-action.
+    const pending = _pendingInstanceActions.get(inst.id);
+    const lifecycle = pending
+      ? [
+        btn(`${pending.cls} is-pending`, 'fa-spinner', pending.title, ' disabled'),
+        (pending.sent && pending.action === 'restart' && st === 'starting')
+          ? btn('ic-btn-danger btn-stop', 'fa-stop', 'Stop') : '',
+      ]
+      : [
+        (st === 'stopped' || st === 'sleeping') ? btn('ic-btn-primary btn-restart', 'fa-play', st === 'sleeping' ? 'Wake' : 'Restart') : '',
+        (st !== 'stopped' && st !== 'stopping') ? btn('ic-btn-danger btn-stop', 'fa-stop', 'Stop') : '',
+        st === 'stopped' ? btn('ic-btn-danger btn-remove', 'fa-trash', 'Remove from list') : '',
+      ];
     actions = [
       btn('btn-logs', 'fa-terminal', 'Logs'),
       btn('btn-stats', 'fa-chart-line', 'Stats', ` data-model="${escHtml(inst.model_name)}"`),
       // A Strata instance runs /strata/<name>; its preset, name and library
       // entry belong to the GGUF it was launched from.
       btn('btn-config', 'fa-sliders', 'Model settings', ` data-path="${escHtml((inst.config || {}).engine_source_path || inst.model_path || '')}"`),
-      (st === 'stopped' || st === 'sleeping') ? btn('ic-btn-primary btn-restart', 'fa-play', st === 'sleeping' ? 'Wake' : 'Restart') : '',
-      (st !== 'stopped' && st !== 'stopping') ? btn('ic-btn-danger btn-stop', 'fa-stop', 'Stop') : '',
-      st === 'stopped' ? btn('ic-btn-danger btn-remove', 'fa-trash', 'Remove from list') : '',
+      ...lifecycle,
     ].join('');
   }
 
@@ -463,12 +528,13 @@ async function stopInstance(id, nodeId) {
       refreshAfterPeerAction(nodeId);
       await pollInstances();
       await updatePortSuggestion();
-    } else {
-      toast('Failed to stop instance', 'error');
+      return true;
     }
+    toast('Failed to stop instance', 'error');
   } catch (e) {
     toast('Error stopping instance: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function restartInstance(id, nodeId) {
@@ -489,7 +555,7 @@ async function restartInstance(id, nodeId) {
     };
 
     const result = await attemptRestart();
-    if (result.cancelled) return;
+    if (result.cancelled) return false;
 
     const { res, data } = result;
     if (res.ok) {
@@ -500,12 +566,13 @@ async function restartInstance(id, nodeId) {
       refreshAfterPeerAction(nodeId);
       await pollInstances();
       await updatePortSuggestion();
-    } else {
-      toast(`Restart failed: ${data.error}`, 'error');
+      return true;
     }
+    toast(`Restart failed: ${data.error}`, 'error');
   } catch (e) {
     toast('Error restarting: ' + e.message, 'error');
   }
+  return false;
 }
 
 async function removeInstance(id, nodeId) {
@@ -515,13 +582,14 @@ async function removeInstance(id, nodeId) {
       toast('Instance removed' + nodeLabel(nodeId), 'info');
       refreshAfterPeerAction(nodeId);
       await pollInstances();
-    } else {
-      const data = await res.json();
-      toast(`Cannot remove: ${data.error}`, 'error');
+      return true;
     }
+    const data = await readApiResponse(res);
+    toast(`Cannot remove: ${data.error}`, 'error');
   } catch (e) {
     toast('Error removing instance: ' + e.message, 'error');
   }
+  return false;
 }
 
 // -------------------------------------------------------------------------
@@ -1094,10 +1162,10 @@ async function submitLaunchForm(btn, status) {
 const launchForm = document.getElementById('launch-form');
 if (launchForm) launchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const result = await submitLaunchForm(
-    document.getElementById('btn-launch'),
-    document.getElementById('launch-status'),
-  );
+  const launchBtn = document.getElementById('btn-launch');
+  const result = await withBusyButton(launchBtn, () => submitLaunchForm(
+    launchBtn, document.getElementById('launch-status'),
+  ));
   // Launched: close the launcher and show the dashboard, where it appears.
   if (result && result.launched && typeof closeLauncher === 'function') {
     closeLauncher();
@@ -1108,9 +1176,9 @@ if (launchForm) launchForm.addEventListener('submit', async (e) => {
 const quickLaunchBtn = document.getElementById('btn-quick-launch');
 if (quickLaunchBtn) quickLaunchBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
-  const result = await submitLaunchForm(quickLaunchBtn, null);
+  const result = await withBusyButton(quickLaunchBtn, () => submitLaunchForm(quickLaunchBtn, null));
   // The form was rejected - show it so the user can correct the fields.
-  if (result.invalidForm && typeof gotoView === 'function') gotoView('launch');
+  if (result && result.invalidForm && typeof gotoView === 'function') gotoView('launch');
 });
 
 // Configure: jump from the library to the launch form for the selected model.
