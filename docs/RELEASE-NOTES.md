@@ -1,3 +1,20 @@
+## [2.4.2.5] - 2026-12-02
+
+### Changed
+- **Download rows show their own progress.** A multipart download's bar in the downloads list has one segment per file, and the separate progress window is gone. Pause, Resume, Cancel, Retry and Remove spin until the download reaches the new state.
+
+### Fixed
+- **An idle model is no longer put to sleep while it's answering.** The idle timeout counted from when the last request started, so a generation that ran longer than the timeout had its container stopped partway through. It now counts from when the last request ended, and a model with a request still running is never slept. A request that arrives just as the model is being slept either keeps it awake or wakes it again. #138
+- **A request right after a model goes to sleep wakes it.** For up to about 10 seconds while the old container stopped, a request got "failed to wake model", or on a bare-metal install left the model stopped so later requests didn't wake it either. The wake now waits for the old container to finish stopping. #138
+- **A queue group's context is reported correctly on every node.** Asked for a queue group's name, `/api/show` on a node with an idle file whose name contains that name (`humanizer-12b-Q8_0` for group `humanizer-12b`) described that file instead, with its trained context (262,144), while the request itself went to the group running at 60,000. Clients that size their context from `/api/show` now get the group's. A file named exactly the request still describes itself. #140
+- **Starting a download no longer shows an error.** The download started, but the form showed "Cannot access 'body' before initialization" and didn't close or reset.
+- **The same file can't be downloaded twice at once.** A download of a file into the same folder is refused while one is pending, downloading or paused on that node.
+- **Launcher help tooltips are no longer cut off.** A tooltip on a field near the edge of the launcher opened past it and was clipped; it now opens toward the inside.
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.4.2.2] - 2026-12-02
 
 ### Added
