@@ -644,6 +644,18 @@ a.btn {
   background: var(--surface-2);
 }
 
+/* The button whose action is running keeps full opacity so its spinner reads.
+   Own animation rather than fa-spin, which Font Awesome turns off under
+   reduced motion - and this spinner is the only sign the click took. */
+.ic-btn.is-pending:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.is-pending .fa-spinner {
+  animation: spin-icon .8s linear infinite;
+}
+
 .node-filter-btn.is-active {
   color: var(--accent);
   border-color: var(--accent-border);

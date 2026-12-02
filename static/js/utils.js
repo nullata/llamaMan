@@ -176,6 +176,47 @@ async function apiFetch(url, opts) {
   return res;
 }
 
+// Disable a button and spin its icon while fn runs, then restore it - for
+// actions that can take a while (a remote launch, waking a sleeping model).
+// A second click while it runs is ignored.
+async function withBusyButton(btn, fn) {
+  if (!btn) return fn();
+  if (btn.classList.contains('is-pending')) return undefined;
+  const icon = btn.querySelector('i.fa-solid');
+  const iconClass = icon ? icon.className : '';
+  btn.classList.add('is-pending');
+  btn.disabled = true;
+  if (icon) icon.className = 'fa-solid fa-spinner';
+  try {
+    return await fn();
+  } finally {
+    btn.classList.remove('is-pending');
+    btn.disabled = false;
+    if (icon) icon.className = iconClass;
+  }
+}
+
+// Make `from`'s children match `to`'s, changing only what differs, so nodes
+// that stay keep their animations, hover and focus. Matches children by
+// position; `to` is consumed.
+function morphChildren(from, to) {
+  const a = [...from.childNodes];
+  const b = [...to.childNodes];
+  b.forEach((nb, i) => {
+    const na = a[i];
+    if (!na) from.appendChild(nb);
+    else if (na.nodeType !== nb.nodeType || na.nodeName !== nb.nodeName) from.replaceChild(nb, na);
+    else if (na.nodeType !== 1) {
+      if (na.nodeValue !== nb.nodeValue) na.nodeValue = nb.nodeValue;
+    } else {
+      for (const at of [...na.attributes]) if (!nb.hasAttribute(at.name)) na.removeAttribute(at.name);
+      for (const at of nb.attributes) if (na.getAttribute(at.name) !== at.value) na.setAttribute(at.name, at.value);
+      morphChildren(na, nb);
+    }
+  });
+  for (let i = b.length; i < a.length; i++) a[i].remove();
+}
+
 // Deadline for polled requests. A fetch with no deadline waits essentially
 // forever, and each in-flight one holds one of the browser's ~6 connections per
 // origin; once a poller re-fires faster than its requests complete they pile up
