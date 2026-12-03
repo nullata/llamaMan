@@ -1,3 +1,16 @@
+## [2.4.3] - 2026-12-03
+
+### Added
+- **Thinking setting per model.** The launcher's Model tab has a **Thinking** setting for llama.cpp and Strata: Pass through (default), Off, Low, Medium or High. It applies to requests that don't choose for themselves: a client that turns thinking on or off, or names an effort, keeps its choice. Off turns thinking off for models whose template supports it (Qwen3 style, Strata); a level sets `reasoning_effort`. It works on the instance's own port, including Strata's Anthropic `/v1/messages`, and on the model API. It's saved in the preset, and a change applies to a running instance from its next request. #142
+
+### Changed
+- **Ollama requests' `think` is passed on.** `/api/chat` and `/api/generate` used to drop it; `think: false`, `true` or a level now reaches the model.
+- **An instance with a Thinking setting runs behind llamaman's proxy on its port,** like one with sampling overrides. An instance launched without the proxy needs a relaunch for a new setting to apply on its own port; the model API applies it straight away.
+
+### Notes
+- No storage-format or migration changes. Presets without the setting pass thinking through as before.
+
+
 ## [2.4.2.5] - 2026-12-02
 
 ### Changed
