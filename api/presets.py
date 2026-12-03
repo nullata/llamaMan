@@ -8,6 +8,7 @@ from core.helpers import (
     excluded_from_max_models, normalize_flash_attn, normalize_load_mode, normalize_reasoning_format,
 )
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
+from core.thinking import THINKING_KEYS, parse_thinking_config
 from core.model_alias import PRETTY_NAME_KEY, existing_aliases
 from core.model_alias import invalidate as invalidate_alias_cache
 from core.model_alias import _normalize as _normalize_alias
@@ -165,6 +166,9 @@ def api_preset_save(model_path):
     loop_detect_config, loop_detect_err = parse_loop_detect_config(body)
     if loop_detect_err:
         return jsonify({"error": loop_detect_err}), 400
+    thinking_config, thinking_err = parse_thinking_config(body)
+    if thinking_err:
+        return jsonify({"error": thinking_err}), 400
     # Presets are shared cluster-wide, so engine *availability* on this node
     # is not checked here (a Strata preset may be edited from a node without
     # an NVIDIA GPU); launching re-validates it on the target node.
@@ -251,6 +255,8 @@ def api_preset_save(model_path):
         # about the model's output characteristics, not the node's hardware).
         # Same tier as DRY.
         **loop_detect_config,
+        # Thinking override: a behavior knob like the two above.
+        **thinking_config,
     }
 
     # Like instance configs, only a non-default engine is written: a preset
@@ -290,6 +296,8 @@ _LIVE_PROXY_SAMPLING_FIELDS = (
     # start; in-flight streams keep the thresholds captured at attach time).
     # So live-merging is safe: the next request sees the new thresholds.
     *LOOP_DETECT_KEYS,
+    # Thinking override: proxy-side and read per request, so live too.
+    *THINKING_KEYS,
 )
 
 

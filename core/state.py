@@ -177,6 +177,7 @@ def adopt_orphans() -> int:
             "proxy_sampling_top_k": preset.get("proxy_sampling_top_k", 40),
             "proxy_sampling_top_p": preset.get("proxy_sampling_top_p", 0.95),
             "proxy_sampling_presence_penalty": preset.get("proxy_sampling_presence_penalty", 0.0),
+            "thinking_override": preset.get("thinking_override", ""),
         }
 
         container_name = container.name
@@ -266,6 +267,7 @@ def load_state():
             idle_timeout > 0
             or max_concurrent > 0
             or config.get("proxy_sampling_override_enabled", False)
+            or bool(config.get("thinking_override"))
         )
 
         if saved_status in ("stopped", "stopping"):

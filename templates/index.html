@@ -1289,6 +1289,19 @@
                         <option value="deepseek-legacy">DeepSeek Legacy</option>
                       </select>
                     </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-thinking-override">Thinking</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking help" data-tip="The thinking level for requests that don't choose one themselves. A request that turns thinking on or off, or names an effort, keeps its own choice. Off sends reasoning_effort none and enable_thinking false (Anthropic API: thinking disabled); Low, Medium and High send that reasoning_effort. Models whose template ignores these fields are unaffected. Applies on the instance's port and the model API from the next request; a running instance launched without its proxy needs a relaunch for its port."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-thinking-override">
+                        <option value="" selected>Pass through (default)</option>
+                        <option value="off">Off</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                      </select>
+                    </div>
                     <div data-engine-only="llamacpp" class="grid-passthrough">
                       <div class="form-group" id="loop-count-group" hidden>
                         <span class="label-row">
