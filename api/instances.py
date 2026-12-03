@@ -32,6 +32,7 @@ from core.helpers import (
 from core.dry_sampling import DRY_SAMPLER_KEYS, parse_dry_config
 from core.engines import DEFAULT_ENGINE, engine_name, get_engine, load_timeout_for, validate_launch
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
+from core.thinking import THINKING_KEYS, parse_thinking_config, thinking_override
 from core.perf import phase
 from core.proxy_sampling import parse_proxy_sampling_config
 from core.spec_decoding import DEFAULT_SPEC_TYPE, parse_spec_config
@@ -189,6 +190,8 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             # TurnBuffer's snapshotted thresholds (safe: min_chunk / min_reps
             # captured at attach time).
             *LOOP_DETECT_KEYS,
+            # Thinking override: proxy-side, read per request like loop detection.
+            *THINKING_KEYS,
         ):
             if key in preset:
                 merged[key] = preset[key]
@@ -691,6 +694,7 @@ def launch_kwargs_from_config(config: dict, model_path: str, default_ctx_size: i
         loop_detect_max_buffer_chars=int(config.get("loop_detect_max_buffer_chars", 8192)),
         loop_detect_scan_interval_s=int(config.get("loop_detect_scan_interval_s", 10)),
         loop_detect_scan_every_n_tokens=int(config.get("loop_detect_scan_every_n_tokens", 64)),
+        thinking_override=thinking_override(config),
         engine_options={k: config[k] for k in engine.option_keys if k in config},
     )
 
@@ -739,6 +743,7 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     loop_detect_max_buffer_chars=8192,
                     loop_detect_scan_interval_s=10,
                     loop_detect_scan_every_n_tokens=64,
+                    thinking_override="",
                     engine=None, engine_options=None):
     # engine=None picks the engine owning model_path's virtual model, else
     # llama.cpp. Capabilities clamp the queue/feature knobs (no-op for
@@ -781,7 +786,8 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         return None, (f"{eng.display_name(model_path)} already has an instance on port {other['port']} "
                       f"({other['status']}); {eng.label} runs one instance per model")
 
-    needs_proxy = idle_timeout_min > 0 or max_concurrent > 0 or proxy_sampling_override_enabled
+    needs_proxy = (idle_timeout_min > 0 or max_concurrent > 0 or proxy_sampling_override_enabled
+                   or bool(thinking_override))
     if needs_proxy:
         internal_port = find_available_port(
             exclude={port},
@@ -912,6 +918,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         "loop_detect_max_buffer_chars": int(loop_detect_max_buffer_chars),
         "loop_detect_scan_interval_s": int(loop_detect_scan_interval_s),
         "loop_detect_scan_every_n_tokens": int(loop_detect_scan_every_n_tokens),
+        # Thinking override (#142): proxy-side, re-read from inst["config"] per
+        # request. "" passes the client's choice (or the model default) through.
+        "thinking_override": thinking_override,
     }
     # Only non-default engines are recorded: a missing key means llama.cpp
     # (core/engines), and stamping it would change the llama.cpp container's
@@ -1396,6 +1405,9 @@ def api_instances_create():
     loop_detect_config, loop_detect_err = parse_loop_detect_config(body)
     if loop_detect_err:
         return jsonify({"error": loop_detect_err}), 400
+    thinking_config, thinking_err = parse_thinking_config(body)
+    if thinking_err:
+        return jsonify({"error": thinking_err}), 400
     engine, engine_options, engine_err = validate_launch(body, model_path, get_vendor())
     if engine_err:
         return jsonify({"error": engine_err}), 400
@@ -1453,6 +1465,7 @@ def api_instances_create():
         **proxy_sampling_config,
         **dry_config,
         **loop_detect_config,
+        **thinking_config,
     )
     if err:
         code = 409 if "already in use" in err else 500

@@ -676,6 +676,12 @@ function applyPresetToLaunchForm(p) {
     if (!['auto', 'none', 'deepseek', 'deepseek-legacy'].includes(rf)) rf = 'auto';
     rfEl.value = rf;
   }
+  // Thinking override (#142): '' passes the request's own choice through.
+  const thEl = document.getElementById('f-thinking-override');
+  if (thEl) {
+    const th = (typeof p.thinking_override === 'string') ? p.thinking_override.trim().toLowerCase() : '';
+    thEl.value = ['off', 'low', 'medium', 'high'].includes(th) ? th : '';
+  }
   // Load mode is a shared behavior knob (same tier as flash_attn /
   // reasoning_format). Coerce unknown / missing to 'auto' so a preset
   // saved before this field existed lands on llama.cpp's own default.

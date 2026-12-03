@@ -36,6 +36,7 @@ from core.loop_detect import (
 )
 from core.engines import load_timeout_for
 from core.proxy_sampling import apply_proxy_sampling_overrides
+from core.thinking import apply_openai_thinking, ollama_think_to_openai
 from core.request_log import record_request, finalize_async, SSEAccumulator
 from api.models import (
     detect_quant,
@@ -1459,7 +1460,10 @@ def _handle_request(mode: str = "chat"):
         openai_body = _expand_pdf_in_openai_body(openai_body, inst.get("config", {}))
     except _PDFExpansionError as e:
         return jsonify({"error": str(e)}), 400
-    openai_body = apply_proxy_sampling_overrides(openai_body, effective_inference_config(inst))
+    openai_body = ollama_think_to_openai(body, openai_body)
+    inference_config = effective_inference_config(inst)
+    openai_body = apply_proxy_sampling_overrides(openai_body, inference_config)
+    openai_body = apply_openai_thinking(openai_body, inference_config)
     stream_qp = request.args.get("stream", "").lower()
     if stream_qp in ("false", "0", "no"):
         stream = False
@@ -1754,7 +1758,9 @@ def llamaman_v1_chat():
     except _PDFExpansionError as e:
         return jsonify({"error": {"message": str(e)}}), 400
 
-    body = apply_proxy_sampling_overrides(body, effective_inference_config(inst))
+    inference_config = effective_inference_config(inst)
+    body = apply_proxy_sampling_overrides(body, inference_config)
+    body = apply_openai_thinking(body, inference_config)
 
     server_host = inst.get("_server_host", "localhost")
     server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]

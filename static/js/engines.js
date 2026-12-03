@@ -353,6 +353,7 @@ function readStrataLaunchForm() {
     proxy_sampling_presence_penalty: parseFloat(val('f-proxy-sampling-presence-penalty').value),
     proxy_sampling_repeat_penalty: parseFloat(val('f-proxy-sampling-repeat-penalty').value),
     loop_detect_enabled: val('f-loop-detect-enabled')?.checked || false,
+    thinking_override: val('f-thinking-override')?.value || '',
     loop_detect_min_chunk_chars: parseInt(val('f-loop-detect-min-chunk-chars')?.value, 10) || 200,
     loop_detect_min_repetitions: parseInt(val('f-loop-detect-min-repetitions')?.value, 10) || 3,
     loop_detect_max_buffer_chars: parseInt(val('f-loop-detect-max-buffer-chars')?.value, 10) || 8192,

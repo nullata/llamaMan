@@ -987,6 +987,7 @@ function readLaunchForm() {
     flash_attn: document.getElementById('f-flash-attn').value,
     reasoning_format: document.getElementById('f-reasoning-format')?.value || 'auto',
     load_mode: document.getElementById('f-load-mode')?.value || 'auto',
+    thinking_override: document.getElementById('f-thinking-override')?.value || '',
     // llama.cpp only: Strata refuses it, and the hidden field may still hold a value.
     loop_count: (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== 'llamacpp')
       ? null : document.getElementById('f-loop-count')?.value.trim() || null,
