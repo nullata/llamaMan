@@ -37,6 +37,9 @@ from core.loop_detect import (
 from core.engines import load_timeout_for
 from core.proxy_sampling import apply_proxy_sampling_overrides
 from core.thinking import apply_openai_thinking, ollama_think_to_openai
+from core.token_limits import (
+    apply_completions_token_limits, apply_openai_chat_token_limits,
+)
 from core.request_log import record_request, finalize_async, SSEAccumulator
 from api.models import (
     detect_quant,
@@ -1464,6 +1467,10 @@ def _handle_request(mode: str = "chat"):
     inference_config = effective_inference_config(inst)
     openai_body = apply_proxy_sampling_overrides(openai_body, inference_config)
     openai_body = apply_openai_thinking(openai_body, inference_config)
+    # Token limits after thinking (see core/token_limits.py). Ollama's own
+    # options.num_predict became max_tokens in _translate_to_openai, so a
+    # client that set it counts as choosing its cap.
+    openai_body = apply_openai_chat_token_limits(openai_body, inference_config)
     stream_qp = request.args.get("stream", "").lower()
     if stream_qp in ("false", "0", "no"):
         stream = False
@@ -1761,6 +1768,7 @@ def llamaman_v1_chat():
     inference_config = effective_inference_config(inst)
     body = apply_proxy_sampling_overrides(body, inference_config)
     body = apply_openai_thinking(body, inference_config)
+    body = apply_openai_chat_token_limits(body, inference_config)
 
     server_host = inst.get("_server_host", "localhost")
     server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
@@ -1970,7 +1978,16 @@ def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool =
             return jsonify({"error": {"message": f"model '{model_name}' is embedding-only and cannot generate completions"}}), 422
         if model_decision_type(inst.get("model_path", "")):
             return jsonify({"error": {"message": _decision_only_message(model_name)}}), 422
-        body = apply_proxy_sampling_overrides(body, effective_inference_config(inst))
+        inference_config = effective_inference_config(inst)
+        body = apply_proxy_sampling_overrides(body, inference_config)
+        # Cap only (a raw prompt has no chat template). llama.cpp's native
+        # parser takes n_predict and falls back to max_tokens, n_predict
+        # winning, so the native endpoint writes n_predict (see
+        # core/token_limits.py).
+        body = apply_completions_token_limits(
+            body, inference_config,
+            write_key="n_predict" if upstream_path == "/completion" else "max_tokens",
+        )
 
     server_host = inst.get("_server_host", "localhost")
     server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]

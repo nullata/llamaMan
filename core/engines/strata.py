@@ -1031,6 +1031,7 @@ class StrataEngine(Engine):
         "loop_detect_min_repetitions", "loop_detect_max_buffer_chars",
         "loop_detect_scan_interval_s", "loop_detect_scan_every_n_tokens",
         "thinking_override",
+        "thinking_budget_tokens_override", "max_tokens_override", "token_limit_mode",
         "pdf_input_enabled", "pdf_extract_text_first", "pdf_dpi", "pdf_max_pages",
         "strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
         "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",

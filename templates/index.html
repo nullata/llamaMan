@@ -1302,6 +1302,30 @@
                         <option value="high">High</option>
                       </select>
                     </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-thinking-budget-override">Thinking Budget (optional)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking Budget help" data-tip="Token cap on the thinking block, for requests that don't set their own. Blank = inactive. Fill mode: a request that sets its own budget keeps it; Cap mode also lowers a higher request budget to this value. llama.cpp reads it as reasoning_budget_tokens and only honours a per-request budget from build b9982 (July 2026) - older llama-server builds (and Strata's pinned llama.cpp) ignore it silently. Kept below the response cap; on the Anthropic API, a request that enables thinking without a budget gets one stated under the cap (llama.cpp would otherwise default it to 10000). Has no effect while Thinking is Off. Applies from the next request; a running instance launched without its proxy needs a relaunch for its port. Not applied on raw completion endpoints (no chat template)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input type="number" id="f-thinking-budget-override" min="1" step="1" placeholder="e.g. 4096">
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-max-tokens-override">Max Response Tokens (optional)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Max Response Tokens help" data-tip="Cap on generated tokens (thinking included), for requests that don't set their own. Blank = inactive. Fill mode: a request that sets max_tokens / max_completion_tokens / n_predict / max_output_tokens keeps its own value; Cap mode lowers a higher one to this ceiling (never raises it). In Cap mode a request asking for unlimited (-1) is capped too. Applies on the instance port, the model API, and raw completion endpoints from the next request; a running instance launched without its proxy needs a relaunch for its port."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input type="number" id="f-max-tokens-override" min="1" step="1" placeholder="e.g. 8192">
+                    </div>
+                    <div class="form-group">
+                      <span class="label-row">
+                        <label for="f-token-limit-mode">Limit Mode</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Limit Mode help" data-tip="How the two token limits above treat a request that set its own value. Fill (default): the request's own value wins, the override only fills the gap. Cap: the override is a ceiling - a request's own higher value is lowered to it, and an unlimited request (-1) gets the ceiling. A ceiling is never used to raise a request's value. Applies to both token limits. Note: Anthropic /v1/messages always sends max_tokens, so Fill rarely bites there - use Cap."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-token-limit-mode">
+                        <option value="fill" selected>Fill (default)</option>
+                        <option value="cap">Cap</option>
+                      </select>
+                    </div>
                     <div data-engine-only="llamacpp" class="grid-passthrough">
                       <div class="form-group" id="loop-count-group" hidden>
                         <span class="label-row">

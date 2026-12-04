@@ -682,6 +682,13 @@ function applyPresetToLaunchForm(p) {
     const th = (typeof p.thinking_override === 'string') ? p.thinking_override.trim().toLowerCase() : '';
     thEl.value = ['off', 'low', 'medium', 'high'].includes(th) ? th : '';
   }
+  // Token limit overrides: null/absent means inactive, so blank the input.
+  const tbEl = document.getElementById('f-thinking-budget-override');
+  if (tbEl) tbEl.value = (Number.isInteger(p.thinking_budget_tokens_override) && p.thinking_budget_tokens_override > 0) ? p.thinking_budget_tokens_override : '';
+  const mtEl = document.getElementById('f-max-tokens-override');
+  if (mtEl) mtEl.value = (Number.isInteger(p.max_tokens_override) && p.max_tokens_override > 0) ? p.max_tokens_override : '';
+  const tlmEl = document.getElementById('f-token-limit-mode');
+  if (tlmEl) tlmEl.value = p.token_limit_mode === 'cap' ? 'cap' : 'fill';
   // Load mode is a shared behavior knob (same tier as flash_attn /
   // reasoning_format). Coerce unknown / missing to 'auto' so a preset
   // saved before this field existed lands on llama.cpp's own default.
