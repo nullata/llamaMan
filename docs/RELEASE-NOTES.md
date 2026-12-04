@@ -1,3 +1,16 @@
+## [2.4.4] - 2026-12-04
+
+### Added
+- **Token limits per model.** The launcher's Model tab has two optional limits next to Thinking, for llama.cpp and Strata: a **Thinking Budget** (how many tokens the thinking part may use) and a **Max Response** (how long a reply may be). Blank = no limit. A **Limit Mode** picks how they treat a request that sets its own value: **Fill** (default) only fills what the request left out - a client that names its own value keeps it; **Cap** makes them ceilings - a request asking for more is lowered to them, an unlimited one (Ollama's `num_predict: -1`) included, and a ceiling never raises a request's value. The budget is always kept under the response cap, and it does nothing while Thinking is Off. It works on the instance's own port and on the model API, on every route: OpenAI chat, raw completions (cap only - a raw prompt has no thinking), Anthropic `/v1/messages`, Ollama and `/v1/responses`. It's saved in the preset, and a change applies to a running instance from its next request. #144
+
+### Changed
+- **An instance with a token limit runs behind llamaman's proxy on its port,** like one with a Thinking setting or sampling overrides. An instance launched without the proxy needs a relaunch for a limit to apply on its own port; the model API applies it straight away. #144
+
+### Notes
+- No storage-format or migration changes. Presets without limits behave as before.
+- llama.cpp honours a per-request thinking budget only from build b9982 (July 2026); older llama-server builds ignore it silently. The response cap works on all builds. The field's tooltip says the same.
+
+
 ## [2.4.3] - 2026-12-03
 
 ### Added
