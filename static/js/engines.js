@@ -354,6 +354,11 @@ function readStrataLaunchForm() {
     proxy_sampling_repeat_penalty: parseFloat(val('f-proxy-sampling-repeat-penalty').value),
     loop_detect_enabled: val('f-loop-detect-enabled')?.checked || false,
     thinking_override: val('f-thinking-override')?.value || '',
+    // Blank token limits are null (inactive), not 0 - 0 means "no thinking"
+    // to llama.cpp. Empty number inputs report valueAsNumber === NaN.
+    thinking_budget_tokens_override: (() => { const v = parseInt(val('f-thinking-budget-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
+    max_tokens_override: (() => { const v = parseInt(val('f-max-tokens-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
+    token_limit_mode: val('f-token-limit-mode')?.value || 'fill',
     loop_detect_min_chunk_chars: parseInt(val('f-loop-detect-min-chunk-chars')?.value, 10) || 200,
     loop_detect_min_repetitions: parseInt(val('f-loop-detect-min-repetitions')?.value, 10) || 3,
     loop_detect_max_buffer_chars: parseInt(val('f-loop-detect-max-buffer-chars')?.value, 10) || 8192,

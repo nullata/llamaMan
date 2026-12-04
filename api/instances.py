@@ -33,6 +33,9 @@ from core.dry_sampling import DRY_SAMPLER_KEYS, parse_dry_config
 from core.engines import DEFAULT_ENGINE, engine_name, get_engine, load_timeout_for, validate_launch
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.thinking import THINKING_KEYS, parse_thinking_config, thinking_override
+from core.token_limits import (
+    TOKEN_LIMIT_KEYS, parse_token_limits_config, token_limits_active,
+)
 from core.perf import phase
 from core.proxy_sampling import parse_proxy_sampling_config
 from core.spec_decoding import DEFAULT_SPEC_TYPE, parse_spec_config
@@ -192,6 +195,10 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             *LOOP_DETECT_KEYS,
             # Thinking override: proxy-side, read per request like loop detection.
             *THINKING_KEYS,
+            # Token limit overrides: proxy-side like the thinking override.
+            # parse_token_limits_config always emits all three keys (None =
+            # off), so a preset re-save clears a removed override here.
+            *TOKEN_LIMIT_KEYS,
         ):
             if key in preset:
                 merged[key] = preset[key]
@@ -695,6 +702,9 @@ def launch_kwargs_from_config(config: dict, model_path: str, default_ctx_size: i
         loop_detect_scan_interval_s=int(config.get("loop_detect_scan_interval_s", 10)),
         loop_detect_scan_every_n_tokens=int(config.get("loop_detect_scan_every_n_tokens", 64)),
         thinking_override=thinking_override(config),
+        thinking_budget_tokens_override=config.get("thinking_budget_tokens_override"),
+        max_tokens_override=config.get("max_tokens_override"),
+        token_limit_mode=config.get("token_limit_mode", "fill"),
         engine_options={k: config[k] for k in engine.option_keys if k in config},
     )
 
@@ -744,6 +754,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     loop_detect_scan_interval_s=10,
                     loop_detect_scan_every_n_tokens=64,
                     thinking_override="",
+                    thinking_budget_tokens_override=None,
+                    max_tokens_override=None,
+                    token_limit_mode="fill",
                     engine=None, engine_options=None):
     # engine=None picks the engine owning model_path's virtual model, else
     # llama.cpp. Capabilities clamp the queue/feature knobs (no-op for
@@ -787,7 +800,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                       f"({other['status']}); {eng.label} runs one instance per model")
 
     needs_proxy = (idle_timeout_min > 0 or max_concurrent > 0 or proxy_sampling_override_enabled
-                   or bool(thinking_override))
+                   or bool(thinking_override)
+                   or token_limits_active({"thinking_budget_tokens_override": thinking_budget_tokens_override,
+                                           "max_tokens_override": max_tokens_override}))
     if needs_proxy:
         internal_port = find_available_port(
             exclude={port},
@@ -921,6 +936,11 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         # Thinking override (#142): proxy-side, re-read from inst["config"] per
         # request. "" passes the client's choice (or the model default) through.
         "thinking_override": thinking_override,
+        # Token limit overrides: proxy-side too, None = off. Cap mode
+        # may lower a request's own limit; fill mode never does.
+        "thinking_budget_tokens_override": thinking_budget_tokens_override,
+        "max_tokens_override": max_tokens_override,
+        "token_limit_mode": token_limit_mode if token_limit_mode in ("fill", "cap") else "fill",
     }
     # Only non-default engines are recorded: a missing key means llama.cpp
     # (core/engines), and stamping it would change the llama.cpp container's
@@ -1408,6 +1428,9 @@ def api_instances_create():
     thinking_config, thinking_err = parse_thinking_config(body)
     if thinking_err:
         return jsonify({"error": thinking_err}), 400
+    token_limits_config, token_limits_err = parse_token_limits_config(body)
+    if token_limits_err:
+        return jsonify({"error": token_limits_err}), 400
     engine, engine_options, engine_err = validate_launch(body, model_path, get_vendor())
     if engine_err:
         return jsonify({"error": engine_err}), 400
@@ -1466,6 +1489,7 @@ def api_instances_create():
         **dry_config,
         **loop_detect_config,
         **thinking_config,
+        **token_limits_config,
     )
     if err:
         code = 409 if "already in use" in err else 500

@@ -20,6 +20,7 @@ from core.loop_detect import (
 )
 from core.proxy_sampling import PROXY_SAMPLING_PATHS, apply_proxy_sampling_overrides
 from core.thinking import THINKING_PATHS, apply_thinking_for_path
+from core.token_limits import TOKEN_LIMITS_PATHS, apply_token_limits_for_path
 from core.request_log import record_request, SSEAccumulator
 from core.state import instances, instances_lock
 
@@ -379,7 +380,8 @@ def _is_inference_request(environ: dict) -> bool:
 
 
 def _apply_proxy_sampling_request_overrides(req_data: bytes, path: str, config: dict | None) -> bytes:
-    if path not in PROXY_SAMPLING_PATHS and path not in THINKING_PATHS:
+    if (path not in PROXY_SAMPLING_PATHS and path not in THINKING_PATHS
+            and path not in TOKEN_LIMITS_PATHS):
         return req_data
 
     try:
@@ -393,6 +395,10 @@ def _apply_proxy_sampling_request_overrides(req_data: bytes, path: str, config: 
     if path in PROXY_SAMPLING_PATHS:
         updated_body = apply_proxy_sampling_overrides(updated_body, config)
     updated_body = apply_thinking_for_path(updated_body, path, config)
+    # After the thinking pass on purpose: token_limits reads "did the client
+    # choose" off this body, which is safe because thinking only writes
+    # effort/template keys, never a budget or max-tokens key.
+    updated_body = apply_token_limits_for_path(updated_body, path, config)
     if updated_body == body:
         return req_data
     return json.dumps(updated_body).encode("utf-8")

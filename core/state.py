@@ -13,6 +13,7 @@ from core.helpers import (
     excluded_from_max_models, get_docker_client, is_container_running, resolve_llama_endpoint,
     start_container_log_relay, stop_container,
 )
+from core.token_limits import token_limits_active
 
 
 instances: dict[str, dict] = {}
@@ -178,6 +179,9 @@ def adopt_orphans() -> int:
             "proxy_sampling_top_p": preset.get("proxy_sampling_top_p", 0.95),
             "proxy_sampling_presence_penalty": preset.get("proxy_sampling_presence_penalty", 0.0),
             "thinking_override": preset.get("thinking_override", ""),
+            "thinking_budget_tokens_override": preset.get("thinking_budget_tokens_override"),
+            "max_tokens_override": preset.get("max_tokens_override"),
+            "token_limit_mode": preset.get("token_limit_mode", "fill"),
         }
 
         container_name = container.name
@@ -268,6 +272,7 @@ def load_state():
             or max_concurrent > 0
             or config.get("proxy_sampling_override_enabled", False)
             or bool(config.get("thinking_override"))
+            or token_limits_active(config)
         )
 
         if saved_status in ("stopped", "stopping"):

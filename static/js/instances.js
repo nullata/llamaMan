@@ -988,6 +988,11 @@ function readLaunchForm() {
     reasoning_format: document.getElementById('f-reasoning-format')?.value || 'auto',
     load_mode: document.getElementById('f-load-mode')?.value || 'auto',
     thinking_override: document.getElementById('f-thinking-override')?.value || '',
+    // Blank token limits are null (inactive), not 0 - 0 means "no thinking"
+    // to llama.cpp. Empty number inputs report valueAsNumber === NaN.
+    thinking_budget_tokens_override: (() => { const v = parseInt(document.getElementById('f-thinking-budget-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
+    max_tokens_override: (() => { const v = parseInt(document.getElementById('f-max-tokens-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
+    token_limit_mode: document.getElementById('f-token-limit-mode')?.value || 'fill',
     // llama.cpp only: Strata refuses it, and the hidden field may still hold a value.
     loop_count: (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== 'llamacpp')
       ? null : document.getElementById('f-loop-count')?.value.trim() || null,

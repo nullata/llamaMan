@@ -9,6 +9,7 @@ from core.helpers import (
 )
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.thinking import THINKING_KEYS, parse_thinking_config
+from core.token_limits import TOKEN_LIMIT_KEYS, parse_token_limits_config
 from core.model_alias import PRETTY_NAME_KEY, existing_aliases
 from core.model_alias import invalidate as invalidate_alias_cache
 from core.model_alias import _normalize as _normalize_alias
@@ -169,6 +170,9 @@ def api_preset_save(model_path):
     thinking_config, thinking_err = parse_thinking_config(body)
     if thinking_err:
         return jsonify({"error": thinking_err}), 400
+    token_limits_config, token_limits_err = parse_token_limits_config(body)
+    if token_limits_err:
+        return jsonify({"error": token_limits_err}), 400
     # Presets are shared cluster-wide, so engine *availability* on this node
     # is not checked here (a Strata preset may be edited from a node without
     # an NVIDIA GPU); launching re-validates it on the target node.
@@ -257,6 +261,9 @@ def api_preset_save(model_path):
         **loop_detect_config,
         # Thinking override: a behavior knob like the two above.
         **thinking_config,
+        # Token limit overrides (thinking budget + response cap): same tier,
+        # proxy-side and read per request.
+        **token_limits_config,
     }
 
     # Like instance configs, only a non-default engine is written: a preset
@@ -298,6 +305,8 @@ _LIVE_PROXY_SAMPLING_FIELDS = (
     *LOOP_DETECT_KEYS,
     # Thinking override: proxy-side and read per request, so live too.
     *THINKING_KEYS,
+    # Token limit overrides: same - proxy-side, read per request.
+    *TOKEN_LIMIT_KEYS,
 )
 
 
