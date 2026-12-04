@@ -305,7 +305,14 @@
     if (ghost) {
       const nodeName = (m._onNodes || [])[0];
       const node = ((window.clusterState || {}).nodes || []).find(n => n.node_name === nodeName);
-      foot = node ? `<button type="button" class="btn btn-primary" data-lib-act="switch" data-node="${esc(node.node_id)}"><i class="fa-solid fa-server"></i> Show ${esc(nodeName)}'s models</button>` : '';
+      const switchBtn = node
+        ? `<button type="button" class="btn btn-primary" data-lib-act="switch" data-node="${esc(node.node_id)}"><i class="fa-solid fa-server"></i> Show ${esc(nodeName)}'s models</button>`
+        : '';
+      // Same one-click pull as the launcher's ghost rows (models.js): copies the
+      // file onto the node picked in the picker. Needs no remote node entry.
+      const targetName = (typeof nodeNameById === 'function' && nodeNameById(_launchNode())) || 'this node';
+      const dlBtn = `<button type="button" class="btn btn-secondary" data-lib-act="ghost-download" title="Download to ${esc(targetName)}"><i class="fa-solid fa-download"></i> Download to ${esc(targetName)}</button>`;
+      foot = switchBtn + dlBtn;
     } else if (m.archived) {
       foot = `<button type="button" class="btn btn-primary" data-lib-act="restore"><i class="fa-solid fa-box-open"></i> Restore to the models volume</button>
         <span class="lib-foot-spacer"></span>`;
@@ -399,6 +406,7 @@
       if (!findModel(m.path)) setDrawerOpen(false);
     }
     else if (act === 'switch') { $('lib-node').value = b.dataset.node; $('lib-node').dispatchEvent(new Event('change')); }
+    else if (act === 'ghost-download') ghostDownload(m);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !isVisible() || !openKey) return;
