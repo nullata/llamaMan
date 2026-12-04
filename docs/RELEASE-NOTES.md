@@ -1,3 +1,9 @@
+## [2.4.4.1] - 2026-12-04
+
+### Fixed
+- **A model on another node can be pulled to this one from the Models page.** The redesign moved the Models page to the new library table and lost the one-click download for models that exist only on other nodes: their rows and their details panel offered only "Show <node>'s models". The panel's footer now also has a **Download to <node>** button next to it, where the node is the one picked in the page's node picker - the same one-click the launcher's model list has offered all along. #147
+
+
 ## [2.4.4] - 2026-12-04
 
 ### Added
