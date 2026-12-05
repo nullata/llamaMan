@@ -263,7 +263,22 @@ async function refreshStrataSection() {
   });
   const parallelInput = document.getElementById('f-strata-parallel');
   const parallelGroup = parallelInput?.closest('.form-group');
-  if (parallelGroup) parallelGroup.style.display = own ? '' : 'none';
+  if (parallelGroup) parallelGroup.style.display = own && (m.parallel_max || 8) > 1 ? '' : 'none';
+  // Qwen4-35B-A3B: thinking effort, MTP and Loop (setup.py --effort / --mtp / --loop).
+  const q4 = m.qwen4 || null;
+  document.querySelectorAll('[data-strata-qwen4]').forEach(g => { g.style.display = q4 ? '' : 'none'; });
+  const effort = document.getElementById('f-strata-effort');
+  if (effort && q4) {
+    const keep = effort.value;
+    const words = { off: 'Off', low: 'Low', high: 'High', xhigh: 'X-High' };
+    effort.innerHTML = q4.efforts.map(e => `<option value="${escHtml(e)}">${escHtml(words[e] || e)}</option>`).join('');
+    effort.value = q4.efforts.includes(keep) ? keep : q4.default_effort;
+  }
+  const loop = document.getElementById('f-strata-loop');
+  if (loop && q4) {
+    loop.querySelector('option[value="on"]').disabled = !q4.loop;
+    if (!q4.loop) loop.value = 'off';
+  }
   // Qwen3.6: up to 8 requests at once; Inkling-2-Mini: up to 64.
   if (parallelInput) parallelInput.max = String(m.parallel_max || 8);
   const ctx = document.getElementById('f-ctx-size');
@@ -310,6 +325,12 @@ function applyStrataPresetToLaunchForm(p) {
   if (ls) ls.value = p.strata_layer_split || '';
   const par = document.getElementById('f-strata-parallel');
   if (par) par.value = p.strata_parallel || 1;
+  const eff = document.getElementById('f-strata-effort');
+  if (eff && p.strata_effort && [...eff.options].some(o => o.value === p.strata_effort)) eff.value = p.strata_effort;
+  const mtp = document.getElementById('f-strata-mtp');
+  if (mtp) mtp.value = ['auto', 'on', 'off'].includes(p.strata_mtp) ? p.strata_mtp : 'auto';
+  const lp = document.getElementById('f-strata-loop');
+  if (lp) lp.value = p.strata_loop === 'on' ? 'on' : 'off';
   const rts = document.getElementById('f-strata-route-tail-skip');
   if (rts) rts.value = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(String(p.strata_route_tail_skip ?? '')) ? String(p.strata_route_tail_skip) : '0';
   for (const [id, key] of [['f-strata-watchdog-s', 'strata_watchdog_s'], ['f-strata-watchdog-io-s', 'strata_watchdog_io_s']]) {
@@ -372,6 +393,11 @@ function readStrataLaunchForm() {
     strata_watchdog_io_s: val('f-strata-watchdog-io-s')?.value.trim() || '',
     strata_route_tail_skip: launchEngineModel?.own_path ? '' : (val('f-strata-route-tail-skip')?.value || '0'),
     strata_parallel: parallel,
+    ...(launchEngineModel?.qwen4 ? {
+      strata_effort: val('f-strata-effort')?.value || '',
+      strata_mtp: val('f-strata-mtp')?.value || 'auto',
+      strata_loop: val('f-strata-loop')?.value || 'off',
+    } : {}),
     pdf_input_enabled: val('f-pdf-input-enabled')?.checked || false,
     pdf_extract_text_first: val('f-pdf-extract-text-first')?.checked || false,
     pdf_dpi: parseInt(val('f-pdf-dpi')?.value, 10) || 200,

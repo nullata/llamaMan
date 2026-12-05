@@ -1,10 +1,10 @@
 # Strata engine
 
-*(opt-in, NVIDIA or AMD)* [Strata](https://github.com/Niko1221/Strata) runs the Qwen3.8-Flash-Next mixture-of-experts family (and its Coder, Swift 1.5 and Unsloth variants), Qwen3.6-35B-A3B and Inkling-2-Mini on consumer NVIDIA or AMD (ROCm) GPUs plus system RAM. llamaMan can launch, monitor, proxy, sleep/wake and stop Strata instances next to llama.cpp ones. llama.cpp behaviour does not change: the engine layer (`core/engines/`) keeps the llama.cpp launch byte-for-byte identical (snapshot-tested).
+*(opt-in, NVIDIA or AMD)* [Strata](https://github.com/Niko1221/Strata) runs the Qwen3.8-Flash-Next mixture-of-experts family (and its Coder, Swift 1.5 and Unsloth variants), Qwen3.6-35B-A3B, Inkling-2-Mini and Qwen4-35B-A3B on consumer NVIDIA or AMD (ROCm) GPUs plus system RAM. llamaMan can launch, monitor, proxy, sleep/wake and stop Strata instances next to llama.cpp ones. llama.cpp behaviour does not change: the engine layer (`core/engines/`) keeps the llama.cpp launch byte-for-byte identical (snapshot-tested).
 
 ## Contents
 
-- [Getting started](#getting-started) · [Qwen3.6-35B-A3B and fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Limits and behaviour](#limits-and-behaviour) · [Design notes and verification](#design-notes-and-verification)
+- [Getting started](#getting-started) · [Qwen3.6-35B-A3B and fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Limits and behaviour](#limits-and-behaviour) · [Design notes and verification](#design-notes-and-verification)
 
 ## Getting started
 
@@ -79,7 +79,28 @@ Download a size from the **Models** catalogue, then launch it from the model lib
 - **Context:** up to 1M tokens (setup's menu: 8K-256K).
 - **Images:** setup downloads the 0.64 GB `Inkling-2-Mini-Vision.strata` reader into the data volume the first time images are on. Unsloth's `mmproj` files are llama.cpp projectors, which Strata's engine can't read.
 - **Drafting on the GGUF sizes is off.** llamaMan downloads only the model file, and setup drafts only when a DSpark drafter file is next to it. The `.strata` builds carry their drafter inside the file.
-- KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden. Hy4-Flash, Strata's other engine of its own, isn't listed: each of its builds needs a shared Engram file as well.
+- KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden.
+
+## Qwen4-35B-A3B
+
+Strata runs Qwen's Qwen4-35B-A3B on an engine of its own (`strata-q4-lite`, Strata 0.2.26 and later). llamaMan lists the builds the image's `setup.py` lists (`QWEN4_FAMILIES`):
+
+| Build | For | Download | RAM |
+|---|---|---|---|
+| `Compact` | a 12-16 GB card | 23.5 GB | 24 GB |
+| `Balanced` | a 24 GB card | 34.7 GB | 35 GB |
+| `Ultra` | a 32 GB card or more | 40.1 GB | 40 GB |
+
+Each build is one `.strata` file, and setup also reads the files beside it: the PLE table (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11.5 GB), the MTP sidecar, the Loop file and the tokenizer. Downloading a build from the **Models** catalogue fetches all of them into `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` as one download (the download sizes above include them), and llamaMan mounts that folder. The PLE table isn't listed in the model library. A build file whose folder misses one of them is refused at launch. Clients address it as `strata/qwen4-35b-a3b-<build>` or `qwen4-35b-a3b-<build>`.
+
+- **Thinking Effort** (`strata_effort`): off / low / high / x-high, default high. A request can still ask for another level.
+- **MTP Drafting** (`strata_mtp`): auto (the engine decides by the card), on or off.
+- **Loop** (`strata_loop`): off by default. The model runs over each word twice: slower, but better answers with much less thinking. MTP is off while Loop is on.
+- Changing any of the three runs setup again.
+- **One request at a time.** **Context:** up to 512K tokens.
+- **Images are off.** The engine doesn't read pictures with the `.strata` builds yet.
+- **Not listed yet:** Unsloth's Qwen4 GGUF builds (setup prepares them with tools llamaMan doesn't run), the Q8_0 PLE table, Hy4-Flash and Ling-3.2-Air. The llamaMan log names the families an image lists that llamaMan doesn't support.
+- KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden.
 
 ## Limits and behaviour
 

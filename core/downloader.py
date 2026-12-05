@@ -13,6 +13,8 @@ MULTIPART_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 repo_id = os.environ.get("HF_REPO_ID", "")
 local_dir = os.environ.get("HF_LOCAL_DIR", "")
 filename = os.environ.get("HF_FILENAME", "").strip()
+# More repo paths fetched by the same download (an engine's files beside the model).
+extra_files = [f.strip().lstrip("/") for f in os.environ.get("HF_EXTRA_FILES", "").splitlines() if f.strip()]
 # A commit sha (or branch) to download from instead of main. Set for engines
 # that pin their model files (core/engines/strata.py HF_REVISIONS).
 revision = os.environ.get("HF_REVISION", "").strip() or "main"
@@ -335,6 +337,12 @@ def main():
             raise RuntimeError(f"No files found in {repo_id}")
 
         targets = resolve_filename(filename, all_files) if filename else all_files
+        if extra_files:
+            by_path = {f["name"]: f for f in all_files}
+            absent = [f for f in extra_files if f not in by_path]
+            if absent:
+                raise RuntimeError(f"{repo_id} has no {', '.join(absent)}")
+            targets = targets + [by_path[f] for f in extra_files if by_path[f] not in targets]
 
         _PROGRESS["parts"] = [
             {

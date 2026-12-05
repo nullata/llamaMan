@@ -6,7 +6,7 @@
 
 ## 目次
 
-- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
+- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
 
 ## クイックスタート
 
@@ -82,7 +82,28 @@ Strata は Thinking Machines の Inkling-2-Mini（26.4B-A3.4B）を専用エン�
 - **コンテキスト:** 最大 1M トークン（セットアップのメニューは 8K〜256K）。
 - **画像:** 画像を初めて有効にしたとき、セットアップが 0.64 GB のリーダー `Inkling-2-Mini-Vision.strata` をデータボリュームにダウンロードします。Unsloth の `mmproj` ファイルは llama.cpp のプロジェクターで、Strata のエンジンでは読めません。
 - **GGUF サイズではドラフティングはオフです。** llamaMan はモデルファイルのみをダウンロードし、セットアップは DSpark ドラフターのファイルが隣にある場合にのみドラフティングします。`.strata` ビルドはファイル内にドラフターを持っています。
-- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。Strata のもう 1 つの専用エンジンである Hy4-Flash は表示されません。各ビルドに共有の Engram ファイルも必要なためです。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
+
+## Qwen4-35B-A3B
+
+Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Strata 0.2.26 以降）で実行します。llamaMan はイメージの `setup.py` が挙げるビルド（`QWEN4_FAMILIES`）を表示します。
+
+| ビルド | 対象 | ダウンロード | RAM |
+|---|---|---|---|
+| `Compact` | 12-16 GB のカード | 23.5 GB | 24 GB |
+| `Balanced` | 24 GB のカード | 34.7 GB | 35 GB |
+| `Ultra` | 32 GB 以上のカード | 40.1 GB | 40 GB |
+
+各ビルドは 1 つの `.strata` ファイルで、setup はその隣のファイルも読みます: PLE テーブル（`Qwen4-35B-A3B-PLE-Q4.gguf`、11.5 GB）、MTP サイドカー、Loop ファイル、トークナイザーです。**Models** カタログからビルドをダウンロードすると、これらすべてが 1 つのダウンロードとして `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に取得され（上のサイズはそれらを含みます）、llamaMan はそのフォルダーをマウントします。PLE テーブルはモデルライブラリに表示されません。フォルダーにいずれかが欠けているビルドファイルは起動時に拒否されます。クライアントは `strata/qwen4-35b-a3b-<build>` または `qwen4-35b-a3b-<build>` で指定します。
+
+- **Thinking Effort**（`strata_effort`）: off / low / high / x-high、デフォルト high。リクエストで別のレベルを指定することもできます。
+- **MTP Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
+- **Loop**（`strata_loop`）: デフォルトはオフ。モデルが各単語を 2 回処理します。遅くなりますが、思考をずっと減らしてより良い回答になります。Loop がオンの間は MTP がオフになります。
+- 3 つのいずれかを変更すると setup が再実行されます。
+- **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
+- **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
+- **まだ表示されないもの:** Unsloth の Qwen4 GGUF ビルド（setup が llamaMan の実行しないツールで準備します）、Q8_0 の PLE テーブル、Hy4-Flash、Ling-3.2-Air。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
 
 ## 制限と動作
 

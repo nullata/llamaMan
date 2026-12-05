@@ -6,7 +6,7 @@
 
 ## Съдържание
 
-- [Първи стъпки](#getting-started) · [Qwen3.6-35B-A3B и фини настройки](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Ограничения и поведение](#limits-and-behaviour) · [Бележки по дизайна и проверка](#design-notes-and-verification)
+- [Първи стъпки](#getting-started) · [Qwen3.6-35B-A3B и фини настройки](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Ограничения и поведение](#limits-and-behaviour) · [Бележки по дизайна и проверка](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Първи стъпки
@@ -84,7 +84,28 @@ Strata пуска Inkling-2-Mini на Thinking Machines (26.4B-A3.4B) със с�
 - **Контекст:** до 1M токена (менюто на setup: 8K-256K).
 - **Изображения:** setup изтегля четеца `Inkling-2-Mini-Vision.strata` (0.64 GB) в тома с данни, първия път когато изображенията са включени. Файловете `mmproj` на Unsloth са проектори на llama.cpp, които двигателят на Strata не може да чете.
 - **Drafting при GGUF размерите е изключен.** llamaMan изтегля само файла на модела, а setup прави drafting само когато до него има файл с DSpark drafter. Компилациите `.strata` носят drafter-а си във файла.
-- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не се прилагат и са скрити. Hy4-Flash, другият собствен двигател на Strata, не е в списъка: всяка негова компилация изисква и споделен файл Engram.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не се прилагат и са скрити.
+
+## Qwen4-35B-A3B
+
+Strata изпълнява Qwen4-35B-A3B на Qwen със собствен двигател (`strata-q4-lite`, от Strata 0.2.26 нататък). llamaMan показва компилациите, които изброява `setup.py` на образа (`QWEN4_FAMILIES`):
+
+| Компилация | За | Изтегляне | RAM |
+|---|---|---|---|
+| `Compact` | карта с 12-16 GB | 23.5 GB | 24 GB |
+| `Balanced` | карта с 24 GB | 34.7 GB | 35 GB |
+| `Ultra` | карта с 32 GB или повече | 40.1 GB | 40 GB |
+
+Всяка компилация е един файл `.strata`, а setup чете и файловете до него: таблицата PLE (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11,5 GB), MTP файла, файла Loop и токенизатора. Изтеглянето на компилация от каталога **Models** ги сваля всички в `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` като едно изтегляне (размерите по-горе ги включват), а llamaMan монтира тази папка. Таблицата PLE не се показва в библиотеката с модели. Файл на компилация, в чиято папка липсва някой от тях, се отказва при стартиране. Клиентите се обръщат към него като `strata/qwen4-35b-a3b-<build>` или `qwen4-35b-a3b-<build>`.
+
+- **Thinking Effort** (`strata_effort`): off / low / high / x-high, по подразбиране high. Заявка все пак може да поиска друго ниво.
+- **MTP Drafting** (`strata_mtp`): auto (двигателят решава според картата), on или off.
+- **Loop** (`strata_loop`): изключен по подразбиране. Моделът минава през всяка дума два пъти: по-бавно, но по-добри отговори с много по-малко мислене. MTP е изключен, докато Loop е включен.
+- Промяната на която и да е от трите стартира setup отново.
+- **По една заявка наведнъж.** **Контекст:** до 512K токена.
+- **Изображенията са изключени.** Двигателят все още не чете изображения с компилациите `.strata`.
+- **Все още не са в списъка:** GGUF компилациите на Qwen4 от Unsloth (setup ги подготвя с инструменти, които llamaMan не изпълнява), таблицата PLE Q8_0, Hy4-Flash и Ling-3.2-Air. Логът на llamaMan назовава семействата, които образът изброява, но llamaMan не поддържа.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не се прилагат и са скрити.
 
 ## Ограничения и поведение
 

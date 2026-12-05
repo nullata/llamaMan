@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -82,7 +82,28 @@ Strata 使用自己的引擎（镜像中 `shapes/inkling2` 下的 `strata-inklin
 - **Context：** 最多 1M tokens（setup 菜单：8K-256K）。
 - **图像：** 首次开启图像时，setup 会将 0.64 GB 的读取器 `Inkling-2-Mini-Vision.strata` 下载到数据卷。Unsloth 的 `mmproj` 文件是 llama.cpp 的 projector，Strata 的引擎无法读取。
 - **GGUF 尺寸不启用 drafting。** llamaMan 只下载模型文件，而 setup 只有在旁边有 DSpark drafter 文件时才会进行 drafting。`.strata` 构建在文件内自带 drafter。
-- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。Strata 的另一个独立引擎 Hy4-Flash 未列出：它的每个构建还需要一个共享的 Engram 文件。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+## Qwen4-35B-A3B
+
+Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 Qwen 的 Qwen4-35B-A3B。llamaMan 列出镜像的 `setup.py` 所列的构建（`QWEN4_FAMILIES`）：
+
+| 构建 | 适用 | 下载 | 内存 |
+|---|---|---|---|
+| `Compact` | 12-16 GB 显卡 | 23.5 GB | 24 GB |
+| `Balanced` | 24 GB 显卡 | 34.7 GB | 35 GB |
+| `Ultra` | 32 GB 及以上显卡 | 40.1 GB | 40 GB |
+
+每个构建是一个 `.strata` 文件，setup 还会读取它旁边的文件：PLE 表（`Qwen4-35B-A3B-PLE-Q4.gguf`，11.5 GB）、MTP sidecar、Loop 文件和分词器。从 **Models** 目录下载一个构建，会以一次下载把它们全部取到 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`（上面的大小已包含它们），llamaMan 会挂载该文件夹。PLE 表不会出现在模型库中。文件夹中缺少其中任何一个的构建文件在启动时会被拒绝。客户端通过 `strata/qwen4-35b-a3b-<build>` 或 `qwen4-35b-a3b-<build>` 访问它。
+
+- **Thinking Effort**（`strata_effort`）：off / low / high / x-high，默认 high。请求仍可要求其他级别。
+- **MTP Drafting**（`strata_mtp`）：auto（由引擎根据显卡决定）、on 或 off。
+- **Loop**（`strata_loop`）：默认关闭。模型对每个词处理两次：更慢，但回答更好且思考少得多。Loop 开启时 MTP 关闭。
+- 修改这三项中的任何一项都会重新运行 setup。
+- **一次处理一个请求。** **上下文：**最多 512K token。
+- **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
+- **暂未列出：**Unsloth 的 Qwen4 GGUF 构建（setup 用 llamaMan 不运行的工具准备它们）、Q8_0 PLE 表、Hy4-Flash 和 Ling-3.2-Air。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
 ## 限制与运行机制
 

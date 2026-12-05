@@ -40,6 +40,13 @@ def _strata_build(stem: str) -> str:
     return m.group(0).upper() if m else ""
 
 
+def _strata_size(path: str) -> str:
+    """The size Strata runs a .strata file as ("Qwen4-35B-A3B-Compact" -> "Compact")."""
+    from core.engines.strata import model_for_file
+    parsed = model_for_file(path)
+    return parsed[1] if parsed else ""
+
+
 def _dir_size(path: Path) -> int:
     total = 0
     try:
@@ -69,7 +76,10 @@ def discover_models(models_dir: str) -> list[dict]:
             "size_display": format_size(size),
         })
 
+    from core.engines import is_companion_file
     for gguf_file in base.rglob("*.gguf"):
+        if is_companion_file(str(gguf_file)):
+            continue
         size = gguf_file.stat().st_size
         found.append({
             "name": gguf_file.stem,
@@ -93,7 +103,8 @@ def discover_models(models_dir: str) -> list[dict]:
             "name": strata_file.stem,
             "path": str(strata_file),
             "type": "strata",
-            "quant": detect_quant(strata_file.stem) or _strata_build(strata_file.stem),
+            "quant": (detect_quant(strata_file.stem) or _strata_build(strata_file.stem)
+                      or _strata_size(str(strata_file))),
             "size_bytes": size,
             "size_display": format_size(size),
             "engine_only": engine,
