@@ -1,10 +1,10 @@
 # Strata engine
 
-*(opt-in, NVIDIA or AMD)* [Strata](https://github.com/Niko1221/Strata) runs the Qwen3.8-Flash-Next mixture-of-experts family (and its Coder, Swift 1.5 and Unsloth variants), Qwen3.6-35B-A3B, Inkling-2-Mini and Qwen4-35B-A3B on consumer NVIDIA or AMD (ROCm) GPUs plus system RAM. llamaMan can launch, monitor, proxy, sleep/wake and stop Strata instances next to llama.cpp ones. llama.cpp behaviour does not change: the engine layer (`core/engines/`) keeps the llama.cpp launch byte-for-byte identical (snapshot-tested).
+*(opt-in, NVIDIA or AMD)* [Strata](https://github.com/Niko1221/Strata) runs the Qwen3.8-Flash-Next mixture-of-experts family (and its Coder, Swift 1.5 and Unsloth variants), Qwen3.6-35B-A3B, Inkling-2-Mini, Qwen4-35B-A3B, Hy4-Flash and Ling-3.2-Air on consumer NVIDIA or AMD (ROCm) GPUs plus system RAM. llamaMan can launch, monitor, proxy, sleep/wake and stop Strata instances next to llama.cpp ones. llama.cpp behaviour does not change: the engine layer (`core/engines/`) keeps the llama.cpp launch byte-for-byte identical (snapshot-tested).
 
 ## Contents
 
-- [Getting started](#getting-started) · [Qwen3.6-35B-A3B and fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Limits and behaviour](#limits-and-behaviour) · [Design notes and verification](#design-notes-and-verification)
+- [Getting started](#getting-started) · [Qwen3.6-35B-A3B and fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash and Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Limits and behaviour](#limits-and-behaviour) · [Design notes and verification](#design-notes-and-verification)
 
 ## Getting started
 
@@ -99,7 +99,29 @@ Each build is one `.strata` file, and setup also reads the files beside it: the 
 - Changing any of the three runs setup again.
 - **One request at a time.** **Context:** up to 512K tokens.
 - **Images are off.** The engine doesn't read pictures with the `.strata` builds yet.
-- **Not listed yet:** Unsloth's Qwen4 GGUF builds (setup prepares them with tools llamaMan doesn't run), the Q8_0 PLE table, Hy4-Flash and Ling-3.2-Air. The llamaMan log names the families an image lists that llamaMan doesn't support.
+- **Not listed yet:** Unsloth's Qwen4 GGUF builds (setup prepares them with tools llamaMan doesn't run) and the Q8_0 PLE table. The llamaMan log names the families an image lists that llamaMan doesn't support.
+- KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden.
+
+## Hy4-Flash and Ling-3.2-Air
+
+Strata runs Tencent's Hy4-Flash (220B-A12B) and inclusionAI's Ling-3.2-Air (104B-A7.4B) on engines of their own. llamaMan lists the builds the image's `setup.py` lists (`HY4_FAMILIES`, `LING32_FAMILIES`):
+
+| Model | Build | Download |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129.6 GB |
+| Hy4-Flash | `SQ-96` | 157.2 GB |
+| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Ling-3.2-Air | `SQ-96` | 88.7 GB |
+
+Each family keeps its builds in one folder, `MODELS_DIR/strata/hy4-flash/` or `MODELS_DIR/strata/ling-3.2-air/`, and llamaMan mounts that folder. Clients address them as `strata/hy4-flash-<build>` and `strata/ling-3.2-air-SQ-96`.
+
+- **Hy4-Flash** also reads the 67.6 GB Engram file (`Hy4-Flash-Engram-Q8.strata`) from the SSD while it answers, shared by every build. The first build you download fetches it (the sizes above include it); a later build keeps it. Two builds can't download at once, since both would write it. Context up to 128K tokens. Images are off (its engine doesn't read pictures yet). AngelSlim's GGUF builds aren't listed.
+- **Ling-3.2-Air**'s model file is held on Hugging Face in two parts. The download fetches one part at a time, adds it to the file and deletes it, so the disk needs about 130 GB at the peak. The MTP sidecar and the Vision file come with it. Context up to 256K tokens; images work (`strata_vision`).
+  - **Thinking** (`strata_thinking`): off by default. A request can still ask the other way.
+  - **MTP Drafting** (`strata_mtp`): auto (the engine decides), on or off.
+  - **Memory Tier** (`strata_tier`): auto, A (all in video memory, a card of about 88 GB), B (the hot experts in video memory, the rest in RAM) or C (some in RAM, the rest read from the SSD, slow).
+  - Changing any of the three runs setup again.
+- **One request at a time.** The Engram, MTP and Vision files aren't listed in the model library, and a build whose folder misses one is refused at launch.
 - KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden.
 
 ## Limits and behaviour

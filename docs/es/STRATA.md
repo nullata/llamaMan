@@ -6,7 +6,7 @@
 
 ## Contenido
 
-- [Primeros pasos](#getting-started) · [Qwen3.6-35B-A3B y fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Límites y comportamiento](#limits-and-behaviour) · [Notas de diseño y verificación](#design-notes-and-verification)
+- [Primeros pasos](#getting-started) · [Qwen3.6-35B-A3B y fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash y Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Límites y comportamiento](#limits-and-behaviour) · [Notas de diseño y verificación](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Primeros pasos
@@ -68,7 +68,6 @@ Qwen3.6-35B-A3B tiene su propia ruta de motor en Strata y es un archivo GGUF ún
 - **Cambiar de archivo vuelve a hacer setup.** Dos archivos del mismo tamaño comparten un id de modelo, una config de ejecución y un tokenizador en el volumen. Lanzar un archivo diferente ejecuta el setup y reconstruye el tokenizador, y no pueden ejecutarse uno al lado del otro en un mismo node.
 - **Imágenes antiguas.** Si el motor de la imagen no dispone de esta familia, el setup se detiene y la tarjeta de la instancia indica que se actualice la imagen.
 
-<a id="limits-and-behaviour"></a>
 ## Inkling-2-Mini
 
 Strata ejecuta Inkling-2-Mini de Thinking Machines (26.4B-A3.4B) con un motor propio (`strata-inkling`, en `shapes/inkling2` de la imagen). Cada tamaño es un archivo, montado con su nombre publicado como Qwen3.6-35B-A3B. llamaMan lista los tamaños que lista el `setup.py` de la imagen (`INKLING_FAMILIES`):
@@ -104,9 +103,33 @@ Cada build es un archivo `.strata`, y el setup lee también los archivos que tie
 - Cambiar cualquiera de los tres vuelve a ejecutar el setup.
 - **Una petición a la vez.** **Contexto:** hasta 512K tokens.
 - **Las imágenes están desactivadas.** El motor aún no lee imágenes con las builds `.strata`.
-- **Aún no aparecen:** las builds GGUF de Qwen4 de Unsloth (el setup las prepara con herramientas que llamaMan no ejecuta), la tabla PLE Q8_0, Hy4-Flash y Ling-3.2-Air. El log de llamaMan nombra las familias que una imagen lista y llamaMan no soporta.
+- **Aún no aparecen:** las builds GGUF de Qwen4 de Unsloth (el setup las prepara con herramientas que llamaMan no ejecuta) y la tabla PLE Q8_0. El log de llamaMan nombra las familias que una imagen lista y llamaMan no soporta.
 - KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
 
+<a id="hy4-flash-and-ling-32-air"></a>
+## Hy4-Flash y Ling-3.2-Air
+
+Strata ejecuta Hy4-Flash de Tencent (220B-A12B) y Ling-3.2-Air de inclusionAI (104B-A7.4B) en motores propios. llamaMan lista las builds que lista el `setup.py` de la imagen (`HY4_FAMILIES`, `LING32_FAMILIES`):
+
+| Modelo | Build | Descarga |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129,6 GB |
+| Hy4-Flash | `SQ-96` | 157,2 GB |
+| Hy4-Flash | `SQ-128` | 181,2 GB |
+| Ling-3.2-Air | `SQ-96` | 88,7 GB |
+
+Cada familia guarda sus builds en una carpeta, `MODELS_DIR/strata/hy4-flash/` o `MODELS_DIR/strata/ling-3.2-air/`, y llamaMan monta esa carpeta. Los clientes las llaman `strata/hy4-flash-<build>` y `strata/ling-3.2-air-SQ-96`.
+
+- **Hy4-Flash** lee además desde el SSD, mientras responde, el archivo Engram de 67,6 GB (`Hy4-Flash-Engram-Q8.strata`), que comparten todas las builds. La primera build que descargues lo trae (los tamaños de arriba lo incluyen); una build posterior lo conserva. Dos builds no pueden descargarse a la vez, porque ambas lo escribirían. Contexto hasta 128K tokens. Las imágenes están desactivadas (su motor aún no lee imágenes). Las builds GGUF de AngelSlim no aparecen.
+- El archivo del modelo de **Ling-3.2-Air** está en Hugging Face en dos partes. La descarga trae una parte cada vez, la añade al archivo y la borra, así que el disco necesita unos 130 GB en el pico. El sidecar MTP y el archivo Vision vienen con él. Contexto hasta 256K tokens; las imágenes funcionan (`strata_vision`).
+  - **Thinking** (`strata_thinking`): desactivado por defecto. Una petición puede pedir lo contrario igualmente.
+  - **MTP Drafting** (`strata_mtp`): auto (decide el motor), on u off.
+  - **Memory Tier** (`strata_tier`): auto, A (todo en la memoria de vídeo, una tarjeta de unos 88 GB), B (los expertos más usados en la memoria de vídeo, el resto en RAM) o C (una parte en RAM, el resto leído del SSD, lento).
+  - Cambiar cualquiera de los tres vuelve a ejecutar el setup.
+- **Una petición a la vez.** Los archivos Engram, MTP y Vision no aparecen en la biblioteca de modelos, y una build cuya carpeta no tenga alguno se rechaza al lanzar.
+- KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
+
+<a id="limits-and-behaviour"></a>
 ## Límites y comportamiento
 
 - **Una petición a la vez** (excepto [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) e [Inkling-2-Mini](#inkling-2-mini)). Max Concurrent se fuerza a 1; las peticiones siguientes se encolan en el gate de llamaMan (Max Queue Depth, y luego 429).

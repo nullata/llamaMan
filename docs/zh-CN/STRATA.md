@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -102,9 +102,33 @@ Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 
 - 修改这三项中的任何一项都会重新运行 setup。
 - **一次处理一个请求。** **上下文：**最多 512K token。
 - **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
-- **暂未列出：**Unsloth 的 Qwen4 GGUF 构建（setup 用 llamaMan 不运行的工具准备它们）、Q8_0 PLE 表、Hy4-Flash 和 Ling-3.2-Air。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
+- **暂未列出：**Unsloth 的 Qwen4 GGUF 构建（setup 用 llamaMan 不运行的工具准备它们）和 Q8_0 PLE 表。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
 - KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
+<a id="hy4-flash-and-ling-32-air"></a>
+## Hy4-Flash 和 Ling-3.2-Air
+
+Strata 在各自的引擎上运行腾讯的 Hy4-Flash（220B-A12B）和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
+
+| 模型 | 构建 | 下载 |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129.6 GB |
+| Hy4-Flash | `SQ-96` | 157.2 GB |
+| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Ling-3.2-Air | `SQ-96` | 88.7 GB |
+
+每个系列把构建放在同一个文件夹（`MODELS_DIR/strata/hy4-flash/` 或 `MODELS_DIR/strata/ling-3.2-air/`），llamaMan 挂载该文件夹。客户端用 `strata/hy4-flash-<build>` 和 `strata/ling-3.2-air-SQ-96` 来指定。
+
+- **Hy4-Flash** 在回答时还会从 SSD 读取所有构建共用的 67.6 GB Engram 文件（`Hy4-Flash-Engram-Q8.strata`）。第一个下载的构建会获取它（上面的大小已包含），之后的构建沿用它。两个构建不能同时下载，因为它们都会写入该文件。上下文最多 128K token。图片关闭（引擎还不能读取图片）。不列出 AngelSlim 的 GGUF 构建。
+- **Ling-3.2-Air** 的模型文件在 Hugging Face 上分成两部分。下载时一次取一部分，追加到文件后删除，因此磁盘峰值约需 130 GB。MTP 附加文件和 Vision 文件一起下载。上下文最多 256K token；支持图片（`strata_vision`）。
+  - **Thinking**（`strata_thinking`）：默认关闭。请求仍可要求相反的设置。
+  - **MTP Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+  - **Memory Tier**（`strata_tier`）：auto、A（全部放在显存，约 88 GB 的显卡）、B（常用专家放在显存，其余在内存）或 C（一部分在内存，其余从 SSD 读取，较慢）。
+  - 修改其中任意一项都会重新运行 setup。
+- **一次一个请求。** Engram、MTP 和 Vision 文件不会出现在模型库中，文件夹缺少其中任何一个的构建在启动时会被拒绝。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="limits-and-behaviour"></a>
 ## 限制与运行机制
 
 - **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) 和 [Inkling-2-Mini](#inkling-2-mini) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。

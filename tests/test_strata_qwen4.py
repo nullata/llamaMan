@@ -198,9 +198,11 @@ class CatalogueTests(_WithQwen4):
         vm = {m["name"]: m for m in self.eng.virtual_models()}
         m = vm[f"strata/{FAM}-Compact"]
         self.assertEqual((m["max_context"], m["parallel_max"], m["vision"]), (524288, 1, False))
-        self.assertEqual(m["qwen4"], {"efforts": ["off", "low", "high", "xhigh"], "default_effort": "high",
-                                      "mtp": ["auto", "on", "off"], "loop": True})
-        self.assertIsNone(vm["strata/qwen-IQ2_XS"]["qwen4"])
+        self.assertEqual(m["options"], {
+            "strata_effort": {"values": ["off", "low", "high", "xhigh"], "default": "high"},
+            "strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"},
+            "strata_loop": {"values": ["off", "on"], "default": "off"}})
+        self.assertEqual(vm["strata/qwen-IQ2_XS"]["options"], {})
 
 
 class LaunchTests(_WithQwen4):
@@ -232,7 +234,8 @@ class LaunchTests(_WithQwen4):
                           "PLE": "q4", "PARALLEL": "1", "GGUF_DIR": S.GGUF_MOUNT})
         # the whole folder, so setup finds the PLE table and tokenizer/ beside the build
         self.assertEqual(vols, {d: {"bind": S.GGUF_MOUNT, "mode": "rw"}})
-        self.assertIn('--ple "${PLE:-q4}" --effort "$EFFORT" --mtp "${MTP:-auto}" --loop "${LOOP:-off}"', S.ENTRY_SCRIPT)
+        self.assertIn('--ple "${PLE:-q4}" --effort "$EFFORT" --loop "${LOOP:-off}"', S.ENTRY_SCRIPT)
+        self.assertIn('set -- "$@" --mtp "$MTP"', S.ENTRY_SCRIPT)
 
     def test_choices_are_part_of_the_setup(self):
         with patch.object(S.StrataEngine, "_source_identity", return_value="f"):

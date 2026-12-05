@@ -1379,33 +1379,40 @@
                       </span>
                       <input id="f-strata-parallel" type="number" min="1" max="8" step="1" value="1" />
                     </div>
-                    <div class="form-group" data-engine-only="strata" data-strata-qwen4 hidden style="display:none">
+                    <div class="form-group" data-engine-only="strata" data-strata-opt="strata_effort" hidden style="display:none">
                       <span class="label-row">
                         <label for="f-strata-effort">Thinking Effort</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking Effort help" data-tip="Qwen4-35B-A3B only (setup.py --effort). How much the model thinks before it answers by default; a request can still ask for another level. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
                       <select id="f-strata-effort"></select>
                     </div>
-                    <div class="form-group" data-engine-only="strata" data-strata-qwen4 hidden style="display:none">
+                    <div class="form-group" data-engine-only="strata" data-strata-opt="strata_thinking" hidden style="display:none">
+                      <span class="label-row">
+                        <label for="f-strata-thinking">Thinking</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking help" data-tip="Ling-3.2-Air only (setup.py --thinking). Whether the model thinks before it answers by default; a request can still ask the other way. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-strata-thinking"></select>
+                    </div>
+                    <div class="form-group" data-engine-only="strata" data-strata-opt="strata_mtp" hidden style="display:none">
                       <span class="label-row">
                         <label for="f-strata-mtp">MTP Drafting</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="MTP Drafting help" data-tip="Qwen4-35B-A3B only (setup.py --mtp). The draft layer guesses tokens ahead for faster replies. Auto lets the engine decide by the card (on from about 6 GB of VRAM). Off while Loop is on. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="MTP Drafting help" data-tip="Qwen4-35B-A3B and Ling-3.2-Air (setup.py --mtp). The draft layer guesses tokens ahead for faster replies. Auto lets the engine decide by the card. Qwen4: off while Loop is on. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
-                      <select id="f-strata-mtp">
-                        <option value="auto">Auto</option>
-                        <option value="on">On</option>
-                        <option value="off">Off</option>
-                      </select>
+                      <select id="f-strata-mtp"></select>
                     </div>
-                    <div class="form-group" data-engine-only="strata" data-strata-qwen4 hidden style="display:none">
+                    <div class="form-group" data-engine-only="strata" data-strata-opt="strata_tier" hidden style="display:none">
+                      <span class="label-row">
+                        <label for="f-strata-tier">Memory Tier</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Memory Tier help" data-tip="Ling-3.2-Air only (setup.py --tier). Where the experts live: A all in video memory (a card of about 88 GB), B the hot ones in video memory and the rest in RAM, C some in RAM and the rest read from the SSD (slow). Auto picks by the card, RAM and disk. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-strata-tier"></select>
+                    </div>
+                    <div class="form-group" data-engine-only="strata" data-strata-opt="strata_loop" hidden style="display:none">
                       <span class="label-row">
                         <label for="f-strata-loop">Loop</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Loop help" data-tip="Qwen4-35B-A3B only (setup.py --loop). The model runs over each word twice: slower, but better answers with much less thinking. Turns MTP drafting off. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
-                      <select id="f-strata-loop">
-                        <option value="off">Off</option>
-                        <option value="on">On</option>
-                      </select>
+                      <select id="f-strata-loop"></select>
                     </div>
                     <div class="form-group" data-engine-only="strata" hidden>
                       <span class="label-row">
