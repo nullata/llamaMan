@@ -102,7 +102,8 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 - 3 つのいずれかを変更すると setup が再実行されます。
 - **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
 - **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
-- **まだ表示されないもの:** Unsloth の Qwen4 GGUF ビルド（setup が llamaMan の実行しないツールで準備します）、Q8_0 の PLE テーブル。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
+- **Unsloth の GGUF ビルド**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB、いずれも 2 シャード）は、カタログからダウンロードするか、ライブラリーから起動できます。初回起動時に setup がエンジン用に準備し、約 20-27 GB（trunk ビュー、pack、Qwen のリポジトリーから取得する MTP ドラフター）を `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に書き込むので、以降の起動ではそれを再利用します。自分のファイルは検査されるだけで、変更されません。コンテキストは最大 1M トークン。Loop はありません（そのファイルが Unsloth のリポジトリーにないため）。
+- **まだ表示されないもの:** Q8_0 の PLE テーブル。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
 - KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
 
 <a id="hy4-flash-and-ling-32-air"></a>

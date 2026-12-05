@@ -77,6 +77,16 @@ FAKE_FAMILY = textwrap.dedent('''
         return True
     def sources():
         return [{"kind": "http", "base": "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/main"}]
+    GGUF_BUILDS = ("UD-Q4_K_XL",)
+    GGUF_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
+    GGUF_REVISION = "85a5"
+    def gguf_files(b):
+        return {"shard1": (f"Qwen4-35B-A3B-{b}-00001-of-00002.gguf", 24719106144, "x"),
+                "shard2": ("Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", 11520258240, "y")}
+    def gguf_remote(b):
+        return {"shard1": f"{b}/Qwen4-35B-A3B-{b}-00001-of-00002.gguf"}
+    def gguf_trunk_view(b):
+        return "trunk40.gguf"
 ''')
 
 
@@ -113,7 +123,8 @@ class DumpTests(unittest.TestCase):
         fam = families[FAM]
         self.assertTrue(fam["own_path"] and fam["qwen4"])
         self.assertFalse(fam["vision"])                         # the .strata builds take no --vision yet
-        self.assertEqual((fam["repo"], fam["max_context"], fam["parallel_max"]), (REPO, 524288, 1))
+        self.assertEqual((fam["repo"], fam["parallel_max"]), (REPO, 1))
+        self.assertEqual(fam["models"]["Compact"]["max_context"], 524288)
         self.assertEqual(revisions[REPO], "main")
         self.assertEqual(fam["companions"], COMPANIONS)
         # the download is the build and every companion
@@ -234,7 +245,8 @@ class LaunchTests(_WithQwen4):
                           "PLE": "q4", "PARALLEL": "1", "GGUF_DIR": S.GGUF_MOUNT})
         # the whole folder, so setup finds the PLE table and tokenizer/ beside the build
         self.assertEqual(vols, {d: {"bind": S.GGUF_MOUNT, "mode": "rw"}})
-        self.assertIn('--ple "${PLE:-q4}" --effort "$EFFORT" --loop "${LOOP:-off}"', S.ENTRY_SCRIPT)
+        self.assertIn('--effort "$EFFORT" --loop "${LOOP:-off}"', S.ENTRY_SCRIPT)
+        self.assertIn('set -- "$@" --ple "$PLE"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --mtp "$MTP"', S.ENTRY_SCRIPT)
 
     def test_choices_are_part_of_the_setup(self):
@@ -253,6 +265,53 @@ class LaunchTests(_WithQwen4):
 
     def test_one_request_at_a_time(self):
         self.assertEqual(self.eng.max_concurrency_for({"strata_parallel": 8}, COMPACT), 1)
+
+
+GGUF = f"/strata/{FAM}-UD-Q4_K_XL"
+GGUF_SHARDS = ["Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"]
+
+
+class GgufTests(_WithQwen4):
+    """Unsloth's GGUF builds: setup prepares them at install, beside the shards."""
+
+    def test_the_build_is_listed_from_unsloths_repo(self):
+        fam = S.FAMILIES[FAM]
+        m = fam["models"]["UD-Q4_K_XL"]
+        self.assertEqual((m["repo"], m["shards"], m["max_context"]), ("unsloth/Qwen4-35B-A3B-GGUF", 2, 1048576))
+        self.assertEqual(S.HF_REVISIONS["unsloth/Qwen4-35B-A3B-GGUF"], "85a5")
+        plan = self.eng.download_plan(GGUF)
+        self.assertEqual((plan["filename"], plan["extra_files"]),
+                         ("UD-Q4_K_XL/" + GGUF_SHARDS[0], []))
+        self.assertEqual(S.model_for_file("/m/" + GGUF_SHARDS[0]), (FAM, "UD-Q4_K_XL"))
+        self.assertTrue(S.is_companion_file("/m/strata/x/trunk40.gguf"))
+
+    def test_options_context_and_environment(self):
+        opts, err = self.eng.parse_options({"ctx_size": 1048576, "strata_loop": "on"}, GGUF)
+        self.assertIsNone(err)
+        self.assertNotIn("strata_loop", opts)               # no Loop file in Unsloth's folder
+        _, err = self.eng.parse_options({"ctx_size": 1048576}, COMPACT)
+        self.assertIn("524288", err)                        # the .strata builds keep their own limit
+        with patch.object(self.eng, "needs_reinstall", return_value=False), \
+                patch.object(self.eng, "_shard_volumes", return_value={}):
+            env = self.eng.environment(GGUF, opts)
+        self.assertEqual((env["EFFORT"], env["MTP"]), ("high", "auto"))
+        self.assertNotIn("PLE", env)                        # shard 2 holds the PLE table
+
+    def test_a_library_file_is_mounted_into_a_folder_that_outlives_the_container(self):
+        d = os.path.join(self.tmp.name, "unsloth")
+        os.makedirs(d)
+        for n in GGUF_SHARDS:
+            open(os.path.join(d, n), "wb").close()
+        work = os.path.join(self.tmp.name, "strata", "qwen4-35b-a3b-ud-q4_k_xl")
+        src = os.path.join(d, GGUF_SHARDS[0])
+        with patch.object(S, "shards_base_dir", return_value=work), \
+                patch.object(S, "_host_path_for_models_subdir", side_effect=lambda p: p), \
+                patch.object(S, "model_download", return_value=None):
+            self.assertIsNone(self.eng.launch_blocker(src))
+            vols = self.eng._shard_volumes(GGUF, {"engine_source_path": src})
+        self.assertEqual(vols, {work: {"bind": S.GGUF_MOUNT, "mode": "rw"},
+                                **{os.path.join(d, n): {"bind": f"{S.GGUF_MOUNT}/{n}", "mode": "rw"} for n in GGUF_SHARDS}})
+        self.assertTrue(os.path.isdir(work))
 
 
 class DownloadTests(unittest.TestCase):

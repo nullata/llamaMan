@@ -103,7 +103,8 @@ Chaque build est un fichier `.strata`, et le setup lit aussi les fichiers à cô
 - Changer l'un des trois relance le setup.
 - **Une requête à la fois.** **Contexte :** jusqu'à 512K tokens.
 - **Les images sont désactivées.** Le moteur ne lit pas encore les images avec les builds `.strata`.
-- **Pas encore listés :** les builds GGUF de Qwen4 d'Unsloth (le setup les prépare avec des outils que llamaMan n'exécute pas) et la table PLE Q8_0. Le log de llamaMan nomme les familles qu'une image liste et que llamaMan ne prend pas en charge.
+- **Les builds GGUF d'Unsloth** (`UD-Q4_K_XL` 36,2 Go, `UD-IQ4_XS` 32,0 Go, `UD-IQ3_XXS` 28,7 Go, les deux shards de chacun) se téléchargent depuis le catalogue ou se lancent depuis la bibliothèque. Au premier lancement, le setup les prépare pour le moteur et écrit environ 20-27 Go (une vue trunk, un pack et le drafter MTP, récupéré depuis le dépôt de Qwen) dans `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` ; les lancements suivants les réutilisent. Vos fichiers sont seulement vérifiés, jamais modifiés. Contexte jusqu'à 1M tokens ; pas de Loop (son fichier n'est pas dans le dépôt d'Unsloth).
+- **Pas encore listés :** la table PLE Q8_0. Le log de llamaMan nomme les familles qu'une image liste et que llamaMan ne prend pas en charge.
 - KV Cache, Low-RAM Mode, Layer Split et Skip Rarely Used Experts ne s'appliquent pas et sont masqués.
 
 <a id="hy4-flash-and-ling-32-air"></a>
