@@ -1,3 +1,25 @@
+## [2.4.6] - 2026-12-06
+
+### Added
+- **Strata runs Qwen4-35B-A3B.** Its `.strata` builds can be downloaded from the Models catalogue, and the download brings the files setup needs along with the model. Context goes up to 512K tokens. Thinking effort, MTP drafting and Loop can be set at launch. #149
+- **Strata runs Unsloth's Qwen4-35B-A3B GGUF builds** (UD-Q4_K_XL, UD-IQ4_XS, UD-IQ3_XXS). You can launch them from files already in the library or download them from the catalogue. The first launch prepares about 20-27 GB of files in `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, and later launches reuse them. Context goes up to 1M tokens. These builds have no Loop option and no image input yet. #149
+- **Strata runs Hy4-Flash and Ling-3.2-Air.** Every Hy4-Flash build shares one 67.6 GB Engram file, which the first download fetches. Ling-3.2-Air's model is published in two parts, which the download joins into one file; image input works, and thinking, MTP drafting and memory tier can be set at launch. #149
+- **Every node can list every node's models.** Settings → Cluster has two new switches, both off by default. #150
+  - **Advertise remote node models** lists the models of all reachable nodes to API clients. A request for one of them goes to the node that has it, and that node starts, wakes or evicts under its own model limit.
+  - **Advertise hosted node tag** lists every model as `name@node`. A request with a tag goes only to that node. Names without a tag keep working.
+
+### Changed
+- **Strata's launch choices default to the image's own.** This covers thinking effort, thinking, MTP drafting, Loop and memory tier: each now starts on "Image default", and llamaMan leaves the choice to the image's setup. A request can still ask for its own thinking level. #149
+
+### Fixed
+- **A request for a model that only another node has no longer launches a similar-named local model.** With remote models not advertised, the request is refused with a message naming the node that has it. #150
+
+### Notes
+- No storage-format or migration changes. Both cluster switches are off by default, so existing clusters behave as before.
+- **Hy4-Flash and Ling-3.2-Air have not been tested on real hardware yet.**
+- The Qwen4 GGUF builds need about 20-27 GB free under `MODELS_DIR` for the files the first launch prepares. Removing the model from the library doesn't delete them.
+
+
 ## [2.4.4.1] - 2026-12-04
 
 ### Fixed
