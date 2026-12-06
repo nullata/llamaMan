@@ -35,6 +35,21 @@ Quelques réglages sont par node car ils sont spécifiques à l'hôte : les **Do
 Variables d'environnement liées au cluster : [Clustering variables](CONFIGURATION.md#clustering).
 
 <a id="queue-groups"></a>
+## Les modèles de tous les nœuds
+
+Par défaut, un client ne voit que les modèles du nœud auquel il est connecté, plus les groupes de files d'attente ci-dessous. Deux réglages sous **Settings → Cluster** (partagés dans tout le cluster, tous deux désactivés par défaut) changent cela :
+
+- **Advertise remote node models** : chaque nœud liste les modèles téléchargés de tous les nœuds joignables dans `/api/tags` et `/v1/models`, et une requête pour l'un d'eux va au nœud qui l'a. Ce nœud démarre, réveille ou évince selon sa propre limite de modèles et ses réglages d'éviction ; le nœud auquel le client est connecté ne fait que transmettre. Les modèles des nœuds hors ligne ou en lecture seule ne sont pas listés.
+- **Advertise hosted node tag** (nécessite le premier) : chaque modèle listé, y compris les locaux, s'appelle `name@node`, pour que le client puisse choisir le nœud. Une requête avec tag va uniquement à ce nœud et échoue avec une erreur claire si le nœud est hors ligne ou ne peut pas la prendre. Les noms sans tag continuent de fonctionner.
+
+| Cas | Résultat |
+|---|---|
+| Même modèle sur plusieurs nœuds, tag désactivé | Listé une fois. La requête va au nœud où il tourne déjà, sinon à un où il dort, sinon à un avec une place libre, sinon au nœud auquel le client est connecté. |
+| Même modèle sur plusieurs nœuds, tag activé | Listé une fois par nœud. |
+| Modèle présent seulement sur un autre nœud, listage désactivé | Refusé avec un message qui nomme le nœud, au lieu de lancer un modèle local dont le nom le contient seulement. |
+
+Les groupes de files d'attente gardent leur propre routage (ci-dessous). Dans les tags, les espaces et `@` des noms de nœuds sont remplacés par `-`.
+
 ## Groupes de files d'attente
 
 Un groupe de files rassemble des instances sous un **Nom de groupe de files (Queue group name)** afin qu'un client puisse envoyer ce nom à n'importe quel node. Le tableau montre ce qui arrive à chaque membre du point de vue d'un autre node :

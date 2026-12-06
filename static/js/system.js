@@ -159,6 +159,11 @@ async function loadSettings() {
 
     const clusterHideOfflineToggle = document.getElementById('s-cluster-hide-offline-monitoring');
     if (clusterHideOfflineToggle) clusterHideOfflineToggle.checked = !!s.cluster_hide_offline_monitoring;
+    const advertiseRemoteToggle = document.getElementById('s-cluster-advertise-remote-models');
+    if (advertiseRemoteToggle) advertiseRemoteToggle.checked = !!s.cluster_advertise_remote_models;
+    const advertiseTagToggle = document.getElementById('s-cluster-advertise-node-tag');
+    if (advertiseTagToggle) advertiseTagToggle.checked = !!s.cluster_advertise_node_tag;
+    updateAdvertiseTagState();
 
     // The db mirror checkbox is deliberately NOT set here - loadStorageStatus()
     // owns it, because only the backend knows the effective value once the
@@ -290,6 +295,8 @@ async function saveAppSettings() {
   const ollamaToggle = document.getElementById('s-allow-ollama-override-admin');
   const openaiToggle = document.getElementById('s-allow-openai-override-admin');
   const clusterHideOfflineToggle = document.getElementById('s-cluster-hide-offline-monitoring');
+  const advertiseRemoteToggle = document.getElementById('s-cluster-advertise-remote-models');
+  const advertiseTagToggle = document.getElementById('s-cluster-advertise-node-tag');
   const recordingModeSelect = document.getElementById('s-recording-mode');
   const recordingRetentionInput = document.getElementById('s-recording-retention-days');
   const dbMirrorToggle = document.getElementById('s-db-mirror-enabled');
@@ -300,6 +307,8 @@ async function saveAppSettings() {
     if (ollamaToggle) payload.allow_ollama_api_override_admin = ollamaToggle.checked;
     if (openaiToggle) payload.allow_openai_api_override_admin = openaiToggle.checked;
     if (clusterHideOfflineToggle) payload.cluster_hide_offline_monitoring = clusterHideOfflineToggle.checked;
+    if (advertiseRemoteToggle) payload.cluster_advertise_remote_models = advertiseRemoteToggle.checked;
+    if (advertiseTagToggle) payload.cluster_advertise_node_tag = advertiseTagToggle.checked;
     if (dbMirrorToggle) payload.db_mirror_enabled = dbMirrorToggle.checked;
     if (recordingModeSelect) payload.recording_mode = recordingModeSelect.value;
     if (recordingRetentionInput) {
@@ -407,6 +416,19 @@ if (clusterHideOfflineToggle) {
       renderClusterStats(window.clusterState.nodes || []);
     }
   });
+}
+
+// The node tag only applies while remote models are advertised.
+function updateAdvertiseTagState() {
+  const remote = document.getElementById('s-cluster-advertise-remote-models');
+  const tag = document.getElementById('s-cluster-advertise-node-tag');
+  if (!remote || !tag) return;
+  tag.disabled = !remote.checked;
+}
+
+for (const id of ['s-cluster-advertise-remote-models', 's-cluster-advertise-node-tag']) {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('change', () => { updateAdvertiseTagState(); saveAppSettings(); });
 }
 
 const recordingModeSelect = document.getElementById('s-recording-mode');

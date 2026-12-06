@@ -860,6 +860,25 @@ def _cluster_group_entries(taken_lower: set[str], builder) -> list[dict]:
     return out
 
 
+def _remote_library_entries(taken_lower: set[str], builder) -> list[dict]:
+    """Listing entries for other nodes' models ("Advertise remote node models",
+    #150). A name already listed is skipped: without node tags the same model
+    on two nodes is one entry, and the request is routed to one of them."""
+    from api.cluster_library import remote_models
+    out = []
+    try:
+        found = remote_models()
+    except Exception:
+        return out
+    for node, m, name in found:
+        key = name.lower()
+        if key in taken_lower:
+            continue
+        taken_lower.add(key)
+        out.append(builder(node, m, name))
+    return out
+
+
 def _instance_container_alive(inst: dict) -> bool:
     container_id = inst.get("container_id")
     if not container_id:
@@ -1403,8 +1422,9 @@ def _handle_request(mode: str = "chat"):
 
     # Cluster: if this model shares a queue across nodes, route to the
     # least-loaded group node before doing any local work.
-    from api.cluster import dispatch_inference, effective_inference_config
-    forwarded = dispatch_inference(model_name)
+    from api.cluster import effective_inference_config
+    from api.cluster_library import route_model_request
+    model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
 
@@ -1519,9 +1539,14 @@ def _handle_request(mode: str = "chat"):
 
 @bp.route("/api/tags", methods=["GET"])
 def llamaman_tags():
+    from api.cluster_library import advertise_tag, ollama_remote_entry, self_tag, tagged
     models = _library()
     entries = [_llamaman_model_entry(m) for m in models]
+    if advertise_tag():
+        for e in entries:
+            e["name"] = e["model"] = tagged(e["name"], self_tag())
     taken = {e["name"].lower() for e in entries}
+    entries.extend(_remote_library_entries(taken, ollama_remote_entry))
     entries.extend(_cluster_group_entries(taken, _llamaman_group_entry))
     return jsonify({"models": entries})
 
@@ -1589,6 +1614,11 @@ def _effective_ctx_for_model(model_path: str, gguf_meta: dict) -> int:
 def llamaman_show():
     body = request.get_json(force=True)
     model_name = body.get("model", body.get("name", "")).strip()
+    # Another node's model (or name@node) is described by that node.
+    from api.cluster_library import route_model_request
+    model_name, forwarded = route_model_request(model_name, body, groups=False)
+    if forwarded is not None:
+        return forwarded
     model = _find_model_by_name(model_name)
     # A share_queue_group name wins over a file it only partially matches, the
     # same rule the request path follows (_ensure_model_running): asked for
@@ -1725,9 +1755,14 @@ def _openai_group_entry(group: dict) -> dict:
 
 @bp.route("/v1/models", methods=["GET"])
 def llamaman_v1_models():
+    from api.cluster_library import advertise_tag, openai_remote_entry, self_tag, tagged
     models = _library()
     data = [_openai_model_entry(m) for m in models]
+    if advertise_tag():
+        for e in data:
+            e["id"] = tagged(e["id"], self_tag())
     taken = {e["id"].lower() for e in data}
+    data.extend(_remote_library_entries(taken, openai_remote_entry))
     data.extend(_cluster_group_entries(taken, _openai_group_entry))
     return jsonify({"object": "list", "data": data})
 
@@ -1740,8 +1775,9 @@ def llamaman_v1_chat():
         return jsonify({"error": {"message": "model is required"}}), 400
 
     # Cluster: route shared-queue models to the least-loaded group node first.
-    from api.cluster import dispatch_inference, effective_inference_config
-    forwarded = dispatch_inference(model_name)
+    from api.cluster import effective_inference_config
+    from api.cluster_library import route_model_request
+    model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
 
@@ -1962,8 +1998,9 @@ def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool =
     if not model_name:
         return jsonify({"error": {"message": "model is required"}}), 400
 
-    from api.cluster import dispatch_inference, effective_inference_config
-    forwarded = dispatch_inference(model_name)
+    from api.cluster import effective_inference_config
+    from api.cluster_library import route_model_request
+    model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
 
@@ -2153,8 +2190,8 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
         return jsonify({"error": {"message": "model is required"}}), 400
 
     # Cluster: an embedding / rerank group routes like any other.
-    from api.cluster import dispatch_inference
-    forwarded = dispatch_inference(model_name)
+    from api.cluster_library import route_model_request
+    model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
 

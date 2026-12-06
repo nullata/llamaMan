@@ -35,6 +35,21 @@ Alguns ajustes têm escopo por node porque são específicos do host: **imagens 
 Variáveis de ambiente relacionadas a cluster: [Clustering variables](CONFIGURATION.md#clustering).
 
 <a id="queue-groups"></a>
+## Os modelos de todos os nós
+
+Por padrão, um cliente só vê os modelos do nó ao qual está conectado, além dos grupos de fila abaixo. Duas configurações em **Settings → Cluster** (compartilhadas no cluster inteiro, ambas desligadas por padrão) mudam isso:
+
+- **Advertise remote node models**: cada nó lista os modelos baixados de todos os nós alcançáveis em `/api/tags` e `/v1/models`, e uma requisição para um deles vai para o nó que o tem. Esse nó inicia, acorda ou despeja conforme seu próprio limite de modelos e suas configurações de despejo; o nó ao qual o cliente está conectado só encaminha. Modelos de nós offline ou somente leitura não são listados.
+- **Advertise hosted node tag** (requer a primeira): cada modelo listado, inclusive os locais, se chama `name@node`, para o cliente poder escolher o nó. Uma requisição com tag vai só para aquele nó e falha com um erro claro se o nó estiver offline ou não puder aceitá-la. Nomes sem tag continuam funcionando.
+
+| Caso | Resultado |
+|---|---|
+| Mesmo modelo em vários nós, tag desligada | Listado uma vez. A requisição vai para o nó onde ele já roda, senão para um onde dorme, senão para um com vaga livre, senão para o nó ao qual o cliente está conectado. |
+| Mesmo modelo em vários nós, tag ligada | Listado uma vez por nó. |
+| Modelo só em outro nó, listagem desligada | Recusado com uma mensagem que cita o nó, em vez de iniciar um modelo local cujo nome apenas o contém. |
+
+Grupos de fila mantêm seu próprio roteamento (abaixo). Nas tags, espaços e `@` nos nomes dos nós são trocados por `-`.
+
 ## Grupos de fila
 
 Um grupo de fila reúne instâncias sob um **Queue group name** para que um cliente possa enviar esse nome a qualquer node. A tabela mostra o que acontece com cada membro do ponto de vista de outro node:

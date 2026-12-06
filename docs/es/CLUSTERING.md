@@ -35,6 +35,21 @@ Algunos ajustes están delimitados por node porque son específicos del host: la
 Variables de entorno relacionadas con el cluster: [Clustering variables](CONFIGURATION.md#clustering).
 
 <a id="queue-groups"></a>
+## Los modelos de todos los nodos
+
+Por defecto un cliente solo ve los modelos del nodo al que está conectado, más los grupos de cola de abajo. Dos ajustes en **Settings → Cluster** (compartidos en todo el clúster, ambos desactivados por defecto) lo cambian:
+
+- **Advertise remote node models**: cada nodo lista los modelos descargados de todos los nodos alcanzables en `/api/tags` y `/v1/models`, y una petición para uno de ellos va al nodo que lo tiene. Ese nodo arranca, despierta o desaloja según su propio límite de modelos y sus ajustes de desalojo; el nodo al que está conectado el cliente solo reenvía. Los modelos de nodos desconectados o de solo lectura no se listan.
+- **Advertise hosted node tag** (requiere el primero): cada modelo listado, también los locales, se llama `name@node`, para que el cliente pueda elegir el nodo. Una petición con etiqueta va solo a ese nodo y falla con un error claro si el nodo está desconectado o no puede aceptarla. Los nombres sin etiqueta siguen funcionando.
+
+| Caso | Resultado |
+|---|---|
+| Mismo modelo en varios nodos, etiqueta desactivada | Se lista una vez. La petición va al nodo donde ya se ejecuta, si no a uno donde duerme, si no a uno con hueco libre, si no al nodo al que está conectado el cliente. |
+| Mismo modelo en varios nodos, etiqueta activada | Se lista una vez por nodo. |
+| Modelo solo en otro nodo, listado desactivado | Se rechaza con un mensaje que nombra el nodo, en vez de arrancar un modelo local cuyo nombre solo lo contiene. |
+
+Los grupos de cola mantienen su propio enrutamiento (abajo). En las etiquetas, los espacios y `@` de los nombres de nodo se sustituyen por `-`.
+
 ## Grupos de cola
 
 Un grupo de cola agrupa instancias bajo un **Nombre de grupo de cola (Queue group name)** para que un cliente pueda enviar ese nombre a cualquier node. La tabla muestra lo que le ocurre a cada miembro desde el punto de vista de otro node:
