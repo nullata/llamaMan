@@ -35,6 +35,21 @@ Einige Einstellungen sind pro Node definiert, da sie hostspezifisch sind: getrac
 Clusterbezogene Umgebungsvariablen: [Cluster-Variablen](CONFIGURATION.md#clustering).
 
 <a id="queue-groups"></a>
+## Die Modelle aller Nodes
+
+Standardmäßig sieht ein Client nur die Modelle des Nodes, mit dem er verbunden ist, plus die Queue-Gruppen unten. Zwei Einstellungen unter **Settings → Cluster** (clusterweit geteilt, beide standardmäßig aus) ändern das:
+
+- **Advertise remote node models**: Jeder Node listet die heruntergeladenen Modelle aller erreichbaren Nodes in `/api/tags` und `/v1/models`, und ein Request für eines davon geht an den Node, der es hat. Dieser Node startet, weckt oder verdrängt nach seinem eigenen Modelllimit und seinen Verdrängungseinstellungen; der Node, mit dem der Client verbunden ist, leitet nur weiter. Modelle von Offline- und Nur-Ansicht-Nodes werden nicht gelistet.
+- **Advertise hosted node tag** (braucht die erste): Jedes gelistete Modell, auch die lokalen, heißt `name@node`, sodass ein Client den Node wählen kann. Ein Request mit Tag geht nur an diesen Node und scheitert mit einer klaren Meldung, wenn der Node offline ist oder ihn nicht annehmen kann. Namen ohne Tag funktionieren weiter.
+
+| Fall | Ergebnis |
+|---|---|
+| Gleiches Modell auf mehreren Nodes, Tag aus | Einmal gelistet. Ein Request geht an den Node, auf dem es schon läuft, sonst an einen, auf dem es schläft, sonst an einen mit freiem Platz, sonst an den Node, mit dem der Client verbunden ist. |
+| Gleiches Modell auf mehreren Nodes, Tag an | Einmal pro Node gelistet. |
+| Modell nur auf einem anderen Node, Auflistung aus | Abgelehnt mit einer Meldung, die den Node nennt, statt ein lokales Modell zu starten, dessen Name es nur enthält. |
+
+Queue-Gruppen behalten ihr eigenes Routing (unten). In Tags werden Leerzeichen und `@` in Node-Namen durch `-` ersetzt.
+
 ## Queue-Gruppen
 
 Eine Queue-Gruppe fasst Instanzen unter einem **Warteschlangengruppennamen (Queue group name)** zusammen, sodass ein Client diesen Namen an jeden beliebigen Node senden kann. Die Tabelle zeigt, was mit jedem Mitglied aus der Sicht eines anderen Nodes geschieht:

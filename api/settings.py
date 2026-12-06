@@ -60,6 +60,8 @@ DEFAULT_RECORDING_MODE = "off"
 VALID_RECORDING_MODES = ("off", "per_request", "per_conversation")
 DEFAULT_RECORDING_RETENTION_DAYS = 30
 DEFAULT_CLUSTER_HIDE_OFFLINE_MONITORING = False
+# #150: list (and route to) every node's models, optionally as name@node.
+CLUSTER_LIBRARY_KEYS = ("cluster_advertise_remote_models", "cluster_advertise_node_tag")
 
 
 HF_TOKENS_KEY = "huggingface_tokens"
@@ -161,6 +163,9 @@ def _normalize_settings_patch(settings: dict) -> dict:
             default=DEFAULT_RECORDING_RETENTION_DAYS,
             minimum=0,
         )
+    for key in CLUSTER_LIBRARY_KEYS:
+        if key in normalized:
+            normalized[key] = _coerce_bool(normalized.get(key), default=False)
     if "cluster_hide_offline_monitoring" in normalized:
         normalized["cluster_hide_offline_monitoring"] = _coerce_bool(
             normalized.get("cluster_hide_offline_monitoring"),
@@ -212,6 +217,8 @@ def _apply_settings_defaults(settings: dict) -> dict:
         normalized.get("cluster_hide_offline_monitoring"),
         default=DEFAULT_CLUSTER_HIDE_OFFLINE_MONITORING,
     )
+    for key in CLUSTER_LIBRARY_KEYS:
+        normalized[key] = _coerce_bool(normalized.get(key), default=False)
     # Knowledge base display defaults (read-path only — never written back):
     # an existing settings blob gains no kb_* keys on disk until toggled.
     normalized["kb_enabled"] = _coerce_bool(normalized.get("kb_enabled"), default=False)

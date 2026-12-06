@@ -32,6 +32,21 @@ A few settings are scoped per node because they're host-specific: tracked **Dock
 
 Cluster-related environment variables: [Clustering variables](CONFIGURATION.md#clustering).
 
+## Every node's models
+
+By default a client sees only the models of the node it's connected to, plus the queue groups above. Two settings under **Settings → Cluster** (shared cluster-wide, both off by default) change that:
+
+- **Advertise remote node models**: every node lists the downloaded models of all reachable nodes in `/api/tags` and `/v1/models`, and a request for one goes to the node that has it. That node starts, wakes or evicts under its own model limit and eviction settings; the node the client is connected to only forwards. Offline and view-only nodes' models aren't listed.
+- **Advertise hosted node tag** (needs the first): every listed model, local ones too, is named `name@node`, so a client can pick the node. A tagged request goes only to that node and fails with a clear error if the node is offline or can't take it. Untagged names keep working.
+
+| Case | Result |
+|---|---|
+| Same model on several nodes, tag off | Listed once. A request goes to the node already running it, else one where it's asleep, else one with a free slot, else the node the client is connected to. |
+| Same model on several nodes, tag on | Listed once per node. |
+| Model only another node has, advertising off | Refused with a message naming the node, rather than launching a local model whose name merely contains it. |
+
+Queue groups keep their own routing (below). Node names in tags have spaces and `@` replaced by `-`.
+
 ## Queue groups
 
 A queue group pools instances under one **Queue group name** so a client can send that name to any node. The table shows what happens to each member from another node's point of view:

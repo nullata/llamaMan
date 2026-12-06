@@ -827,6 +827,30 @@
                   </label>
                 </div>
               </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-cluster-advertise-remote-models">Advertise remote node models</label>
+                  <p class="set-help">Every node lists the models of all reachable nodes to API clients, and a request for one goes to the node that has it. That node starts, wakes or evicts under its own model limit.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-cluster-advertise-remote-models" aria-label="Advertise remote node models">
+                    <input id="s-cluster-advertise-remote-models" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-cluster-advertise-node-tag">Advertise hosted node tag</label>
+                  <p class="set-help">Lists every model as <code>name@node</code>, local ones too, so a client can pick the node. A tagged request goes only to that node; untagged names keep working. Needs the option above.</p>
+                </div>
+                <div class="set-control">
+                  <label class="toggle-switch" for="s-cluster-advertise-node-tag" aria-label="Advertise hosted node tag">
+                    <input id="s-cluster-advertise-node-tag" type="checkbox" />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
               </div>
             </section>
             <section class="set-group">
