@@ -100,7 +100,7 @@ Cada build es un archivo `.strata`, y el setup lee también los archivos que tie
 - **Thinking Effort** (`strata_effort`): off / low / high / x-high, por defecto high. Una petición puede pedir otro nivel igualmente.
 - **MTP Drafting** (`strata_mtp`): auto (el motor decide según la tarjeta), on u off.
 - **Loop** (`strata_loop`): desactivado por defecto. El modelo pasa por cada palabra dos veces: más lento, pero mejores respuestas con mucho menos razonamiento. MTP está apagado mientras Loop esté activo.
-- Cambiar cualquiera de los tres vuelve a ejecutar el setup.
+- Cambiar cualquiera de los tres vuelve a ejecutar el setup. Cada uno tiene también **Image default**, el valor por defecto del formulario: llamaMan no pasa ningún flag y elige el setup de la imagen (los valores por defecto indicados aquí).
 - **Una petición a la vez.** **Contexto:** hasta 512K tokens.
 - **Las imágenes están desactivadas.** El motor aún no lee imágenes con las builds `.strata`.
 - **Las builds GGUF de Unsloth** (`UD-Q4_K_XL` 36,2 GB, `UD-IQ4_XS` 32,0 GB, `UD-IQ3_XXS` 28,7 GB, los dos shards de cada una) se descargan desde el catálogo o se lanzan desde la biblioteca. En el primer lanzamiento el setup las prepara para el motor y escribe unos 20-27 GB (una vista trunk, un pack y el drafter MTP, que trae del repo de Qwen) en `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, así que los lanzamientos siguientes los reutilizan. Tus archivos solo se comprueban, nunca se modifican. Contexto hasta 1M tokens; sin Loop (su archivo no está en el repo de Unsloth).
@@ -126,7 +126,7 @@ Cada familia guarda sus builds en una carpeta, `MODELS_DIR/strata/hy4-flash/` o 
   - **Thinking** (`strata_thinking`): desactivado por defecto. Una petición puede pedir lo contrario igualmente.
   - **MTP Drafting** (`strata_mtp`): auto (decide el motor), on u off.
   - **Memory Tier** (`strata_tier`): auto, A (todo en la memoria de vídeo, una tarjeta de unos 88 GB), B (los expertos más usados en la memoria de vídeo, el resto en RAM) o C (una parte en RAM, el resto leído del SSD, lento).
-  - Cambiar cualquiera de los tres vuelve a ejecutar el setup.
+  - Cambiar cualquiera de los tres vuelve a ejecutar el setup. Cada uno tiene también **Image default**, el valor por defecto del formulario: llamaMan no pasa ningún flag y elige el setup de la imagen (los valores por defecto indicados aquí).
 - **Una petición a la vez.** Los archivos Engram, MTP y Vision no aparecen en la biblioteca de modelos, y una build cuya carpeta no tenga alguno se rechaza al lanzar.
 - KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
 

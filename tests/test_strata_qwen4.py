@@ -210,9 +210,9 @@ class CatalogueTests(_WithQwen4):
         m = vm[f"strata/{FAM}-Compact"]
         self.assertEqual((m["max_context"], m["parallel_max"], m["vision"]), (524288, 1, False))
         self.assertEqual(m["options"], {
-            "strata_effort": {"values": ["off", "low", "high", "xhigh"], "default": "high"},
-            "strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"},
-            "strata_loop": {"values": ["off", "on"], "default": "off"}})
+            "strata_effort": {"values": ["", "off", "low", "high", "xhigh"], "default": ""},
+            "strata_mtp": {"values": ["", "auto", "on", "off"], "default": ""},
+            "strata_loop": {"values": ["", "off", "on"], "default": ""}})
         self.assertEqual(vm["strata/qwen-IQ2_XS"]["options"], {})
 
 
@@ -221,7 +221,7 @@ class LaunchTests(_WithQwen4):
     def test_options(self):
         opts, err = self.eng.parse_options({"ctx_size": 524288}, COMPACT)
         self.assertIsNone(err)
-        self.assertEqual((opts["strata_effort"], opts["strata_mtp"], opts["strata_loop"]), ("high", "auto", "off"))
+        self.assertEqual((opts["strata_effort"], opts["strata_mtp"], opts["strata_loop"]), ("", "", ""))
         opts, _ = self.eng.parse_options({"strata_effort": "XHigh", "strata_mtp": "off", "strata_loop": "on"}, COMPACT)
         self.assertEqual((opts["strata_effort"], opts["strata_mtp"], opts["strata_loop"]), ("xhigh", "off", "on"))
         for body, word in (({"strata_effort": "max"}, "strata_effort"), ({"strata_mtp": "yes"}, "strata_mtp"),
@@ -245,7 +245,8 @@ class LaunchTests(_WithQwen4):
                           "PLE": "q4", "PARALLEL": "1", "GGUF_DIR": S.GGUF_MOUNT})
         # the whole folder, so setup finds the PLE table and tokenizer/ beside the build
         self.assertEqual(vols, {d: {"bind": S.GGUF_MOUNT, "mode": "rw"}})
-        self.assertIn('--effort "$EFFORT" --loop "${LOOP:-off}"', S.ENTRY_SCRIPT)
+        self.assertIn('set -- "$@" --effort "$EFFORT"', S.ENTRY_SCRIPT)
+        self.assertIn('set -- "$@" --loop "$LOOP"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --ple "$PLE"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --mtp "$MTP"', S.ENTRY_SCRIPT)
 
@@ -254,8 +255,11 @@ class LaunchTests(_WithQwen4):
             a = self.eng.setup_settings(COMPACT, {"strata_effort": "high"})
             b = self.eng.setup_settings(COMPACT, {"strata_effort": "off"})
             c = self.eng.setup_settings(COMPACT, {"strata_effort": "high", "strata_loop": "on"})
+            d = self.eng.setup_settings(COMPACT, {})
         self.assertNotEqual(a, b)
         self.assertNotEqual(a, c)
+        self.assertNotIn("EFFORT", d)                       # left to the image
+        self.assertNotEqual(a, d)
 
     def test_a_build_without_its_companions_is_refused(self):
         d = self.folder("Qwen4-35B-A3B-Compact.strata", COMPANIONS[0])
@@ -294,7 +298,7 @@ class GgufTests(_WithQwen4):
         with patch.object(self.eng, "needs_reinstall", return_value=False), \
                 patch.object(self.eng, "_shard_volumes", return_value={}):
             env = self.eng.environment(GGUF, opts)
-        self.assertEqual((env["EFFORT"], env["MTP"]), ("high", "auto"))
+        self.assertFalse({"EFFORT", "MTP", "LOOP"} & set(env))  # the image's defaults: no flags
         self.assertNotIn("PLE", env)                        # shard 2 holds the PLE table
 
     def test_a_library_file_is_mounted_into_a_folder_that_outlives_the_container(self):

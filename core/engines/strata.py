@@ -250,9 +250,11 @@ def is_companion_file(path: str | None) -> bool:
 
 def family_options(family: str, size: str | None = None) -> dict:
     """{launch field: {"values", "default"}}: the setup choices a family (or
-    one of its sizes) takes."""
+    one of its sizes) takes. Each also takes "", the default: no flag, so the
+    image's setup picks (like the thinking override's pass-through)."""
     own = family_sizes(family).get(size, {}).get("options") if size and family in FAMILIES else None
-    return (own if own is not None else FAMILIES.get(family, {}).get("options")) or {}
+    opts = (own if own is not None else FAMILIES.get(family, {}).get("options")) or {}
+    return {k: {"values": [""] + [v for v in spec["values"] if v], "default": ""} for k, spec in opts.items()}
 
 
 def download_files(family: str, size: str | None = None) -> tuple[list[str], dict]:
@@ -1235,8 +1237,10 @@ if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
   if [ -n "${GPU:-}" ]; then set -- "$@" --gpu "$GPU"; fi
   # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
   if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
+  # Each family choice is passed only when one is picked (unset: the image's default).
   # Qwen4-35B-A3B: thinking effort, Loop, and the PLE table a .strata build reads
-  if [ -n "${EFFORT:-}" ]; then set -- "$@" --effort "$EFFORT" --loop "${LOOP:-off}"; fi
+  if [ -n "${EFFORT:-}" ]; then set -- "$@" --effort "$EFFORT"; fi
+  if [ -n "${LOOP:-}" ]; then set -- "$@" --loop "$LOOP"; fi
   if [ -n "${PLE:-}" ]; then set -- "$@" --ple "$PLE"; fi
   # Qwen4-35B-A3B and Ling-3.2-Air: MTP; Ling-3.2-Air: thinking, memory tier
   if [ -n "${MTP:-}" ]; then set -- "$@" --mtp "$MTP"; fi
@@ -1555,7 +1559,7 @@ class StrataEngine(Engine):
             if value is None and key == "strata_loop" and raw.lower() == "on":
                 return {}, f"{title}'s Loop is not in this Strata image's engine yet"
             if value is None:
-                return {}, f"{key} must be one of {', '.join(spec['values'])}"
+                return {}, f"{key} must be empty (the image's default) or one of {', '.join(v for v in spec['values'] if v)}"
             out[key] = value
         return out, None
 
@@ -1633,7 +1637,9 @@ class StrataEngine(Engine):
         env = {}
         for key, spec in family_options(family, size).items():
             raw = str(config.get(key) or "").lower()
-            env[OPTION_ENV[key]] = next((v for v in spec["values"] if v.lower() == raw), spec["default"])
+            value = next((v for v in spec["values"] if v.lower() == raw), spec["default"])
+            if value:                               # "": the image's own default, no flag
+                env[OPTION_ENV[key]] = value
         # The PLE table a .strata build reads (a GGUF build's second shard holds it).
         if is_qwen4(family) and family_sizes(family).get(size, {}).get("format") != "gguf":
             env["PLE"] = FAMILIES[family]["ple"]

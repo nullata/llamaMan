@@ -99,7 +99,7 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 - **Thinking Effort**（`strata_effort`）: off / low / high / x-high、デフォルト high。リクエストで別のレベルを指定することもできます。
 - **MTP Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
 - **Loop**（`strata_loop`）: デフォルトはオフ。モデルが各単語を 2 回処理します。遅くなりますが、思考をずっと減らしてより良い回答になります。Loop がオンの間は MTP がオフになります。
-- 3 つのいずれかを変更すると setup が再実行されます。
+- 3 つのいずれかを変更すると setup が再実行されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
 - **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
 - **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
 - **Unsloth の GGUF ビルド**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB、いずれも 2 シャード）は、カタログからダウンロードするか、ライブラリーから起動できます。初回起動時に setup がエンジン用に準備し、約 20-27 GB（trunk ビュー、pack、Qwen のリポジトリーから取得する MTP ドラフター）を `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に書き込むので、以降の起動ではそれを再利用します。自分のファイルは検査されるだけで、変更されません。コンテキストは最大 1M トークン。Loop はありません（そのファイルが Unsloth のリポジトリーにないため）。
@@ -125,7 +125,7 @@ Strata は Tencent の Hy4-Flash（220B-A12B）と inclusionAI の Ling-3.2-Air�
   - **Thinking**（`strata_thinking`）: 既定はオフ。リクエストで逆を指定することもできます。
   - **MTP Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
   - **Memory Tier**（`strata_tier`）: auto、A（すべてビデオメモリー、約 88 GB のカード）、B（よく使うエキスパートをビデオメモリー、残りを RAM）、C（一部を RAM、残りを SSD から読む、低速）。
-  - この 3 つのどれを変えても setup がやり直されます。
+  - この 3 つのどれを変えても setup がやり直されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
 - **一度に 1 リクエスト。** Engram、MTP、Vision ファイルはモデルライブラリーに表示されず、フォルダーにどれかが欠けたビルドは起動時に拒否されます。
 - KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
 

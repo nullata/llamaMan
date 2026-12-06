@@ -272,8 +272,8 @@ async function refreshStrataSection() {
     g.style.display = spec ? '' : 'none';
     const sel = g.querySelector('select');
     if (!spec || !sel) return;
-    const keep = sel.dataset.want || sel.value;
-    const words = { off: 'Off', on: 'On', auto: 'Auto', low: 'Low', high: 'High', xhigh: 'X-High' };
+    const keep = sel.dataset.want !== undefined ? sel.dataset.want : sel.value;
+    const words = { '': 'Image default', off: 'Off', on: 'On', auto: 'Auto', low: 'Low', high: 'High', xhigh: 'X-High' };
     sel.innerHTML = spec.values.map(v => `<option value="${escHtml(v)}">${escHtml(words[v] || v)}</option>`).join('');
     sel.value = spec.values.includes(keep) ? keep : spec.default;
     delete sel.dataset.want;

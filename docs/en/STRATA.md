@@ -96,7 +96,7 @@ Each build is one `.strata` file, and setup also reads the files beside it: the 
 - **Thinking Effort** (`strata_effort`): off / low / high / x-high, default high. A request can still ask for another level.
 - **MTP Drafting** (`strata_mtp`): auto (the engine decides by the card), on or off.
 - **Loop** (`strata_loop`): off by default. The model runs over each word twice: slower, but better answers with much less thinking. MTP is off while Loop is on.
-- Changing any of the three runs setup again.
+- Changing any of the three runs setup again. Each also has **Image default**, the form's default: llamaMan passes no flag and the image's setup picks (the defaults named here).
 - **One request at a time.** **Context:** up to 512K tokens.
 - **Images are off.** The engine doesn't read pictures with the `.strata` builds yet.
 - **Unsloth's GGUF builds** (`UD-Q4_K_XL` 36.2 GB, `UD-IQ4_XS` 32.0 GB, `UD-IQ3_XXS` 28.7 GB, both shards of each) download from the catalogue or run from the library. On first launch setup prepares them for the engine, writing about 20-27 GB (a trunk view, a pack and the MTP drafter, which it fetches from Qwen's repo) into `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, so later launches reuse them. Your own files are only checked, never changed. Context up to 1M tokens; no Loop (its file isn't in Unsloth's repo).
@@ -121,7 +121,7 @@ Each family keeps its builds in one folder, `MODELS_DIR/strata/hy4-flash/` or `M
   - **Thinking** (`strata_thinking`): off by default. A request can still ask the other way.
   - **MTP Drafting** (`strata_mtp`): auto (the engine decides), on or off.
   - **Memory Tier** (`strata_tier`): auto, A (all in video memory, a card of about 88 GB), B (the hot experts in video memory, the rest in RAM) or C (some in RAM, the rest read from the SSD, slow).
-  - Changing any of the three runs setup again.
+  - Changing any of the three runs setup again. Each also has **Image default**, the form's default: llamaMan passes no flag and the image's setup picks (the defaults named here).
 - **One request at a time.** The Engram, MTP and Vision files aren't listed in the model library, and a build whose folder misses one is refused at launch.
 - KV Cache, Low-RAM Mode, Layer Split and Skip Rarely Used Experts don't apply and are hidden.
 

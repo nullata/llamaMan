@@ -166,15 +166,16 @@ class PlanTests(_WithFamilies):
         model = f"strata/{LING}-SQ-96"
         opts, err = self.eng.parse_options({"strata_tier": "b", "strata_thinking": "on", "strata_vision": "yes"}, model)
         self.assertIsNone(err)
-        self.assertEqual((opts["strata_tier"], opts["strata_thinking"], opts["strata_mtp"]), ("B", "on", "auto"))
+        self.assertEqual((opts["strata_tier"], opts["strata_thinking"], opts["strata_mtp"]), ("B", "on", ""))
         with patch.object(self.eng, "needs_reinstall", return_value=False), \
                 patch.object(self.eng, "_shard_volumes", return_value={}):
             env = self.eng.environment(model, opts)
-        self.assertEqual({k: env[k] for k in ("THINKING", "TIER", "MTP", "VISION")},
-                         {"THINKING": "on", "TIER": "B", "MTP": "auto", "VISION": "yes"})
+        self.assertEqual({k: env[k] for k in ("THINKING", "TIER", "VISION")},
+                         {"THINKING": "on", "TIER": "B", "VISION": "yes"})
+        self.assertNotIn("MTP", env)                        # not picked: the image's default
         self.assertNotIn("EFFORT", env)
         _, err = self.eng.parse_options({"strata_tier": "D"}, model)
-        self.assertEqual(err, "strata_tier must be one of auto, A, B, C")
+        self.assertEqual(err, "strata_tier must be empty (the image's default) or one of auto, A, B, C")
         for flag in ('--thinking "$THINKING"', '--tier "$TIER"', '--mtp "$MTP"'):
             self.assertIn(flag, S.ENTRY_SCRIPT)
 
