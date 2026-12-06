@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -82,8 +82,54 @@ Strata 使用自己的引擎（镜像中 `shapes/inkling2` 下的 `strata-inklin
 - **Context：** 最多 1M tokens（setup 菜单：8K-256K）。
 - **图像：** 首次开启图像时，setup 会将 0.64 GB 的读取器 `Inkling-2-Mini-Vision.strata` 下载到数据卷。Unsloth 的 `mmproj` 文件是 llama.cpp 的 projector，Strata 的引擎无法读取。
 - **GGUF 尺寸不启用 drafting。** llamaMan 只下载模型文件，而 setup 只有在旁边有 DSpark drafter 文件时才会进行 drafting。`.strata` 构建在文件内自带 drafter。
-- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。Strata 的另一个独立引擎 Hy4-Flash 未列出：它的每个构建还需要一个共享的 Engram 文件。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
+## Qwen4-35B-A3B
+
+Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 Qwen 的 Qwen4-35B-A3B。llamaMan 列出镜像的 `setup.py` 所列的构建（`QWEN4_FAMILIES`）：
+
+| 构建 | 适用 | 下载 | 内存 |
+|---|---|---|---|
+| `Compact` | 12-16 GB 显卡 | 23.5 GB | 24 GB |
+| `Balanced` | 24 GB 显卡 | 34.7 GB | 35 GB |
+| `Ultra` | 32 GB 及以上显卡 | 40.1 GB | 40 GB |
+
+每个构建是一个 `.strata` 文件，setup 还会读取它旁边的文件：PLE 表（`Qwen4-35B-A3B-PLE-Q4.gguf`，11.5 GB）、MTP sidecar、Loop 文件和分词器。从 **Models** 目录下载一个构建，会以一次下载把它们全部取到 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`（上面的大小已包含它们），llamaMan 会挂载该文件夹。PLE 表不会出现在模型库中。文件夹中缺少其中任何一个的构建文件在启动时会被拒绝。客户端通过 `strata/qwen4-35b-a3b-<build>` 或 `qwen4-35b-a3b-<build>` 访问它。
+
+- **Thinking Effort**（`strata_effort`）：off / low / high / x-high，默认 high。请求仍可要求其他级别。
+- **MTP Drafting**（`strata_mtp`）：auto（由引擎根据显卡决定）、on 或 off。
+- **Loop**（`strata_loop`）：默认关闭。模型对每个词处理两次：更慢，但回答更好且思考少得多。Loop 开启时 MTP 关闭。
+- 修改这三项中的任何一项都会重新运行 setup。每一项还有表单默认的 **Image default**：llamaMan 不传任何参数，由镜像的 setup 决定（即这里所写的默认值）。
+- **一次处理一个请求。** **上下文：**最多 512K token。
+- **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
+- **Unsloth 的 GGUF 构建**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB，均含两个分片）可从目录下载，或从模型库直接启动。首次启动时 setup 会为引擎准备它们，向 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` 写入约 20-27 GB（trunk 视图、pack，以及从 Qwen 仓库获取的 MTP 草稿层），之后的启动会复用。你自己的文件只会被校验，不会被修改。上下文最多 1M token；不支持 Loop（其文件不在 Unsloth 的仓库中）。
+- **暂未列出：**Q8_0 PLE 表。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="hy4-flash-and-ling-32-air"></a>
+## Hy4-Flash 和 Ling-3.2-Air
+
+Strata 在各自的引擎上运行腾讯的 Hy4-Flash（220B-A12B）和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
+
+| 模型 | 构建 | 下载 |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129.6 GB |
+| Hy4-Flash | `SQ-96` | 157.2 GB |
+| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Ling-3.2-Air | `SQ-96` | 88.7 GB |
+
+每个系列把构建放在同一个文件夹（`MODELS_DIR/strata/hy4-flash/` 或 `MODELS_DIR/strata/ling-3.2-air/`），llamaMan 挂载该文件夹。客户端用 `strata/hy4-flash-<build>` 和 `strata/ling-3.2-air-SQ-96` 来指定。
+
+- **Hy4-Flash** 在回答时还会从 SSD 读取所有构建共用的 67.6 GB Engram 文件（`Hy4-Flash-Engram-Q8.strata`）。第一个下载的构建会获取它（上面的大小已包含），之后的构建沿用它。两个构建不能同时下载，因为它们都会写入该文件。上下文最多 128K token。图片关闭（引擎还不能读取图片）。不列出 AngelSlim 的 GGUF 构建。
+- **Ling-3.2-Air** 的模型文件在 Hugging Face 上分成两部分。下载时一次取一部分，追加到文件后删除，因此磁盘峰值约需 130 GB。MTP 附加文件和 Vision 文件一起下载。上下文最多 256K token；支持图片（`strata_vision`）。
+  - **Thinking**（`strata_thinking`）：默认关闭。请求仍可要求相反的设置。
+  - **MTP Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+  - **Memory Tier**（`strata_tier`）：auto、A（全部放在显存，约 88 GB 的显卡）、B（常用专家放在显存，其余在内存）或 C（一部分在内存，其余从 SSD 读取，较慢）。
+  - 修改其中任意一项都会重新运行 setup。每一项还有表单默认的 **Image default**：llamaMan 不传任何参数，由镜像的 setup 决定（即这里所写的默认值）。
+- **一次一个请求。** Engram、MTP 和 Vision 文件不会出现在模型库中，文件夹缺少其中任何一个的构建在启动时会被拒绝。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="limits-and-behaviour"></a>
 ## 限制与运行机制
 
 - **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) 和 [Inkling-2-Mini](#inkling-2-mini) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。

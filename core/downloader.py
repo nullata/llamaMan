@@ -13,6 +13,16 @@ MULTIPART_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 repo_id = os.environ.get("HF_REPO_ID", "")
 local_dir = os.environ.get("HF_LOCAL_DIR", "")
 filename = os.environ.get("HF_FILENAME", "").strip()
+# More repo paths fetched by the same download (an engine's files beside the model).
+extra_files = [f.strip().lstrip("/") for f in os.environ.get("HF_EXTRA_FILES", "").splitlines() if f.strip()]
+# Files a repo holds split byte-wise (`split -b`: <file>.part-aa, .part-ab, ...):
+# {joined file: [its parts in order]}, all of them repo paths in this download.
+# Each part is appended to <file>.joining as it completes and then deleted, so
+# the disk holds the file plus one part; <file> appears when every part is in.
+try:
+    joins = {str(k): [str(p) for p in v] for k, v in json.loads(os.environ.get("HF_JOINS") or "{}").items()}
+except (ValueError, AttributeError):
+    joins = {}
 # A commit sha (or branch) to download from instead of main. Set for engines
 # that pin their model files (core/engines/strata.py HF_REVISIONS).
 revision = os.environ.get("HF_REVISION", "").strip() or "main"
@@ -276,6 +286,65 @@ def download_file(fname, file_num=None, total_files=None, part_idx=None):
         _write_progress(force=True)
 
 
+def _joined_upto(joining: str, sizes: list[int]) -> int:
+    """How many whole parts `joining` holds; a part appended only partly (a stop
+    mid-append) is cut off so the next run appends it again."""
+    have = os.path.getsize(joining) if os.path.isfile(joining) else 0
+    n = end = 0
+    for size in sizes:
+        if end + size > have:
+            break
+        end += size
+        n += 1
+    if have != end:
+        with open(joining, "r+b") as f:
+            f.truncate(end)
+    return n
+
+
+def download_joined(target: str, parts: list[dict], first_idx: int, total_files: int) -> None:
+    """Fetch `target` from its parts: each is downloaded, appended to
+    <target>.joining and deleted; a part already in the joined file is skipped,
+    so a resumed download carries on after the last whole part."""
+    dst = os.path.join(local_dir, target)
+    sizes = [int(p.get("size") or 0) for p in parts]
+    if os.path.isfile(dst) and os.path.getsize(dst) == sum(sizes):
+        print(f"{target}: already complete", flush=True)
+        for i in range(len(parts)):
+            _mark_part_done(first_idx + i)
+        return
+    joining = dst + ".joining"
+    done_n = _joined_upto(joining, sizes)
+    for i, p in enumerate(parts):
+        if i < done_n:
+            leftover = os.path.join(local_dir, p["name"])
+            if os.path.isfile(leftover):
+                os.remove(leftover)
+            _mark_part_done(first_idx + i)
+            continue
+        download_file(p["name"], file_num=first_idx + i + 1, total_files=total_files, part_idx=first_idx + i)
+        src = os.path.join(local_dir, p["name"])
+        got = os.path.getsize(src)
+        if got != sizes[i]:
+            raise RuntimeError(f"{p['name']} is {got} bytes, not the {sizes[i]} the repo lists")
+        print(f"  joining {p['name']} into {target}", flush=True)
+        with open(joining, "ab") as out, open(src, "rb") as f:
+            while chunk := f.read(16 * 1024 * 1024):
+                out.write(chunk)
+        os.remove(src)
+    os.replace(joining, dst)
+    print(f"{target}: {len(parts)} parts joined", flush=True)
+
+
+def _mark_part_done(idx: int) -> None:
+    if 0 <= idx < len(_PROGRESS["parts"]):
+        part = _PROGRESS["parts"][idx]
+        part["downloaded"] = part.get("size") or 0
+        part["speed"] = 0
+        part["status"] = "done"
+        _write_progress(force=True)
+
+
 def resolve_filename(requested: str, repo_files: list[dict], rid: str = "") -> list[dict]:
     """Resolve a user-supplied filename to one or more repo-relative paths.
 
@@ -334,7 +403,20 @@ def main():
         if not all_files:
             raise RuntimeError(f"No files found in {repo_id}")
 
-        targets = resolve_filename(filename, all_files) if filename else all_files
+        if filename in joins:                       # the model itself is held in parts
+            by_path0 = {f["name"]: f for f in all_files}
+            missing = [p for p in joins[filename] if p not in by_path0]
+            if missing:
+                raise RuntimeError(f"{repo_id} has no {', '.join(missing)}")
+            targets = [by_path0[p] for p in joins[filename]]
+        else:
+            targets = resolve_filename(filename, all_files) if filename else all_files
+        if extra_files:
+            by_path = {f["name"]: f for f in all_files}
+            absent = [f for f in extra_files if f not in by_path]
+            if absent:
+                raise RuntimeError(f"{repo_id} has no {', '.join(absent)}")
+            targets = targets + [by_path[f] for f in extra_files if by_path[f] not in targets]
 
         _PROGRESS["parts"] = [
             {
@@ -356,8 +438,17 @@ def main():
         else:
             print(f"Resolved to {len(targets)} file(s)" if filename else f"Found {len(targets)} files", flush=True)
             print("", flush=True)
+            part_of = {p: t for t, ps in joins.items() for p in ps}
             for i, finfo in enumerate(targets, 1):
-                download_file(finfo["name"], file_num=i, total_files=len(targets), part_idx=i - 1)
+                target = part_of.get(finfo["name"])
+                if target is None:
+                    download_file(finfo["name"], file_num=i, total_files=len(targets), part_idx=i - 1)
+                elif finfo["name"] == joins[target][0]:
+                    names = joins[target]
+                    by_name = {t["name"]: (j, t) for j, t in enumerate(targets)}
+                    if any(n not in by_name for n in names):
+                        raise RuntimeError(f"{target}: not every part is in this download")
+                    download_joined(target, [by_name[n][1] for n in names], by_name[names[0]][0], len(targets))
 
         _PROGRESS["status"] = "done"
         _write_progress(force=True)

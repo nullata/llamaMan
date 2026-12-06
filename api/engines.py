@@ -92,6 +92,7 @@ def api_engine_model_download(engine):
         float(body.get("speed_limit_mbps", 0) or 0),
         dest_path=plan["dest_path"], revision=plan["revision"],
         record_source=False, extra={"engine_model": plan["model_id"]},
+        extra_files=plan.get("extra_files") or (), joins=plan.get("joins") or None,
     )
     if err:
         return jsonify({"error": err}), code

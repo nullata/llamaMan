@@ -218,9 +218,61 @@ def is_inkling(family: str) -> bool:
     return bool(FAMILIES.get(family, {}).get("inkling"))
 
 
-def family_max_context(family: str) -> int:
-    """The most context an own-path family takes (Inkling-2-Mini: 1M)."""
-    return int(FAMILIES.get(family, {}).get("max_context") or OWN_PATH_MAX_CONTEXT)
+def is_qwen4(family: str) -> bool:
+    return bool(FAMILIES.get(family, {}).get("qwen4"))
+
+
+def companion_files(family: str, size: str | None = None) -> list[str]:
+    """The files besides the model file that setup reads from the same folder
+    (Qwen4-35B-A3B: the PLE table, the MTP sidecar, the Loop file and the
+    tokenizer), as paths in the repo and in the download folder. A size may
+    have its own list (Qwen4's GGUF builds: none)."""
+    own = family_sizes(family).get(size, {}).get("companions") if size and family in FAMILIES else None
+    return list(own if own is not None else FAMILIES.get(family, {}).get("companions") or ())
+
+
+def needs_prep_dir(family: str, size: str) -> bool:
+    """Setup writes prepared files beside this build's shards (Qwen4's GGUF
+    builds): they need a folder of llamaman's that outlives the container."""
+    return bool(family in FAMILIES and family_sizes(family).get(size, {}).get("prep"))
+
+
+def is_companion_file(path: str | None) -> bool:
+    """A file that comes with a Strata model but is not a model of its own
+    (Qwen4-35B-A3B's PLE table is a GGUF): kept out of the model library."""
+    if not isinstance(path, str):
+        return False
+    name = os.path.basename(path)
+    return any(os.path.basename(c) == name for fam in FAMILIES.values()
+               for c in [*(fam.get("companions") or ()),
+                         *(p for m in (fam.get("models") or {}).values() for p in m.get("prepared") or ())])
+
+
+def family_options(family: str, size: str | None = None) -> dict:
+    """{launch field: {"values", "default"}}: the setup choices a family (or
+    one of its sizes) takes. Each also takes "", the default: no flag, so the
+    image's setup picks (like the thinking override's pass-through)."""
+    own = family_sizes(family).get(size, {}).get("options") if size and family in FAMILIES else None
+    opts = (own if own is not None else FAMILIES.get(family, {}).get("options")) or {}
+    return {k: {"values": [""] + [v for v in spec["values"] if v], "default": ""} for k, spec in opts.items()}
+
+
+def download_files(family: str, size: str | None = None) -> tuple[list[str], dict]:
+    """(repo paths of the companions, {file: its parts} for files held in parts)."""
+    joins = FAMILIES.get(family, {}).get("joins") or {}
+    paths = [p for c in companion_files(family, size) for p in joins.get(c, [c])]
+    return paths, dict(joins)
+
+
+def missing_companions(folder: str, family: str, size: str | None = None) -> list[str]:
+    return [c for c in companion_files(family, size) if not os.path.isfile(os.path.join(folder, c))]
+
+
+def family_max_context(family: str, size: str | None = None) -> int:
+    """The most context an own-path family (or one of its sizes) takes
+    (Inkling-2-Mini: 1M)."""
+    own = family_sizes(family).get(size, {}).get("max_context") if size and family in FAMILIES else None
+    return int(own or FAMILIES.get(family, {}).get("max_context") or OWN_PATH_MAX_CONTEXT)
 
 
 def family_parallel_max(family: str) -> int:
@@ -270,8 +322,17 @@ _catalogue_state = {"image": None, "image_id": None, "source": "built-in", "erro
 # INKLING_FAMILIES (Inkling-2-Mini, setup.py from late 2026) is a table of its own:
 # per size the file and its bytes (inkling_family), and where setup downloads each
 # kind of file from (inkling_family.sources / gguf_sources, Hugging Face URLs with
-# the revision in them). HY4_FAMILIES (Hy4-Flash: a build plus a shared Engram
-# shard, files llamaman can't mount as one model) stays out.
+# the revision in them). QWEN4_FAMILIES (Qwen4-35B-A3B, setup.py from 0.2.26) is
+# one too: its .strata builds, and the files every build needs beside it (the
+# PLE table, the MTP sidecar, the Loop file, the tokenizer); its Unsloth GGUF
+# builds are prepared at install by tools llamaman can't run, so they stay out.
+# HY4_FAMILIES (Hy4-Flash) and LING32_FAMILIES (Ling-3.2-Air) list their files
+# by name with the URLs setup fetches each from (a file over 42 GB is split into
+# parts, joined after download): read as "files" families, with the files a
+# build needs beside it and the setup choices each takes. Hy4-Flash's GGUF
+# builds (AngelSlim's) stay out like Qwen4's.
+# Any other *_FAMILIES table is named in "unread", so a new family is logged
+# instead of missing without a word.
 _DUMP_SCRIPT = r"""
 import json, os, sys
 sys.path.insert(0, os.getcwd())
@@ -308,7 +369,81 @@ if getattr(s, "INKLING_FAMILIES", None):
                   "models": {b: {"ram_gb": m.get("ram_gb"), "file": IF.build_file(b), "bytes": IF.size_of(IF.build_file(b)),
                                  "format": m.get("format") or ("gguf" if IF.is_gguf_build(b) else "strata")}
                              for b, m in f["models"].items()}}
-print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "revisions": s.HF_REVISIONS}))
+q4 = {}
+if getattr(s, "QWEN4_FAMILIES", None):
+    from strata_control import qwen4_family as QF, qwen4_fit as QFIT
+    part = lambda n: [n, QF.size_of(n)]
+    for k, f in s.QWEN4_FAMILIES.items():
+        try:
+            srcs = [x.get("base") for x in QF.sources() if x.get("base")]
+        except Exception:
+            srcs = []
+        q4[k] = {"title": f.get("title"), "name": f.get("name"), "arch": f.get("arch"), "tag": f.get("tag"), "sources": srcs,
+                 "models": {b: {"ram_gb": f["models"][b]["ram_gb"], "file": QF.build_file(b), "bytes": QF.size_of(QF.build_file(b)),
+                                "max_context": QFIT.max_context_for(b)} for b in QF.BUILDS if b in f["models"]},
+                 "ple": {p: part(QF.ple_file(p)) for p in QF.PLE_KINDS}, "default_ple": QF.DEFAULT_PLE,
+                 "mtp": part(QF.MTP_FILE), "loop": part(QF.LOOP_FILE),
+                 "tokenizer": {"dir": QF.TOKENIZER_DIR, "files": {n: v[0] for n, v in QF.TOKENIZER_FILES.items()}},
+                 "efforts": list(QF.EFFORTS), "default_effort": QF.DEFAULT_EFFORT,
+                 "loop_ready": all(QF.loop_ready(b, "cuda") for b in QF.BUILDS)}
+        try:                                        # Unsloth's GGUF builds (setup prepares them at install)
+            gg = {}
+            for b in getattr(QF, "GGUF_BUILDS", ()):
+                if b not in f["models"]:
+                    continue
+                files = QF.gguf_files(b)
+                gg[b] = {"ram_gb": f["models"][b]["ram_gb"], "shard1": files["shard1"][0], "shard2": files["shard2"][0],
+                         "bytes": files["shard1"][1] + files["shard2"][1], "remote": QF.gguf_remote(b)["shard1"],
+                         "trunk": QF.gguf_trunk_view(b),
+                         "max_context": QFIT.max_context_for(b)}
+            q4[k].update(gguf=gg, gguf_repo=QF.GGUF_REPO, gguf_revision=QF.GGUF_REVISION or "main")
+        except Exception:
+            pass
+files, bad = {}, []
+import importlib
+def read_files(tname, tab, F):
+    try:
+        src = next((x for x in F.sources() if x.get("base")), None)
+    except Exception:
+        src = None
+    def paths(name):
+        base = src["base"].rstrip("/") + "/"
+        return [u[len(base):] if u.startswith(base) else None for u in F.urls_for(name, src)]
+    hy4 = tname == "HY4_FAMILIES"
+    for k, f in tab.items():
+        models = {}
+        for b, m in f["models"].items():
+            try:                                    # Hy4-Flash's GGUF builds have no .strata file
+                fn = F.build_file(b) if hasattr(F, "build_file") else F.MODEL_FILE
+            except (KeyError, ValueError):
+                continue
+            if fn in F.FILES and fn.endswith(".strata"):
+                models[b] = {"ram_gb": m.get("ram_gb"), "file": fn}
+        comps = [F.ENGRAM_FILE] if hy4 else [F.MTP_FILE, F.VISION_FILE]
+        names = [m["file"] for m in models.values()] + comps
+        opts = {} if hy4 else {
+            "strata_thinking": {"values": list(F.THINKING), "default": F.DEFAULT_THINKING},
+            "strata_mtp": {"values": list(F.MTP_MODES), "default": F.DEFAULT_MTP_MODE},
+            "strata_tier": {"values": list(F.TIERS), "default": F.TIERS[0]}}
+        files[k] = {"kind": "hy4" if hy4 else "ling32", "title": f.get("title"), "name": f.get("name"),
+                    "arch": f.get("arch"), "tag": f.get("tag"), "base": src and src.get("base"),
+                    "files": {n: {"bytes": F.FILES[n][0], "paths": paths(n) if src else []} for n in names},
+                    "models": models, "companions": comps,
+                    "max_context": max(F.CONTEXTS) if hy4 else F.MAX_CONTEXT,
+                    # Hy4-Flash's engine doesn't read pictures yet; Ling's does.
+                    "vision": not hy4, "options": opts}
+for tname, mname in (("HY4_FAMILIES", "hy4_family"), ("LING32_FAMILIES", "ling32_family")):
+    tab = getattr(s, tname, None)
+    if tab:
+        try:
+            read_files(tname, tab, importlib.import_module("strata_control." + mname))
+        except Exception:                           # a table of another shape: named as unread
+            bad.append(tname)
+known = {"FAMILIES", "OWN_PATH_FAMILIES", "PREVIEW_FAMILIES", "INKLING_FAMILIES", "QWEN4_FAMILIES",
+         "HY4_FAMILIES", "LING32_FAMILIES"}
+unread = sorted(bad + [n for n in dir(s) if n.endswith("_FAMILIES") and n not in known and isinstance(getattr(s, n), dict) and getattr(s, n)])
+print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "qwen4": q4, "files": files, "unread": unread,
+                  "revisions": s.HF_REVISIONS}))
 """
 
 
@@ -362,6 +497,14 @@ def catalogue_from_dump(dump: dict) -> tuple[dict, dict, dict]:
             ink = _inkling_family(key, f, revisions)
             if ink:
                 families[str(key)] = ink
+        for key, f in (dump.get("qwen4") or {}).items():
+            q4 = _qwen4_family(key, f, revisions)
+            if q4:
+                families[str(key)] = q4
+        for key, f in (dump.get("files") or {}).items():
+            ff = _files_family(key, f, revisions)
+            if ff:
+                families[str(key)] = ff
     except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"unexpected table shape ({type(e).__name__}: {e})") from e
     if not families or not sizes:
@@ -448,6 +591,129 @@ def _inkling_family(key: str, f: dict, revisions: dict) -> dict | None:
     return out
 
 
+def _qwen4_family(key: str, f: dict, revisions: dict) -> dict | None:
+    """One _DUMP_SCRIPT qwen4 entry -> a FAMILIES entry. Each build is one
+    .strata file, and setup also wants, in the same folder (--gguf-dir), the
+    default PLE table, the tokenizer files under tokenizer/ and, when they are
+    on, the MTP sidecar and the Loop file: those are the family's
+    "companions", downloaded with every build. None (logged) when it doesn't
+    fit."""
+    from config import logger
+    src = _hf_source(f.get("sources"))
+    try:
+        ple_name, ple_bytes = f["ple"][f["default_ple"]]
+        companions = [(str(ple_name), int(ple_bytes))]
+        for k in ("mtp", "loop"):
+            if k == "loop" and not f.get("loop_ready"):
+                continue
+            name, size = f[k]
+            companions.append((str(name), int(size)))
+        tok = f["tokenizer"]
+        companions += [(f"{tok['dir']}/{n}", int(b)) for n, b in tok["files"].items()]
+        extra = sum(b for _, b in companions)
+        models = {str(b): {"download_gb": round((int(m["bytes"]) + extra) / 1e9, 1),
+                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]),
+                           "max_context": int(m["max_context"])}
+                  for b, m in f["models"].items()}
+        efforts = [str(e) for e in f["efforts"]]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        models = {}
+    if not src or not models or any("/" in m["file"] for m in models.values()):
+        logger.warning("strata: leaving out the %s family: unexpected entry", key)
+        return None
+    revisions.setdefault(src[0], src[1])
+    gguf = _qwen4_gguf_builds(key, f, efforts, revisions)
+    models.update(gguf)
+    return {
+        "title": str(f.get("title") or key), "served": str(f.get("name") or key),
+        "repo": src[0], "subdir": False, "file": "", "shards": 1,
+        # Pictures need the engine's --vision, which the .strata builds don't take yet.
+        "vision": False, "experimental": False, "own_path": True, "qwen4": True,
+        "arch": str(f.get("arch") or ""), "models": models,
+        "max_context": max(m["max_context"] for m in models.values()), "parallel_max": 1,
+        "companions": [n for n, _ in companions], "ple": str(f["default_ple"]).lower(),
+        "efforts": efforts, "default_effort": str(f.get("default_effort") or efforts[-1]),
+        "loop": bool(f.get("loop_ready")),
+        "gguf_builds": list(gguf),
+        "options": {"strata_effort": {"values": efforts, "default": str(f.get("default_effort") or efforts[-1])},
+                    "strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"},
+                    "strata_loop": {"values": ["off", "on"] if f.get("loop_ready") else ["off"], "default": "off"}},
+    }
+
+
+def _qwen4_gguf_builds(key: str, f: dict, efforts: list, revisions: dict) -> dict:
+    """Unsloth's Qwen4-35B-A3B GGUF builds as model entries: two shards each
+    (the second holds the PLE table), from Unsloth's repo in a folder named
+    after the build. Setup prepares them at install (a trunk view, a pack and
+    the MTP drafter, ~20-27 GB written beside the shards: "prep"), so they
+    take none of the .strata builds' companions, and no Loop file. Builds
+    that don't fit are left out (logged)."""
+    from config import logger
+    out = {}
+    repo = str(f.get("gguf_repo") or "")
+    for b, m in (f.get("gguf") or {}).items():
+        try:
+            b = str(b)
+            shard1, shard2 = str(m["shard1"]), str(m["shard2"])
+            pattern = shard1.replace("-00001-of-00002.gguf", "-0000{i}-of-00002.gguf")
+            ok = (repo and "{i}" in pattern and "/" not in shard1 and str(m["remote"]) == f"{b}/{shard1}")
+            if not ok:
+                raise ValueError(b)
+            out[b] = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
+                      "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
+                      "max_context": int(m["max_context"]), "companions": [], "prep": True,
+                      # what setup writes beside the shards: kept out of the library
+                      "prepared": [str(m["trunk"])] if m.get("trunk") else [],
+                      "options": {"strata_effort": {"values": efforts, "default": str(f.get("default_effort") or efforts[-1])},
+                                  "strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
+    if out:
+        revisions.setdefault(repo, str(f.get("gguf_revision") or "main"))
+    return out
+
+
+def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
+    """One _DUMP_SCRIPT "files" entry (Hy4-Flash, Ling-3.2-Air) -> a FAMILIES
+    entry. Every build lives in one folder per family (shared_dir), so a file
+    every build reads (Hy4-Flash's 68 GB Engram) is downloaded once. A file
+    the repo holds in parts is in "joins". None (logged) when it doesn't fit."""
+    from config import logger
+    src = _hf_source([f.get("base")])
+    try:
+        files = {str(n): (int(v["bytes"]), [str(p) for p in v["paths"]]) for n, v in f["files"].items()}
+        joins = {}
+        for name, (_, paths) in files.items():
+            if len(paths) > 1:
+                joins[name] = paths
+            elif paths != [name]:
+                raise ValueError(name)
+        companions = [str(c) for c in f["companions"]]
+        extra = sum(files[c][0] for c in companions)
+        ctx = int(f["max_context"])
+        models = {str(b): {"download_gb": round((files[m["file"]][0] + extra) / 1e9, 1),
+                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]), "max_context": ctx}
+                  for b, m in f["models"].items()}
+        options = {str(k): {"values": [str(v) for v in o["values"]], "default": str(o["default"])}
+                   for k, o in (f.get("options") or {}).items()}
+        if any(k not in OPTION_ENV or o["default"] not in o["values"] for k, o in options.items()):
+            raise ValueError("options")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        models = {}
+    if not src or not models or any("/" in m["file"] for m in models.values()):
+        logger.warning("strata: leaving out the %s family: unexpected entry", key)
+        return None
+    revisions.setdefault(src[0], src[1])
+    return {
+        "title": str(f.get("title") or key), "served": str(f.get("name") or key),
+        "repo": src[0], "subdir": False, "file": "", "shards": 1,
+        "vision": bool(f.get("vision")), "experimental": False, "own_path": True,
+        str(f.get("kind") or "files"): True,
+        "arch": str(f.get("arch") or ""), "models": models, "max_context": ctx, "parallel_max": 1,
+        "companions": companions, "joins": joins, "shared_dir": True, "options": options,
+    }
+
+
 def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
     with _CATALOGUE_LOCK:
         FAMILIES.clear()
@@ -471,8 +737,8 @@ def catalogue_source() -> dict:
 # Bumped when _DUMP_SCRIPT prints more, so a cached dump of the same image is
 # read again (2: per-model vision / experimental / file / shards; 3: 0.2.x
 # images, packs and single-file families left out; 4: own-path families;
-# 5: Inkling-2-Mini).
-_DUMP_VERSION = 5
+# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables).
+_DUMP_VERSION = 8
 
 
 def _cache_key(image_id: str) -> str:
@@ -547,6 +813,9 @@ def refresh_catalogue_from_image() -> None:
             )
             dump = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
         tables = catalogue_from_dump(dump)
+        if dump.get("unread"):
+            logger.warning("strata: %s lists model families llamaman doesn't support yet (%s); "
+                           "they are not offered", image_name, ", ".join(dump["unread"]))
     except Exception as e:
         why = f"could not read the model list from {image_name}: {e}"
         logger.warning("strata: %s - using the built-in list", why)
@@ -574,6 +843,13 @@ DEFAULT_CONTEXT = 32768
 ROUTE_TAIL_SKIP_CHOICES = ("", *(str(i) for i in range(10)))
 
 CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288)
+# Qwen4-35B-A3B's draft layer (setup.py --mtp): auto lets the engine decide.
+QWEN4_MTP_CHOICES = ("auto", "on", "off")
+# A family's setup choices (family_options) and the ENTRY_SCRIPT variable each
+# is passed in: Qwen4-35B-A3B's effort, MTP and Loop; Ling-3.2-Air's thinking,
+# MTP and memory tier.
+OPTION_ENV = {"strata_effort": "EFFORT", "strata_mtp": "MTP", "strata_loop": "LOOP",
+              "strata_thinking": "THINKING", "strata_tier": "TIER"}
 VISION_CHOICES = ("no", "yes", "cpu")
 KV_CHOICES = ("", "int8", "q4_0", "k8v4")
 LOW_RAM_CHOICES = ("auto", "on", "off")
@@ -731,7 +1007,7 @@ def shard_files(family: str, size: str) -> list[str]:
 
 def repo_files(family: str, size: str) -> list[str]:
     """The shards' paths inside their Hugging Face repo."""
-    prefix = f"{size}/" if FAMILIES[family]["subdir"] else ""
+    prefix = f"{size}/" if model_attr(family, size, "subdir") else ""
     return [prefix + f for f in shard_files(family, size)]
 
 
@@ -758,8 +1034,11 @@ def catalogue() -> list[dict]:
 
 
 def shards_base_dir(family: str, size: str) -> str:
-    """Where llamaman keeps this model's shards: MODELS_DIR/strata/<tag>."""
+    """Where llamaman keeps this model's shards: MODELS_DIR/strata/<tag>, or
+    MODELS_DIR/strata/<family> for a family whose builds share files."""
     from config import MODELS_DIR
+    if FAMILIES.get(family, {}).get("shared_dir"):
+        return os.path.join(MODELS_DIR, "strata", family)
     return os.path.join(MODELS_DIR, "strata", setup_tag(family, size))
 
 
@@ -795,7 +1074,7 @@ def local_shard_dir(family: str, size: str) -> str | None:
     except OSError:
         return None
     for d in candidates:
-        if all(os.path.isfile(os.path.join(d, n)) for n in names):
+        if all(os.path.isfile(os.path.join(d, n)) for n in names) and not missing_companions(d, family, size):
             return d
     return None
 
@@ -958,6 +1237,15 @@ if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
   if [ -n "${GPU:-}" ]; then set -- "$@" --gpu "$GPU"; fi
   # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
   if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
+  # Each family choice is passed only when one is picked (unset: the image's default).
+  # Qwen4-35B-A3B: thinking effort, Loop, and the PLE table a .strata build reads
+  if [ -n "${EFFORT:-}" ]; then set -- "$@" --effort "$EFFORT"; fi
+  if [ -n "${LOOP:-}" ]; then set -- "$@" --loop "$LOOP"; fi
+  if [ -n "${PLE:-}" ]; then set -- "$@" --ple "$PLE"; fi
+  # Qwen4-35B-A3B and Ling-3.2-Air: MTP; Ling-3.2-Air: thinking, memory tier
+  if [ -n "${MTP:-}" ]; then set -- "$@" --mtp "$MTP"; fi
+  if [ -n "${THINKING:-}" ]; then set -- "$@" --thinking "$THINKING"; fi
+  if [ -n "${TIER:-}" ]; then set -- "$@" --tier "$TIER"; fi
   if [ -n "${GGUF_DIR:-}" ]; then
     set -- "$@" --gguf-dir "$GGUF_DIR"
     echo "Setting up $tag from the GGUF files in $GGUF_DIR"
@@ -1018,7 +1306,8 @@ class StrataEngine(Engine):
     }
     option_keys = ("strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
                    "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
-                   "strata_route_tail_skip")
+                   "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
+                   "strata_thinking", "strata_tier")
     launch_fields = frozenset({
         "ctx_size", "memory_limit", "gpu_devices", "image",
         "idle_timeout_min", "max_concurrent", "max_queue_depth",
@@ -1035,7 +1324,8 @@ class StrataEngine(Engine):
         "pdf_input_enabled", "pdf_extract_text_first", "pdf_dpi", "pdf_max_pages",
         "strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
         "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
-        "strata_route_tail_skip",
+        "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
+        "strata_thinking", "strata_tier",
     })
 
     def max_concurrency_for(self, config: dict, model_path: str | None = None) -> int:
@@ -1064,6 +1354,9 @@ class StrataEngine(Engine):
         parsed = model_for_file(path)
         return model_id_for(*parsed) if parsed else None
 
+    def is_companion_file(self, path: str) -> bool:
+        return is_companion_file(path)
+
     def display_name(self, model_path: str) -> str:
         parsed = parse_model_path(model_path)
         return model_id_for(*parsed) if parsed else super().display_name(model_path)
@@ -1087,10 +1380,12 @@ class StrataEngine(Engine):
                 "vision": m["vision"],
                 "experimental": m["experimental"],
                 "own_path": m["own_path"],
-                "max_context": family_max_context(m["family"]) if m["own_path"] else None,
+                "max_context": family_max_context(m["family"], m["size"]) if m["own_path"] else None,
                 "parallel_max": family_parallel_max(m["family"]) if m["own_path"] else 1,
                 "local_shards": local_shard_dir(m["family"], m["size"]) is not None,
                 "download": self._download_summary(m["family"], m["size"]),
+                # The setup choices the launch form shows for this family.
+                "options": family_options(m["family"], m["size"]),
             })
         return out
 
@@ -1115,6 +1410,11 @@ class StrataEngine(Engine):
             "filename": repo_files(family, size)[0],
             "revision": HF_REVISIONS[repo],
             "dest_path": shards_base_dir(family, size),
+            # Files setup reads beside the model (Qwen4-35B-A3B's PLE table,
+            # Hy4-Flash's Engram): one download.
+            "extra_files": download_files(family, size)[0],
+            # Files the repo holds in parts (Ling-3.2-Air's model): joined.
+            "joins": download_files(family, size)[1],
             "model_id": model_id_for(family, size),
             "download_gb": family_sizes(family)[size]["download_gb"],
         }
@@ -1133,11 +1433,14 @@ class StrataEngine(Engine):
         if model_for_file(model_path):
             missing = [os.path.basename(f) for f, _ in _shard_pairs(model_path, parsed)
                        if not os.path.isfile(f)]
+            missing += missing_companions(os.path.dirname(model_path), *parsed)
             if missing:
-                return (f"not every shard of {model_id_for(*parsed)} is next to "
-                        f"{os.path.basename(model_path)} (missing {', '.join(missing)})")
+                return (f"not every file of {model_id_for(*parsed)} is next to "
+                        f"{os.path.basename(model_path)} (missing {', '.join(missing)}); "
+                        f"download it from Recommended models in the Strata settings")
             # Inkling-2-Mini's engine reads its own GGUF quant mix (NVFP4, IQ*...).
-            if is_own_path(parsed[0]) and not is_inkling(parsed[0]):
+            # So does Qwen4-35B-A3B's (Unsloth's IQ4_XS / IQ3_XXS GGUFs included).
+            if is_own_path(parsed[0]) and not (is_inkling(parsed[0]) or is_qwen4(parsed[0])):
                 bad = unsupported_expert_types(model_path)
                 if bad:
                     found = sorted({t for types in bad.values() for t in types})
@@ -1230,7 +1533,7 @@ class StrataEngine(Engine):
         Flash-Next settings (setup warns and ignores them): kept at their defaults
         so a value left in a form can't cost a pointless setup pass."""
         title = FAMILIES[family]["title"]
-        par_max, ctx_max = family_parallel_max(family), family_max_context(family)
+        par_max, ctx_max = family_parallel_max(family), family_max_context(family, size)
         if not parallel_raw.isdigit() or not 1 <= int(parallel_raw or 0) <= par_max:
             if parallel_raw:
                 return {}, f"strata_parallel must be a whole number from 1 to {par_max}"
@@ -1248,8 +1551,17 @@ class StrataEngine(Engine):
             if raw and not raw.isdigit():
                 return {}, f"{key} must be empty (Strata's default) or whole seconds, 0 = off"
             watchdog[key] = str(int(raw)) if raw else ""
-        return {"strata_vision": vision, "strata_kv": "", "strata_low_ram": "auto",
-                "strata_layer_split": "", "strata_parallel": int(parallel_raw), **watchdog}, None
+        out = {"strata_vision": vision, "strata_kv": "", "strata_low_ram": "auto",
+               "strata_layer_split": "", "strata_parallel": int(parallel_raw), **watchdog}
+        for key, spec in family_options(family, size).items():
+            raw = str(body.get(key) or spec["default"]).strip()
+            value = next((v for v in spec["values"] if v.lower() == raw.lower()), None)
+            if value is None and key == "strata_loop" and raw.lower() == "on":
+                return {}, f"{title}'s Loop is not in this Strata image's engine yet"
+            if value is None:
+                return {}, f"{key} must be empty (the image's default) or one of {', '.join(v for v in spec['values'] if v)}"
+            out[key] = value
+        return out, None
 
     records_web_hosts = True
 
@@ -1315,7 +1627,23 @@ class StrataEngine(Engine):
         # is part of its setup; the run config's "parallel" follows it anyway.
         if is_inkling(family):
             settings["parallel"] = self._parallel(config, family)
+        # The family's setup choices (Qwen4-35B-A3B, Ling-3.2-Air): setup
+        # writes them into the run config.
+        settings.update(self._option_env(family, size, config))
         return settings
+
+    @staticmethod
+    def _option_env(family: str, size: str, config: dict) -> dict:
+        env = {}
+        for key, spec in family_options(family, size).items():
+            raw = str(config.get(key) or "").lower()
+            value = next((v for v in spec["values"] if v.lower() == raw), spec["default"])
+            if value:                               # "": the image's own default, no flag
+                env[OPTION_ENV[key]] = value
+        # The PLE table a .strata build reads (a GGUF build's second shard holds it).
+        if is_qwen4(family) and family_sizes(family).get(size, {}).get("format") != "gguf":
+            env["PLE"] = FAMILIES[family]["ple"]
+        return env
 
     @staticmethod
     def _source_identity(family: str, size: str, config: dict) -> str:
@@ -1350,6 +1678,7 @@ class StrataEngine(Engine):
         # family for ENTRY_SCRIPT.
         if is_own_path(s["family"]):
             env["PARALLEL"] = str(self._parallel(config, s["family"]))
+        env.update(self._option_env(s["family"], s["model"], config))
         # Where each later card's layers start; only means something across
         # several cards. The entrypoint passes it at every start, so it is not
         # part of the setup fingerprint (no REINSTALL to change it).
@@ -1427,6 +1756,30 @@ class StrataEngine(Engine):
         from (launch_instance), else llamaman's own download folder for it."""
         family, size = parse_model_path(model_path)
         mounts = shard_mounts_for_file(config.get("engine_source_path"))
+        if needs_prep_dir(family, size):
+            # Setup writes the prepared files (trunk view, drafter, profile) beside
+            # the shards and the run config points at them: llamaman's own folder
+            # for this build is /models, so they outlive the container, and the
+            # shards are mounted into it under the published names.
+            if not mounts:
+                d = local_shard_dir(family, size)
+                mounts = [(os.path.join(d, n), n) for n in shard_files(family, size)] if d else None
+            if not mounts:
+                return {}
+            work = shards_base_dir(family, size)
+            os.makedirs(work, exist_ok=True)
+            vols = {_host_path_for_models_subdir(work): {"bind": GGUF_MOUNT, "mode": "rw"}}
+            for f, pub in mounts:
+                if os.path.realpath(f) != os.path.realpath(os.path.join(work, pub)):
+                    vols[_host_path_for_models_subdir(f)] = {"bind": f"{GGUF_MOUNT}/{pub}", "mode": "rw"}
+            return vols
+        if companion_files(family, size):
+            # Setup reads the files beside the model from the same folder (and the
+            # tokenizer from its tokenizer/ subfolder): the whole folder is mounted.
+            folder = os.path.dirname(mounts[0][0]) if mounts else ""
+            if not folder or missing_companions(folder, family, size):
+                folder = local_shard_dir(family, size) or ""
+            return {_host_path_for_models_subdir(folder): {"bind": GGUF_MOUNT, "mode": "rw"}} if folder else {}
         # rw: setup writes a <shard>.done mark beside each file it accepts.
         if mounts and (is_own_path(family) or any(os.path.basename(f) != pub for f, pub in mounts)):
             # Renamed copies: mounted under the published names setup.py looks

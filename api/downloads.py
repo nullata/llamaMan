@@ -27,7 +27,7 @@ def _download_progress_path(dl_id: str) -> str:
 
 def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
                         per_model_mbps: float, progress_file: str = "",
-                        revision: str = "") -> dict:
+                        revision: str = "", extra_files=(), joins=None) -> dict:
     from core.node_settings import effective_from_settings
     global_mbps = float(effective_from_settings(
         get_storage().get_settings(), "global_speed_limit_mbps", 0) or 0)
@@ -39,6 +39,8 @@ def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
         "HF_REPO_ID": repo_id,
         "HF_LOCAL_DIR": dest_path,
         "HF_FILENAME": filename,
+        "HF_EXTRA_FILES": "\n".join(extra_files or ()),
+        "HF_JOINS": json.dumps(joins or {}),
         "HF_TOKEN": token,
         "HF_PROGRESS_FILE": progress_file,
         "HF_SPEED_LIMIT": str(int(effective_mbps * 1_000_000 / 8)) if effective_mbps else "0",
@@ -77,6 +79,9 @@ def _download_target_files(dl: dict) -> set[str]:
                          for i in range(1, int(m.group(3)) + 1))
         else:
             names.add(filename)
+    names.update(dl.get("extra_files") or ())
+    for target, parts in (dl.get("joins") or {}).items():
+        names.update((target, target + ".joining", *parts))
     return names
 
 
@@ -93,19 +98,22 @@ def _cleanup_download(dl: dict) -> None:
     keep: set[str] = set()
     for other in others:
         keep |= _download_target_files(other)
+    # Files that were whole before this download started (another build's
+    # shared companion) are never this download's to delete.
+    keep |= set(dl.get("kept_files") or ())
     cleanup_download_files(dest_path, _download_target_files(dl) - keep)
 
 
 def _spawn_download_process(dl_id: str, repo_id: str, dest_path: str, filename: str,
                             token: str, per_model_mbps: float, log_mode: str = "w",
-                            revision: str = ""):
+                            revision: str = "", extra_files=(), joins=None):
     log_file = os.path.join(LOGS_DIR, f"dl-{dl_id}.log")
     progress_file = _download_progress_path(dl_id)
     log_fh = open(log_file, log_mode, buffering=1)
     proc = subprocess.Popen(
         [sys.executable, "-u", "-m", "core.downloader"],
         env=_build_download_env(repo_id, dest_path, filename, token, per_model_mbps,
-                                progress_file, revision),
+                                progress_file, revision, extra_files, joins),
         stdout=log_fh,
         stderr=subprocess.STDOUT,
         close_fds=True,
@@ -137,6 +145,8 @@ def _restart_existing_download(dl: dict):
             float(dl.get("per_model_speed_limit_mbps", 0) or 0),
             log_mode="a",
             revision=dl.get("revision", ""),
+            extra_files=dl.get("extra_files") or (),
+            joins=dl.get("joins") or None,
         ), None)
     except Exception as e:
         return None, None, None, str(e)
@@ -285,7 +295,8 @@ ACTIVE_DOWNLOAD_STATUSES = ("pending", "downloading", "paused")
 def start_download(repo_id: str, filename: str, token: str, token_id: str,
                    per_model_mbps: float, *, dest_path: str | None = None,
                    revision: str = "", record_source: bool = True,
-                   extra: dict | None = None) -> tuple[dict | None, str | None, int]:
+                   extra: dict | None = None,
+                   extra_files=(), joins=None) -> tuple[dict | None, str | None, int]:
     """Start a download as an ordinary download record (speed limits, saved
     tokens, progress feed, pause/resume/cancel, auto-retry all apply).
     Returns (download, error, http_status).
@@ -294,7 +305,12 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     commit (persisted, so resume/retry fetch the same bytes). record_source=
     False skips the provenance used by update checks - right for files an
     engine pins, which must not be "updated" to a newer upstream revision.
-    `extra` adds persisted fields to the record (e.g. the engine model id)."""
+    `extra` adds persisted fields to the record (e.g. the engine model id).
+    `extra_files` are more paths in the same repo fetched by the same download
+    (files an engine reads beside the model: Qwen4-35B-A3B's PLE table).
+    `joins` names files the repo holds split byte-wise: {file: [its parts]},
+    the parts being among the requested files; the downloader joins them."""
+    extra_files = [str(f).strip().lstrip("/") for f in (extra_files or ()) if str(f).strip()]
     if filename:
         try:
             if revision:
@@ -303,12 +319,23 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
                 repo_files = list_repo_files(repo_id, token or None)
         except Exception as e:
             return None, f"Could not list files in {repo_id}: {e}", 502
-        try:
-            targets = resolve_filename(filename, repo_files, rid=repo_id)
-        except RuntimeError as e:
-            return None, str(e), 400
-        # Canonical name: shard 1 for multipart, full repo path for nested basenames.
-        filename = targets[0]["name"]
+        listed = {f["name"]: f.get("size") for f in repo_files}
+        if filename in (joins or {}):
+            # The model is held in parts the downloader joins into `filename`.
+            targets = [{"name": filename, "sha256": ""}]
+            absent = [p for p in joins[filename] if p not in listed]
+            if absent:
+                return None, f"{repo_id} has no {', '.join(absent)}", 400
+        else:
+            try:
+                targets = resolve_filename(filename, repo_files, rid=repo_id)
+            except RuntimeError as e:
+                return None, str(e), 400
+            # Canonical name: shard 1 for multipart, full repo path for nested basenames.
+            filename = targets[0]["name"]
+        absent = [f for f in extra_files if f not in listed]
+        if absent:
+            return None, f"{repo_id} has no {', '.join(absent)}", 400
 
     if dest_path is None:
         dest_path = default_dest_path(repo_id, filename)
@@ -324,6 +351,28 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         what = f"{repo_id}/{filename}" if filename else repo_id
         hint = " - resume it instead" if running.get("status") == "paused" else ""
         return None, f"{what} is already {running['status']} on this node{hint}", 409
+    # Builds of one family share a folder and companion files (Hy4-Flash's
+    # Engram): two downloads must not write the same file at once.
+    mine = _download_target_files({"id": "", "filename": filename, "extra_files": extra_files,
+                                   "joins": joins or {}})
+    with downloads_lock:
+        busy = next((d for d in downloads.values()
+                     if d.get("status") in ACTIVE_DOWNLOAD_STATUSES and d.get("dest_path") == dest_path
+                     and mine & _download_target_files(d)), None)
+    if busy:
+        shared = sorted(mine & _download_target_files(busy))[0]
+        return None, (f"{shared} is part of another download that is {busy['status']} "
+                      f"({busy.get('filename') or busy.get('repo_id')}); start this one when it finishes"), 409
+    kept = []
+    if filename and (extra_files or joins):
+        sizes = {f["name"]: f.get("size") for f in repo_files}
+        for name in [*extra_files, *(n for n in (joins or {}) if n != filename)]:
+            want = sizes.get(name) or sum(sizes.get(p) or 0 for p in (joins or {}).get(name, ()))
+            try:
+                if want and os.path.getsize(os.path.join(dest_path, name)) == want:
+                    kept.append(name)
+            except OSError:
+                pass
 
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
@@ -331,10 +380,11 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     dl_id = str(uuid.uuid4())
 
     try:
-        if revision:
+        if revision or extra_files or joins:
             proc, log_fh, log_file = _spawn_download_process(
                 dl_id, repo_id, dest_path, filename, token, per_model_mbps, log_mode="w",
-                revision=revision,
+                revision=revision, **({"extra_files": extra_files} if extra_files else {}),
+                **({"joins": joins} if joins else {}),
             )
         else:
             proc, log_fh, log_file = _spawn_download_process(
@@ -361,6 +411,12 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     }
     if revision:
         dl["revision"] = revision
+    if extra_files:
+        dl["extra_files"] = extra_files
+    if joins:
+        dl["joins"] = joins
+    if kept:
+        dl["kept_files"] = kept
     if extra:
         dl.update(extra)
 

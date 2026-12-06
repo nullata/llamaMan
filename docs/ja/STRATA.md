@@ -6,7 +6,7 @@
 
 ## 目次
 
-- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
+- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
 
 ## クイックスタート
 
@@ -82,8 +82,54 @@ Strata は Thinking Machines の Inkling-2-Mini（26.4B-A3.4B）を専用エン�
 - **コンテキスト:** 最大 1M トークン（セットアップのメニューは 8K〜256K）。
 - **画像:** 画像を初めて有効にしたとき、セットアップが 0.64 GB のリーダー `Inkling-2-Mini-Vision.strata` をデータボリュームにダウンロードします。Unsloth の `mmproj` ファイルは llama.cpp のプロジェクターで、Strata のエンジンでは読めません。
 - **GGUF サイズではドラフティングはオフです。** llamaMan はモデルファイルのみをダウンロードし、セットアップは DSpark ドラフターのファイルが隣にある場合にのみドラフティングします。`.strata` ビルドはファイル内にドラフターを持っています。
-- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。Strata のもう 1 つの専用エンジンである Hy4-Flash は表示されません。各ビルドに共有の Engram ファイルも必要なためです。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
 
+## Qwen4-35B-A3B
+
+Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Strata 0.2.26 以降）で実行します。llamaMan はイメージの `setup.py` が挙げるビルド（`QWEN4_FAMILIES`）を表示します。
+
+| ビルド | 対象 | ダウンロード | RAM |
+|---|---|---|---|
+| `Compact` | 12-16 GB のカード | 23.5 GB | 24 GB |
+| `Balanced` | 24 GB のカード | 34.7 GB | 35 GB |
+| `Ultra` | 32 GB 以上のカード | 40.1 GB | 40 GB |
+
+各ビルドは 1 つの `.strata` ファイルで、setup はその隣のファイルも読みます: PLE テーブル（`Qwen4-35B-A3B-PLE-Q4.gguf`、11.5 GB）、MTP サイドカー、Loop ファイル、トークナイザーです。**Models** カタログからビルドをダウンロードすると、これらすべてが 1 つのダウンロードとして `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に取得され（上のサイズはそれらを含みます）、llamaMan はそのフォルダーをマウントします。PLE テーブルはモデルライブラリに表示されません。フォルダーにいずれかが欠けているビルドファイルは起動時に拒否されます。クライアントは `strata/qwen4-35b-a3b-<build>` または `qwen4-35b-a3b-<build>` で指定します。
+
+- **Thinking Effort**（`strata_effort`）: off / low / high / x-high、デフォルト high。リクエストで別のレベルを指定することもできます。
+- **MTP Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
+- **Loop**（`strata_loop`）: デフォルトはオフ。モデルが各単語を 2 回処理します。遅くなりますが、思考をずっと減らしてより良い回答になります。Loop がオンの間は MTP がオフになります。
+- 3 つのいずれかを変更すると setup が再実行されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
+- **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
+- **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
+- **Unsloth の GGUF ビルド**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB、いずれも 2 シャード）は、カタログからダウンロードするか、ライブラリーから起動できます。初回起動時に setup がエンジン用に準備し、約 20-27 GB（trunk ビュー、pack、Qwen のリポジトリーから取得する MTP ドラフター）を `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に書き込むので、以降の起動ではそれを再利用します。自分のファイルは検査されるだけで、変更されません。コンテキストは最大 1M トークン。Loop はありません（そのファイルが Unsloth のリポジトリーにないため）。
+- **まだ表示されないもの:** Q8_0 の PLE テーブル。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
+
+<a id="hy4-flash-and-ling-32-air"></a>
+## Hy4-Flash と Ling-3.2-Air
+
+Strata は Tencent の Hy4-Flash（220B-A12B）と inclusionAI の Ling-3.2-Air（104B-A7.4B）を専用エンジンで動かします。llamaMan はイメージの `setup.py` が挙げるビルド（`HY4_FAMILIES`、`LING32_FAMILIES`）を表示します:
+
+| モデル | ビルド | ダウンロード |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129.6 GB |
+| Hy4-Flash | `SQ-96` | 157.2 GB |
+| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Ling-3.2-Air | `SQ-96` | 88.7 GB |
+
+各ファミリーはビルドを 1 つのフォルダー（`MODELS_DIR/strata/hy4-flash/` または `MODELS_DIR/strata/ling-3.2-air/`）に置き、llamaMan はそのフォルダーをマウントします。クライアントは `strata/hy4-flash-<build>`、`strata/ling-3.2-air-SQ-96` で指定します。
+
+- **Hy4-Flash** は応答中に、全ビルド共通の 67.6 GB の Engram ファイル（`Hy4-Flash-Engram-Q8.strata`）も SSD から読みます。最初にダウンロードしたビルドがこれを取得し（上のサイズに含まれます）、後のビルドはそれを使い続けます。両方が書き込むことになるため、2 つのビルドを同時にはダウンロードできません。コンテキストは最大 128K トークン。画像はオフです（エンジンがまだ画像を読みません）。AngelSlim の GGUF ビルドは表示されません。
+- **Ling-3.2-Air** のモデルファイルは Hugging Face 上で 2 つに分割されています。ダウンロードは 1 つずつ取得してファイルに追記し、削除するので、ディスクはピーク時に約 130 GB 必要です。MTP サイドカーと Vision ファイルも一緒に取得します。コンテキストは最大 256K トークン。画像は使えます（`strata_vision`）。
+  - **Thinking**（`strata_thinking`）: 既定はオフ。リクエストで逆を指定することもできます。
+  - **MTP Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
+  - **Memory Tier**（`strata_tier`）: auto、A（すべてビデオメモリー、約 88 GB のカード）、B（よく使うエキスパートをビデオメモリー、残りを RAM）、C（一部を RAM、残りを SSD から読む、低速）。
+  - この 3 つのどれを変えても setup がやり直されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
+- **一度に 1 リクエスト。** Engram、MTP、Vision ファイルはモデルライブラリーに表示されず、フォルダーにどれかが欠けたビルドは起動時に拒否されます。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
+
+<a id="limits-and-behaviour"></a>
 ## 制限と動作
 
 - **一度に1リクエストのみ**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) と [Inkling-2-Mini](#inkling-2-mini) を除く）。Max Concurrent は強制的に 1 になります。以降のリクエストは llamaMan のゲートでキューイングされます（Max Queue Depth に達すると 429）。

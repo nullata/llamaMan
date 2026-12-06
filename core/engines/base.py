@@ -240,6 +240,11 @@ class Engine:
         downloaded Strata shard), or None."""
         return None
 
+    def is_companion_file(self, path: str) -> bool:
+        """A file that comes with one of this engine's models but is not a
+        model of its own (kept out of the library)."""
+        return False
+
     def download_plan(self, model_path: str) -> dict | None:
         """How llamaman's downloader can pre-fetch this model's files:
         {"repo_id", "filename", "revision", "dest_path"}, or None."""

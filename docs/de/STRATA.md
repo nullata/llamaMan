@@ -6,7 +6,7 @@
 
 ## Inhalt
 
-- [Erste Schritte](#getting-started) · [Qwen3.6-35B-A3B und Fine-Tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Grenzen und Verhalten](#limits-and-behaviour) · [Design-Notizen und Verifikation](#design-notes-and-verification)
+- [Erste Schritte](#getting-started) · [Qwen3.6-35B-A3B und Fine-Tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash und Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Grenzen und Verhalten](#limits-and-behaviour) · [Design-Notizen und Verifikation](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Erste Schritte
@@ -68,7 +68,6 @@ Qwen3.6-35B-A3B besitzt einen eigenen Engine-Pfad in Strata und ist eine einzeln
 - **Dateiewechsel erfordert erneutes Setup.** Zwei Dateien derselben Größe teilen sich eine Modell-ID, eine Run-Konfiguration und einen Tokenizer auf dem Volume. Das Starten einer anderen Datei führt das Setup aus und baut den Tokenizer neu auf; sie können nicht nebeneinander auf einem Node laufen.
 - **Ältere Images.** Wenn die Engine des Images diese Familie nicht enthält, stoppt das Setup und die Instanzkarte fordert zur Aktualisierung des Images auf.
 
-<a id="limits-and-behaviour"></a>
 ## Inkling-2-Mini
 
 Strata führt Inkling-2-Mini von Thinking Machines (26.4B-A3.4B) mit einer eigenen Engine aus (`strata-inkling`, in `shapes/inkling2` des Images). Jede Größe ist eine Datei, die wie bei Qwen3.6-35B-A3B unter ihrem veröffentlichten Namen gemountet wird. llamaMan listet die Größen, die das `setup.py` des Images listet (`INKLING_FAMILIES`):
@@ -84,8 +83,54 @@ Eine Größe im **Models**-Katalog herunterladen und dann aus der Modellbiblioth
 - **Kontext:** bis zu 1M Tokens (Menü des Setups: 8K-256K).
 - **Bilder:** Das Setup lädt den Reader `Inkling-2-Mini-Vision.strata` (0.64 GB) beim ersten Mal mit aktivierten Bildern ins Daten-Volume. Unsloths `mmproj`-Dateien sind llama.cpp-Projektoren, die Stratas Engine nicht lesen kann.
 - **Drafting ist bei den GGUF-Größen aus.** llamaMan lädt nur die Modelldatei herunter, und das Setup draftet nur, wenn eine DSpark-Drafter-Datei daneben liegt. Die `.strata`-Builds tragen ihren Drafter in der Datei.
-- KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet. Hy4-Flash, Stratas andere eigene Engine, ist nicht gelistet: Jeder seiner Builds braucht zusätzlich eine gemeinsame Engram-Datei.
+- KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet.
 
+## Qwen4-35B-A3B
+
+Strata führt Qwens Qwen4-35B-A3B auf einer eigenen Engine aus (`strata-q4-lite`, ab Strata 0.2.26). llamaMan listet die Builds, die die `setup.py` des Images listet (`QWEN4_FAMILIES`):
+
+| Build | Für | Download | RAM |
+|---|---|---|---|
+| `Compact` | eine 12-16-GB-Karte | 23.5 GB | 24 GB |
+| `Balanced` | eine 24-GB-Karte | 34.7 GB | 35 GB |
+| `Ultra` | eine Karte ab 32 GB | 40.1 GB | 40 GB |
+
+Jeder Build ist eine `.strata`-Datei, und das Setup liest auch die Dateien daneben: die PLE-Tabelle (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11,5 GB), den MTP-Sidecar, die Loop-Datei und den Tokenizer. Der Download eines Builds aus dem **Models**-Katalog holt sie alle als einen Download nach `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` (die Downloadgrößen oben enthalten sie), und llamaMan mountet diesen Ordner. Die PLE-Tabelle erscheint nicht in der Modellbibliothek. Eine Build-Datei, deren Ordner eine davon fehlt, wird beim Launch abgelehnt. Clients sprechen es als `strata/qwen4-35b-a3b-<build>` oder `qwen4-35b-a3b-<build>` an.
+
+- **Thinking Effort** (`strata_effort`): off / low / high / x-high, Standard high. Ein Request kann trotzdem eine andere Stufe anfordern.
+- **MTP Drafting** (`strata_mtp`): auto (die Engine entscheidet nach der Karte), on oder off.
+- **Loop** (`strata_loop`): standardmäßig aus. Das Modell durchläuft jedes Wort zweimal: langsamer, aber bessere Antworten mit viel weniger Nachdenken. MTP ist aus, solange Loop an ist.
+- Eine Änderung einer dieser drei Einstellungen führt das Setup erneut aus. Jede hat außerdem **Image default**, den Standard im Formular: llamaMan übergibt kein Flag, und das Setup des Images wählt (die hier genannten Standards).
+- **Ein Request gleichzeitig.** **Kontext:** bis 512K Token.
+- **Bilder sind aus.** Die Engine liest mit den `.strata`-Builds noch keine Bilder.
+- **Unsloths GGUF-Builds** (`UD-Q4_K_XL` 36,2 GB, `UD-IQ4_XS` 32,0 GB, `UD-IQ3_XXS` 28,7 GB, jeweils beide Shards) lassen sich aus dem Katalog herunterladen oder aus der Bibliothek starten. Beim ersten Launch bereitet das Setup sie für die Engine vor und schreibt etwa 20-27 GB (eine Trunk-Ansicht, ein Pack und den MTP-Drafter, den es aus Qwens Repo holt) nach `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, sodass spätere Launches sie wiederverwenden. Eigene Dateien werden nur geprüft, nie verändert. Kontext bis 1M Token; kein Loop (seine Datei ist nicht in Unsloths Repo).
+- **Noch nicht gelistet:** die Q8_0-PLE-Tabelle. Das llamaMan-Log nennt die Familien, die ein Image listet und llamaMan nicht unterstützt.
+- KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet.
+
+<a id="hy4-flash-and-ling-32-air"></a>
+## Hy4-Flash und Ling-3.2-Air
+
+Strata führt Tencents Hy4-Flash (220B-A12B) und inclusionAIs Ling-3.2-Air (104B-A7.4B) auf eigenen Engines aus. llamaMan listet die Builds, die die `setup.py` des Images listet (`HY4_FAMILIES`, `LING32_FAMILIES`):
+
+| Modell | Build | Download |
+|---|---|---|
+| Hy4-Flash | `SQ-64` | 129,6 GB |
+| Hy4-Flash | `SQ-96` | 157,2 GB |
+| Hy4-Flash | `SQ-128` | 181,2 GB |
+| Ling-3.2-Air | `SQ-96` | 88,7 GB |
+
+Jede Familie hält ihre Builds in einem Ordner, `MODELS_DIR/strata/hy4-flash/` bzw. `MODELS_DIR/strata/ling-3.2-air/`, und llamaMan mountet diesen Ordner. Clients sprechen sie als `strata/hy4-flash-<build>` und `strata/ling-3.2-air-SQ-96` an.
+
+- **Hy4-Flash** liest beim Antworten zusätzlich die 67,6 GB große Engram-Datei (`Hy4-Flash-Engram-Q8.strata`) von der SSD, die alle Builds teilen. Der erste heruntergeladene Build holt sie (die Größen oben enthalten sie); ein späterer Build behält sie. Zwei Builds können nicht gleichzeitig herunterladen, da beide sie schreiben würden. Kontext bis 128K Token. Bilder sind aus (die Engine liest noch keine Bilder). AngelSlims GGUF-Builds sind nicht gelistet.
+- Die Modelldatei von **Ling-3.2-Air** liegt auf Hugging Face in zwei Teilen. Der Download holt einen Teil nach dem anderen, hängt ihn an die Datei an und löscht ihn, sodass die Platte in der Spitze etwa 130 GB braucht. Der MTP-Sidecar und die Vision-Datei kommen mit. Kontext bis 256K Token; Bilder funktionieren (`strata_vision`).
+  - **Thinking** (`strata_thinking`): standardmäßig aus. Ein Request kann trotzdem das Gegenteil anfordern.
+  - **MTP Drafting** (`strata_mtp`): auto (die Engine entscheidet), on oder off.
+  - **Memory Tier** (`strata_tier`): auto, A (alles im Videospeicher, eine Karte mit etwa 88 GB), B (die heißen Experten im Videospeicher, der Rest im RAM) oder C (ein Teil im RAM, der Rest von der SSD gelesen, langsam).
+  - Eine Änderung einer dieser drei Einstellungen führt das Setup erneut aus. Jede hat außerdem **Image default**, den Standard im Formular: llamaMan übergibt kein Flag, und das Setup des Images wählt (die hier genannten Standards).
+- **Ein Request gleichzeitig.** Die Engram-, MTP- und Vision-Dateien erscheinen nicht in der Modellbibliothek, und ein Build, dessen Ordner eine davon fehlt, wird beim Launch abgelehnt.
+- KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet.
+
+<a id="limits-and-behaviour"></a>
 ## Grenzen und Verhalten
 
 - **Nur ein Request gleichzeitig** (außer bei [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) und [Inkling-2-Mini](#inkling-2-mini)). Max Concurrent ist auf 1 erzwungen; weitere Requests warten in llamaMans Gate (Max Queue Depth, dann 429).

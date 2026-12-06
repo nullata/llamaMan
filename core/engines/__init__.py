@@ -90,6 +90,12 @@ def file_engine_models(path: str) -> dict:
     return out
 
 
+def is_companion_file(path: str | None) -> bool:
+    """A file an engine reads beside one of its models but that is no model
+    itself (Qwen4-35B-A3B's PLE table is a GGUF llama.cpp can't run)."""
+    return bool(path) and any(eng.is_companion_file(path) for eng in ENGINES.values())
+
+
 def file_only_engine(path: str | None) -> str | None:
     """The engine that must run this local file because llama.cpp can't read
     it: a file that is neither a GGUF nor a model folder (Strata's .strata
