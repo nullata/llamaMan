@@ -329,6 +329,7 @@ function _rawModelSets() {
   (cs.nodes || []).forEach(n => {
     if (n.node_id === target) return;
     ((n.snapshot && n.snapshot.models) || []).forEach(m => {
+      if (m.archived) return;   // restored on its own node, never pulled from it
       const key = m.name.toLowerCase();
       if (presentKeys.has(key)) return;
       if (!ghostMap[key]) ghostMap[key] = { ...m, _onNodes: [] };

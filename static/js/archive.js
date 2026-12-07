@@ -4,19 +4,30 @@
 // Model archive (core/archive.py): Archive / Restore buttons in the model
 // library and the moves' progress in the Downloads panel.
 //
-// Only shown when the node has ARCHIVE_DIR set. Moves are this node's: the
-// archive volume is mounted on it, so in cluster mode the buttons appear for
-// the local node's library (the Target node being this node).
+// Only shown when the node has ARCHIVE_DIR set. A move runs on the node that
+// holds the model (its archive volume is mounted there): in cluster mode the
+// buttons act on the node picked in the library's node picker, through the
+// cluster proxy, and every node's moves show in the Downloads panel.
 // -------------------------------------------------------------------------
 
 let archiveState = { enabled: false, available: false, reason: '', jobs: [] };
-let _archiveJobStatus = {};   // job id -> last seen status (to refresh models on completion)
+let _archiveJobStatus = {};   // node:job id -> last seen status (to refresh models on completion)
 
-function _archiveLocalTarget() {
+// The node the library is showing (the picker), or null for this node.
+function _archiveNode() {
   const cs = window.clusterState;
-  if (!(cs && cs.enabled)) return true;
+  if (!(cs && cs.enabled)) return null;
   const target = (typeof getLaunchNode === 'function') ? getLaunchNode() : null;
-  return !target || target === cs.self_id;
+  return target && target !== cs.self_id ? target : null;
+}
+
+// That node's archive state: this node's from /api/archive, a peer's from its
+// cluster snapshot (a peer too old to publish one has no archive buttons).
+function archiveStateFor(nodeId) {
+  if (!nodeId) return archiveState;
+  const n = ((window.clusterState || {}).nodes || []).find(x => x.node_id === nodeId);
+  return (n && n.online !== false && n.snapshot && n.snapshot.archive)
+    || { enabled: false, available: false, reason: '', jobs: [] };
 }
 
 function _relUnder(path, base) {
@@ -25,7 +36,7 @@ function _relUnder(path, base) {
 
 // The queued/moving job that covers this model (archive side or restore side).
 function archiveJobFor(m) {
-  for (const job of archiveState.jobs || []) {
+  for (const job of archiveStateFor(_archiveNode()).jobs || []) {
     if (job.status !== 'queued' && job.status !== 'moving') continue;
     for (const base of [job.src_base, job.dst_base]) {
       const rel = _relUnder(m.path, base);
@@ -37,7 +48,8 @@ function archiveJobFor(m) {
 }
 
 function archiveButtonHtml(m) {
-  if (!archiveState.enabled || m.engine || !_archiveLocalTarget()) return '';
+  const st = archiveStateFor(_archiveNode());
+  if (!st.enabled || m.engine) return '';
   const job = archiveJobFor(m);
   if (job) {
     const verb = job.kind === 'archive' ? 'Archiving' : 'Restoring';
@@ -46,22 +58,29 @@ function archiveButtonHtml(m) {
   if (m.archived) {
     return `<button class="btn-restore-model" title="Restore to the models volume"><i class="fa-solid fa-box-open"></i></button>`;
   }
-  const off = !archiveState.available;
-  const title = off ? `Archive unavailable: ${archiveState.reason}` : 'Move to the archive volume';
+  const off = !st.available;
+  const title = off ? `Archive unavailable: ${st.reason}` : 'Move to the archive volume';
   return `<button class="btn-archive-model" title="${escHtml(title)}"${off ? ' disabled' : ''}><i class="fa-solid fa-box-archive"></i></button>`;
 }
 
 async function _startArchiveMove(kind, m) {
   const url = kind === 'archive' ? '/api/archive' : '/api/archive/restore';
+  const node = _archiveNode();
   try {
-    const res = await apiFetch(url, {
+    const res = await (node ? nodeFetch(node, url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: m.path }),
-    });
+    }) : apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: m.path }),
+    }));
     const data = await readApiResponse(res);
     if (res.ok) {
       toast(`${kind === 'archive' ? 'Archiving' : 'Restoring'} ${data.name} - progress in Downloads`, 'success');
+      // A peer's move shows from its snapshot: fetch it now, not on the next poll.
+      if (node && typeof loadClusterNodes === 'function') await loadClusterNodes();
       await pollDownloads();
       renderModels();
     } else {
@@ -93,33 +112,49 @@ async function mergeArchiveJobs(map) {
   } catch (e) {
     return;
   }
+  const cs = window.clusterState;
+  const active = (jobs) => jobs.filter(j => j.status === 'queued' || j.status === 'moving').length;
   const wasEnabled = archiveState.enabled;
-  const prevActive = (archiveState.jobs || []).filter(j => j.status === 'queued' || j.status === 'moving').length;
+  const prevActive = active(archiveState.jobs || []);
   archiveState = data;
+  // This node's moves, then each peer's (from its snapshot; driven through
+  // the cluster proxy like its downloads).
+  const sources = [{ node: null, name: (cs && cs.selfName) || null, online: true, jobs: data.jobs || [] }];
+  if (cs && cs.enabled) {
+    (cs.nodes || []).forEach(n => {
+      if (n.node_id === cs.self_id) return;
+      const jobs = ((n.snapshot || {}).archive || {}).jobs || [];
+      if (jobs.length) sources.push({ node: n.node_id, name: n.node_name, online: n.online, jobs });
+    });
+  }
   let finished = false;
-  (data.jobs || []).forEach(job => {
-    const prev = _archiveJobStatus[job.id];
+  sources.forEach(src => src.jobs.forEach(job => {
+    const key = `${src.node || ''}:${job.id}`;
+    const prev = _archiveJobStatus[key];
     if (prev && prev !== job.status && !['queued', 'moving'].includes(job.status)) {
       finished = true;
+      const where = src.node && src.name ? ` on ${src.name}` : '';
       if (job.status === 'completed') {
-        toast(`${job.kind === 'archive' ? 'Archived' : 'Restored'} ${job.name}`
+        toast(`${job.kind === 'archive' ? 'Archived' : 'Restored'} ${job.name}${where}`
           + (job.warning ? ` (${job.warning})` : ''), job.warning ? 'info' : 'success');
       } else if (job.status === 'failed') {
-        toast(`${job.kind === 'archive' ? 'Archive' : 'Restore'} of ${job.name} failed: ${job.error}`, 'error');
+        toast(`${job.kind === 'archive' ? 'Archive' : 'Restore'} of ${job.name}${where} failed: ${job.error}`, 'error');
       }
     }
-    _archiveJobStatus[job.id] = job.status;
-    const cs = window.clusterState;
-    map[`arch-${job.id}`] = {
+    _archiveJobStatus[key] = job.status;
+    map[`arch-${src.node || 'self'}-${job.id}`] = {
       ...job,
-      id: `arch-${job.id}`,
+      id: `arch-${src.node || 'self'}-${job.id}`,
       job_id: job.id,
       _archive: true,
+      _remote: !!src.node,
+      _node_id: src.node || (cs && cs.self_id) || null,
+      _node_online: src.online,
       started_at: job.created_at,
-      _node_name: (cs && cs.selfName) || null,
+      _node_name: src.name,
     };
-  });
-  const nowActive = (data.jobs || []).filter(j => j.status === 'queued' || j.status === 'moving').length;
+  }));
+  const nowActive = active(data.jobs || []);
   if (finished) {
     if (typeof loadModels === 'function') loadModels();
   } else if (wasEnabled !== data.enabled || prevActive !== nowActive) {
@@ -187,6 +222,7 @@ function updateArchiveItem(item, job) {
     const b = document.createElement('button');
     b.className = cls;
     b.dataset.job = job.job_id;
+    if (job._remote) b.dataset.node = job._node_id;
     b.innerHTML = html;
     actions.appendChild(b);
   };
@@ -201,18 +237,20 @@ function bindArchiveItemButtons(panel) {
   panel.querySelectorAll('.btn-arch-cancel').forEach(btn => {
     btn.addEventListener('click', async () => {
       const ok = await showConfirm('Cancel move', 'Stop this move? The model stays where it was and the partial copy is deleted.');
-      if (ok) await _archiveJobAction(btn.dataset.job, 'Move cancelled');
+      if (ok) await _archiveJobAction(btn.dataset.job, 'Move cancelled', btn.dataset.node);
     });
   });
   panel.querySelectorAll('.btn-arch-remove').forEach(btn => {
-    btn.addEventListener('click', () => _archiveJobAction(btn.dataset.job, 'Removed from the list'));
+    btn.addEventListener('click', () => _archiveJobAction(btn.dataset.job, 'Removed from the list', btn.dataset.node));
   });
 }
 
-async function _archiveJobAction(jobId, msg) {
+async function _archiveJobAction(jobId, msg, nodeId) {
+  const path = `/api/archive/jobs/${encodeURIComponent(jobId)}`;
   try {
-    const res = await apiFetch(`/api/archive/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+    const res = await (nodeId ? nodeFetch(nodeId, path, { method: 'DELETE' }) : apiFetch(path, { method: 'DELETE' }));
     if (res.ok) toast(msg, 'info');
+    if (nodeId && typeof loadClusterNodes === 'function') await loadClusterNodes();
     await pollDownloads();
   } catch (e) {
     toast('Error: ' + e.message, 'error');

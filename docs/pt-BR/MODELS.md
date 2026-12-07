@@ -125,7 +125,7 @@ Só isso: um volume montado em `/archive` ativa o recurso (defina `ARCHIVE_DIR` 
 - **Uma movimentação por vez.**
 - **Recusado** enquanto uma instância usa o modelo (incluindo uma dormindo, ou como modelo draft / mmproj, ou uma instância Strata usando os shards), enquanto um download escreve nele, ou quando o nome de destino já existe. Lançar ou deletar um modelo que está sendo movido também é recusado.
 
-**Limites.** Os jobs de movimentação vivem em memória: depois de um restart do llamaMan a lista fica vazia, e uma movimentação interrompida precisa ser recomeçada (nada é perdido). No modo de cluster cada node arquiva para o seu próprio volume, e os botões aparecem para o node que você está navegando.
+**Limites.** Os jobs de movimentação vivem em memória: depois de um restart do llamaMan a lista fica vazia, e uma movimentação interrompida precisa ser recomeçada (nada é perdido). No modo de cluster cada node arquiva para o seu próprio volume, e os botões aparecem para o node que você está navegando. A movimentação roda nesse node, e o progresso aparece em Downloads com o nome do node. Um node mostra os botões aos seus peers quando roda a versão 2.4.7.1 ou posterior.
 
 <a id="model-backup-and-restore"></a>
 ## Backup e restauração de modelos

@@ -352,13 +352,15 @@ document.addEventListener('click', async (e) => {
   else if (act === 'remove') runDownloadAction(btn, () => removeDownload(id, node));
   else if (act === 'use' && typeof openInstanceConfig === 'function') openInstanceConfig(btn.dataset.path, node);
   else if (act === 'arch-cancel' || act === 'arch-remove') {
-    const job = (downloads[id] || {}).job_id;
+    const item = downloads[id] || {};
+    const job = item.job_id;
     if (!job) return;
+    const jobNode = item._remote ? node : undefined;   // a peer's move goes through the cluster proxy
     if (act === 'arch-cancel') {
       const ok = await showConfirm('Cancel move', 'Stop this move? The model stays where it was and the partial copy is deleted.');
-      if (ok) await _archiveJobAction(job, 'Move cancelled');
+      if (ok) await _archiveJobAction(job, 'Move cancelled', jobNode);
     } else {
-      await _archiveJobAction(job, 'Removed from the list');
+      await _archiveJobAction(job, 'Removed from the list', jobNode);
     }
   }
 });

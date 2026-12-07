@@ -125,7 +125,7 @@ Das genügt: Ein unter `/archive` gemountetes Volume schaltet die Funktion ein (
 - **Nur eine Verschiebung gleichzeitig.**
 - **Abgelehnt**, während eine Instanz das Modell nutzt (einschließlich einer schlafenden, oder als Draft-Modell / mmproj, oder einer Strata-Instanz, die die Shards nutzt), während ein Download hineinschreibt, oder wenn der Zielname bereits existiert. Auch das Starten oder Löschen eines Modells, das gerade verschoben wird, wird abgelehnt.
 
-**Grenzen.** Move-Jobs leben im Speicher: Nach einem llamaMan-Neustart ist die Liste leer, und eine unterbrochene Verschiebung muss neu gestartet werden (nichts geht verloren). Im Cluster-Modus archiviert jeder Node auf sein eigenes Volume, und die Buttons erscheinen für den Node, den Sie gerade durchsuchen.
+**Grenzen.** Move-Jobs leben im Speicher: Nach einem llamaMan-Neustart ist die Liste leer, und eine unterbrochene Verschiebung muss neu gestartet werden (nichts geht verloren). Im Cluster-Modus archiviert jeder Node auf sein eigenes Volume, und die Buttons erscheinen für den Node, den Sie gerade durchsuchen. Die Verschiebung läuft auf diesem Node, und ihr Fortschritt erscheint in Downloads unter dem Namen des Nodes. Ein Node zeigt seinen Peers die Buttons, sobald er 2.4.7.1 oder neuer ausführt.
 
 <a id="model-backup-and-restore"></a>
 ## Modell-Backup und -Wiederherstellung

@@ -324,11 +324,12 @@
       foot = `<button type="button" class="btn btn-primary" data-lib-act="restore"><i class="fa-solid fa-box-open"></i> Restore to the models volume</button>
         <span class="lib-foot-spacer"></span>`;
     } else {
-      const canArchive = typeof archiveState === 'object' && archiveState.enabled && !m.engine;
-      const archiveOff = canArchive && !archiveState.available;
+      const arch = typeof archiveStateFor === 'function' ? archiveStateFor(_archiveNode()) : {};
+      const canArchive = arch.enabled && !m.engine;
+      const archiveOff = canArchive && !arch.available;
       foot = `<button type="button" class="btn btn-primary" data-lib-act="launch"><i class="fa-solid fa-rocket"></i> Open in launcher</button>
         <span class="lib-foot-spacer"></span>
-        ${canArchive ? `<button type="button" class="btn btn-secondary" data-lib-act="archive"${archiveOff ? ` disabled title="${esc(archiveState.reason || 'Archive unavailable')}"` : ''}><i class="fa-solid fa-box-archive"></i> Archive</button>` : ''}
+        ${canArchive ? `<button type="button" class="btn btn-secondary" data-lib-act="archive"${archiveOff ? ` disabled title="${esc(arch.reason || 'Archive unavailable')}"` : ''}><i class="fa-solid fa-box-archive"></i> Archive</button>` : ''}
         <button type="button" class="btn btn-danger" data-lib-act="delete"><i class="fa-solid fa-trash"></i> Delete</button>`;
     }
     $('lib-drawer-foot').innerHTML = foot;
