@@ -1,3 +1,15 @@
+## [2.4.7.1] - 2026-12-07
+
+### Fixed
+- **A model on another node can be archived and restored from this one.** With the library's node picker on another node, Archive and Restore used to send the request to the node you were logged into, which refused with "… does not exist". They now go to the node you are browsing, like Delete does. That node's archived models are listed so you can restore them, and its moves show in Downloads under its name, with Cancel and Remove working through it.
+
+### Notes
+- No storage-format or migration changes.
+- A node shows the archive buttons to other nodes only once it runs 2.4.7.1 or later. Until then the buttons are hidden for it.
+- Archived models on other nodes are never offered for launch, download or request routing.
+- **Not tested on two real nodes yet.**
+
+
 ## [2.4.7] - 2026-12-07
 
 ### Fixed
