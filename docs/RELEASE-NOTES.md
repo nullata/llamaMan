@@ -1,3 +1,18 @@
+## [2.4.7] - 2026-12-07
+
+### Fixed
+- **A split GGUF can be downloaded when the repo doesn't have all its parts.** Some repos keep one part elsewhere. ISTA-DASLab's Qwen4-35B-A3B builds, for example, ship only file 1 of 2, and file 2 is an n-gram (PLE) table that every build shares, stored in `ngram/`. The download used to fail with "Missing multipart shard in repo". It now fetches the parts the repo has and warns which are missing. #154
+
+### Added
+- **PLE tables are marked in the model library.** A GGUF with "ngram" or "ple" in its name, or in an `ngram/` or `ple/` folder, is shown as a **PLE table**. It isn't offered as a model to launch, pair with a projector or advertise to other nodes. Its details panel shows the `--ple <path>` line to put in the model's **Extra Args**. #154
+
+### Notes
+- No storage-format or migration changes.
+- Loading a PLE table with `--ple` needs a llama.cpp image from November 9, 2026 or later. The default `server-cuda` image picks it up on the next pull.
+- PLE tables are recognised by their file or folder name only.
+- **Not tested end to end:** downloading the ISTA repo and launching it with `--ple`.
+
+
 ## [2.4.6] - 2026-12-06
 
 ### Added
