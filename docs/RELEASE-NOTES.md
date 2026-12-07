@@ -7,7 +7,6 @@
 - No storage-format or migration changes.
 - A node shows the archive buttons to other nodes only once it runs 2.4.7.1 or later. Until then the buttons are hidden for it.
 - Archived models on other nodes are never offered for launch, download or request routing.
-- **Not tested on two real nodes yet.**
 
 
 ## [2.4.7] - 2026-12-07
