@@ -289,6 +289,17 @@ def _worker() -> None:
             with jobs_lock:
                 job["finished_at"] = time.time()
                 job["speed"] = 0.0
+            _publish_models()
+
+
+def _publish_models() -> None:
+    """Peers read this node's models from its cluster snapshot: republish now
+    so a finished move shows on them without waiting for the cache to expire."""
+    try:
+        from api.cluster import refresh_local_models_snapshot
+        refresh_local_models_snapshot()
+    except Exception as e:
+        logger.debug("archive: snapshot refresh failed: %s", e)
 
 
 # ---------------------------------------------------------------------------

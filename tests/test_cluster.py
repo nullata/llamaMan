@@ -179,8 +179,10 @@ class SnapshotAndOnlineTests(unittest.TestCase):
                 downloads.update(saved_d)
         # "kb" added in 2.1 (docs/kb-mcp-plan.md §6.5): a capability
         # advertisement every consumer treats as opaque (mixed-version safe).
+        # "archive" added in 2.4.7.1: the node's archive volume and moves, so a
+        # peer's UI can archive and restore its models.
         self.assertEqual(set(snap), {"system", "gpus", "instances", "downloads",
-                                     "models", "kb", "updated_at"})
+                                     "models", "archive", "kb", "updated_at"})
         self.assertEqual(snap["instances"], [])
         self.assertIsInstance(snap["gpus"], list)
         self.assertIsInstance(snap["models"], list)

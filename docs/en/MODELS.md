@@ -115,7 +115,7 @@ That's all: a volume mounted at `/archive` turns the feature on (set `ARCHIVE_DI
 - **One move at a time.**
 - **Refused** while an instance uses the model (including a sleeping one, or as a draft model / mmproj, or a Strata instance using the shards), while a download writes into it, or when the destination name already exists. Launching or deleting a model that is being moved is refused too.
 
-**Limits.** Move jobs live in memory: after a llamaMan restart the list is empty, and a move that was interrupted must be started again (nothing is lost). In cluster mode each node archives to its own volume, and the buttons show for the node you are browsing.
+**Limits.** Move jobs live in memory: after a llamaMan restart the list is empty, and a move that was interrupted must be started again (nothing is lost). In cluster mode each node archives to its own volume, and the buttons show for the node you are browsing. The move runs on that node, and its progress shows in Downloads under the node's name. A node shows the buttons to its peers once it runs 2.4.7.1 or later.
 
 ## Model Backup and Restore
 

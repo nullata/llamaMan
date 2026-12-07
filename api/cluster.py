@@ -65,7 +65,8 @@ def _local_models_snapshot() -> list[dict]:
         from api.models import discover_models, attach_model_sources
         from core.model_sources import get_model_sources
         from config import MODELS_DIR
-        models = discover_models(MODELS_DIR)
+        from api.archive import archived_models
+        models = discover_models(MODELS_DIR) + archived_models()
         models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
         from core.mmproj_pairing import attach_mmproj_pairs
         models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
@@ -82,7 +83,9 @@ def _local_models_snapshot() -> list[dict]:
             # unknown model-entry keys are opaque to older peers.
             if m.get("engine_models"):
                 entry["engine_models"] = m["engine_models"]
-            for key in ("is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths"):
+            # Archived ones too, so a peer's UI can restore them (and never
+            # launches or routes to them).
+            for key in ("archived", "restore_path", "is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths"):
                 if key in m:
                     entry[key] = m[key]
             compact.append(entry)
@@ -157,9 +160,20 @@ def build_local_snapshot() -> dict:
         "instances": inst_list,
         "downloads": dl_list,
         "models": _local_models_snapshot(),
+        "archive": _archive_snapshot(),
         "kb": kb_info,
         "updated_at": now_iso(),
     }
+
+
+def _archive_snapshot() -> dict:
+    """This node's archive volume and moves, so a peer's UI can archive and
+    restore this node's models through the cluster proxy."""
+    try:
+        from core import archive
+        return {**archive.status(), "jobs": archive.list_jobs()}
+    except Exception:
+        return {"enabled": False, "available": False, "reason": "", "jobs": []}
 
 
 def publish_cluster_heartbeat() -> None:

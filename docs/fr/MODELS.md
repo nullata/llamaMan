@@ -125,7 +125,7 @@ C'est tout : un volume monté sur `/archive` active la fonction (définissez `AR
 - **Un déplacement à la fois.**
 - **Refusé** pendant qu'une instance utilise le modèle (y compris une endormie, ou comme modèle draft / mmproj, ou une instance Strata utilisant les shards), pendant qu'un téléchargement y écrit, ou quand le nom de destination existe déjà. Lancer ou supprimer un modèle en cours de déplacement est refusé aussi.
 
-**Limites.** Les travaux de déplacement vivent en mémoire : après un redémarrage de llamaMan la liste est vide, et un déplacement interrompu doit être relancé (rien n'est perdu). En mode cluster chaque node archive vers son propre volume, et les boutons s'affichent pour le node que vous parcourez.
+**Limites.** Les travaux de déplacement vivent en mémoire : après un redémarrage de llamaMan la liste est vide, et un déplacement interrompu doit être relancé (rien n'est perdu). En mode cluster chaque node archive vers son propre volume, et les boutons s'affichent pour le node que vous parcourez. Le déplacement s'exécute sur ce node, et sa progression apparaît dans Downloads sous le nom du node. Un node affiche les boutons à ses pairs dès qu'il exécute la version 2.4.7.1 ou ultérieure.
 
 <a id="model-backup-and-restore"></a>
 ## Sauvegarde et restauration des modèles

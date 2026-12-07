@@ -125,7 +125,7 @@ Eso es todo: un volumen montado en `/archive` activa la función (defina `ARCHIV
 - **Un movimiento a la vez.**
 - **Rechazado** mientras una instancia usa el modelo (incluida una dormida, o como modelo draft / mmproj, o una instancia Strata usando los shards), mientras una descarga escribe en él, o cuando el nombre de destino ya existe. Lanzar o eliminar un modelo que se está moviendo también se rechaza.
 
-**Límites.** Los trabajos de movimiento viven en memoria: tras un reinicio de llamaMan la lista está vacía, y un movimiento interrumpido debe volver a iniciarse (no se pierde nada). En modo cluster cada node archiva a su propio volumen, y los botones se muestran para el node que estás navegando.
+**Límites.** Los trabajos de movimiento viven en memoria: tras un reinicio de llamaMan la lista está vacía, y un movimiento interrumpido debe volver a iniciarse (no se pierde nada). En modo cluster cada node archiva a su propio volumen, y los botones se muestran para el node que estás navegando. El movimiento se ejecuta en ese node y su progreso aparece en Downloads con el nombre del node. Un node muestra los botones a sus peers cuando ejecuta 2.4.7.1 o posterior.
 
 <a id="model-backup-and-restore"></a>
 ## Copia de seguridad y restauración de modelos
