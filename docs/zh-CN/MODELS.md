@@ -12,6 +12,10 @@
 
 将模型以 `.gguf` 文件或包含 `config.json` 的 HuggingFace 仓库目录形式放置在 `/models` 卷下，或直接使用 UI 中的 **Download** 按钮。
 
+### 分片 GGUF 与 PLE 表
+
+选择分片 GGUF（`…-00001-of-00003.gguf`）的任意一个分片，下载都会获取它的全部分片。有些仓库把某个分片放在别处：ISTA-DASLab 的 Qwen4-35B-A3B 各版本只包含第 1/2 个文件，第 2 个文件是所有版本共用的 n-gram（PLE）表，位于 `ngram/`。此时下载会获取仓库中已有的分片，并提示缺少哪些。请同时下载该表（在单文件字段中填写其路径，例如 `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`），并在额外参数中加上 `--ple <表的路径>` 来启动模型。模型库会将此类表标记为 **PLE table**，不会把它作为独立模型提供。
+
 ### 显示名称
 
 默认情况下，模型按 GGUF 文件名主干（stem）列出。每个模型都可以设置一个友好的 **Display Name**（在启动表单中）。设置后，它就是 API 客户端在 `/api/tags` 和 `/v1/models` 上看到的 id，因此 OpenWebUI 会显示 `Qwen 2.5 14B` 而不是 `Qwen2.5-14B-Instruct-Q4_K_M`。该名称必须唯一，且不得与另一个模型的文件名或集群队列分组名称冲突。

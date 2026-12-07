@@ -14,6 +14,10 @@ Alles rund um die Modellbibliothek: Modelle hinzufügen, aktuell halten, wie der
 Modelle liegen als `.gguf`-Dateien oder HuggingFace-Repository-Verzeichnisse (mit `config.json`) unter dem `/models`-Volume, oder Sie nutzen den **Download**-Button im UI.
 
 <a id="display-name"></a>
+### Geteilte GGUFs und PLE-Tabellen
+
+Wählen Sie einen beliebigen Shard eines geteilten GGUF (`…-00001-of-00003.gguf`), und der Download holt alle seine Shards. Manche Repos legen einen Shard woanders ab: Die Qwen4-35B-A3B-Builds von ISTA-DASLab enthalten nur Datei 1 von 2, Datei 2 ist eine n-gram-(PLE-)Tabelle, die alle Builds teilen, in `ngram/`. Der Download holt dann die vorhandenen Shards und warnt, welche fehlen. Laden Sie die Tabelle ebenfalls herunter (ihren Pfad, z. B. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, im Einzeldatei-Feld) und starten Sie das Modell mit `--ple <Pfad der Tabelle>` in den zusätzlichen Argumenten. Die Bibliothek kennzeichnet eine solche Tabelle als **PLE table** und bietet sie nicht als eigenes Modell an.
+
 ### Anzeigename
 
 Modelle werden standardmäßig nach GGUF-Dateinamen-Stem gelistet. Jedes Modell kann einen freundlichen **Display Name** erhalten (im Launch-Formular). Wenn gesetzt, ist er die ID, die API-Clients auf `/api/tags` und `/v1/models` sehen, sodass OpenWebUI `Qwen 2.5 14B` statt `Qwen2.5-14B-Instruct-Q4_K_M` anzeigt. Muss eindeutig sein und darf nicht mit dem Dateinamen eines anderen Modells oder dem Namen einer Cluster-Queue-Gruppe kollidieren.

@@ -105,7 +105,7 @@ def _req(name: str) -> str:
 
 def _peer_models(node: dict) -> list[dict]:
     return [m for m in ((node.get("snapshot") or {}).get("models") or [])
-            if m.get("path") and not m.get("is_mmproj")]
+            if m.get("path") and not m.get("is_mmproj") and not m.get("is_ple")]
 
 
 def _model_answers_to(m: dict, name: str, alias_path: str) -> bool:

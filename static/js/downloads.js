@@ -72,6 +72,9 @@ if (downloadForm) downloadForm.addEventListener('submit', async (e) => {
       const dest = (typeof nodeNameById === 'function' && isClusterActive())
         ? ` on ${nodeNameById(getDownloadNode()) || 'node'}` : '';
       toast(`Download started: ${body.repo_id}${dest}`, 'success');
+      if ((data.missing_shards || []).length) {
+        toast(`Not in the repo: ${data.missing_shards.join(', ')}. The model needs it beside it or passed with --ple.`, 'info');
+      }
       closeDownloadModal();
       document.getElementById('download-form').reset();
       await pollDownloads();

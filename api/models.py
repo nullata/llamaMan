@@ -58,6 +58,18 @@ def _dir_size(path: Path) -> int:
     return total
 
 
+_PLE_RE = re.compile(r"(^|[-_.])(ple|ngram)([-_.]|$)", re.IGNORECASE)
+
+
+def is_ple_table(path: str) -> bool:
+    """A per-layer-embedding (n-gram) table: a GGUF that is a model's extra
+    shard, loaded with --ple, not a model of its own (e.g. ngram/*.gguf in
+    ISTA-DASLab's Qwen4-35B-A3B repo)."""
+    p = Path(path)
+    return p.suffix.lower() == ".gguf" and (
+        bool(_PLE_RE.search(p.stem)) or p.parent.name.lower() in ("ngram", "ple"))
+
+
 def discover_models(models_dir: str) -> list[dict]:
     found = []
     base = Path(models_dir)
@@ -81,14 +93,17 @@ def discover_models(models_dir: str) -> list[dict]:
         if is_companion_file(str(gguf_file)):
             continue
         size = gguf_file.stat().st_size
-        found.append({
+        entry = {
             "name": gguf_file.stem,
             "path": str(gguf_file),
             "type": "gguf",
             "quant": detect_quant(gguf_file.stem),
             "size_bytes": size,
             "size_display": format_size(size),
-        })
+        }
+        if is_ple_table(str(gguf_file)):
+            entry["is_ple"] = True
+        found.append(entry)
 
     # Model files only another engine reads (Strata's .strata builds of
     # Inkling-2-Mini): listed only when an engine claims the file, so its

@@ -372,7 +372,7 @@ function mmprojPairHtml(proj, models) {
     ? (proj.paired_models.length ? 'Automatic (same repository)' : 'Automatic (no match)')
     : 'Automatic';
   const targets = models
-    .filter(m => m.type === 'gguf' && !m.is_mmproj && !m.archived && !m.engine_only)
+    .filter(m => m.type === 'gguf' && !m.is_mmproj && !m.is_ple && !m.archived && !m.engine_only)
     .sort((a, b) => a.name.localeCompare(b.name));
   return `<label class="mmproj-pair">Pair with
     <select>
@@ -439,7 +439,7 @@ function renderModels() {
     `${m.name} ${getModelPrettyName(m.path)} ${m.path} ${m.quant || ''} ${m.repo_id || ''}`.toLowerCase().includes(w));
 
   const { present, ghost } = _modelSets();
-  const launchable = present.filter(m => !m.archived && !m.is_mmproj);
+  const launchable = present.filter(m => !m.archived && !m.is_mmproj && !m.is_ple);
   const shown = launchable.filter(matches);
 
   // Group by repository; groups and their quants sort favorites first.
@@ -455,7 +455,7 @@ function renderModels() {
   ordered.sort((a, b) => (a.some(m => isModelFavorited(m.path)) ? 0 : 1) - (b.some(m => isModelFavorited(m.path)) ? 0 : 1)
     || (a[0].repo_id || a[0].name).localeCompare(b[0].repo_id || b[0].name));
 
-  const ghostShown = ghost.filter(m => !m.is_mmproj && matches(m)).sort((a, b) => a.name.localeCompare(b.name));
+  const ghostShown = ghost.filter(m => !m.is_mmproj && !m.is_ple && matches(m)).sort((a, b) => a.name.localeCompare(b.name));
   if (!ordered.length && !ghostShown.length) {
     list.innerHTML = `<div id="model-empty">${launchable.length || ghost.length ? 'No matches' : 'No models yet - download one from the Models page'}</div>`;
     return;
