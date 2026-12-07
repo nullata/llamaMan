@@ -82,7 +82,7 @@ def _local_models_snapshot() -> list[dict]:
             # unknown model-entry keys are opaque to older peers.
             if m.get("engine_models"):
                 entry["engine_models"] = m["engine_models"]
-            for key in ("is_mmproj", "pairing", "pair_target", "paired_models", "mmproj_paths"):
+            for key in ("is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths"):
                 if key in m:
                     entry[key] = m[key]
             compact.append(entry)

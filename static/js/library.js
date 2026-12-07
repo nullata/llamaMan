@@ -59,6 +59,7 @@
     } else if ((m.mmproj_paths || []).length) {
       t.push('<span class="lib-tag is-vision" title="Has a paired vision projector"><i class="fa-solid fa-eye"></i> vision</span>');
     }
+    if (m.is_ple) t.push('<span class="lib-tag" title="Extra shard of a model, not a model of its own: launch the model with --ple and this file\'s path">PLE table</span>');
     if (m.engine_models && m.engine_models.strata) t.push('<span class="lib-tag is-strata">Strata</span>');
     if (m.archived) t.push('<span class="lib-tag"><i class="fa-solid fa-box-archive"></i> archived</span>');
     return t.join('');
@@ -75,6 +76,7 @@
   function capability(m) {
     if (m.is_mmproj) return (m.paired_models || []).length ? 'projector' : 'projector-unpaired';
     if ((m.mmproj_paths || []).length) return 'vision';
+    if (m.is_ple) return 'ple';
     return m.type === 'gguf' || m.engine_only ? 'text' : '';
   }
 
@@ -86,6 +88,7 @@
       return `<span class="lib-cap is-projector" title="Vision projector, paired with ${n} model${n === 1 ? '' : 's'}"><i class="fa-solid fa-diagram-project"></i> Projector</span>`;
     }
     if (c === 'projector-unpaired') return '<span class="lib-cap is-unpaired" title="Vision projector not paired with any model"><i class="fa-solid fa-diagram-project"></i> Projector <small>unpaired</small></span>';
+    if (c === 'ple') return '<span class="lib-cap" title="Per-layer embedding table, loaded with --ple"><i class="fa-solid fa-table"></i> PLE table</span>';
     if (c === 'text') return '<span class="lib-cap"><i class="fa-solid fa-align-left"></i> Text</span>';
     return '<span class="lib-dash">-</span>';
   }
@@ -97,7 +100,7 @@
       : '<span class="lib-dash">-</span>';
   }
 
-  const CAP_RANK = { text: 0, vision: 1, projector: 2, 'projector-unpaired': 3 };
+  const CAP_RANK = { text: 0, vision: 1, projector: 2, 'projector-unpaired': 3, ple: 4 };
   const SORTERS = {
     name: (a, b) => displayName(a).localeCompare(displayName(b)),
     engine: (a, b) => engines(a).join(',').localeCompare(engines(b).join(',')),
@@ -279,6 +282,10 @@
       vision = `<section class="lib-sec"><h4>Pairing</h4>
         <p class="lib-muted">Which model this projector gives image input to.</p>
         <div class="lib-pair">${mmprojPairHtml(m, sets.present || [])}</div></section>`;
+    } else if (m.is_ple && !ghost) {
+      vision = `<section class="lib-sec"><h4>PLE table</h4>
+        <p class="lib-muted">An extra shard of a model, not a model of its own. Launch the model with this in Extra Args:</p>
+        <div class="lib-mono">--ple ${esc(m.path)}</div></section>`;
     } else if ((m.mmproj_paths || []).length) {
       vision = `<section class="lib-sec"><h4>Vision projectors</h4>${m.mmproj_paths.map(p =>
         `<div class="lib-kv"><span><i class="fa-solid fa-eye"></i></span><span class="lib-mono">${esc(p.split('/').pop())}</span></div>`).join('')}</section>`;

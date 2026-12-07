@@ -14,6 +14,10 @@ Todo sobre la biblioteca de modelos: añadir modelos, mantenerlos al día, cómo
 Coloca modelos bajo el volumen `/models` como archivos `.gguf`, directorios de repositorio de HuggingFace (conteniendo `config.json`), o usa el botón **Download** de la UI.
 
 <a id="display-name"></a>
+### GGUF divididos y tablas PLE
+
+Elija cualquier fragmento de un GGUF dividido (`…-00001-of-00003.gguf`) y la descarga obtiene todos sus fragmentos. Algunos repositorios guardan un fragmento en otro lugar: las builds de Qwen4-35B-A3B de ISTA-DASLab solo incluyen el archivo 1 de 2, y el archivo 2 es una tabla n-gram (PLE) que comparten todas las builds, en `ngram/`. La descarga obtiene entonces los fragmentos que tiene el repositorio y avisa de cuáles faltan. Descargue también la tabla (su ruta, p. ej. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, en el campo de archivo único) y lance el modelo con `--ple <ruta de la tabla>` en sus argumentos adicionales. La biblioteca marca esa tabla como **PLE table** y no la ofrece como un modelo propio.
+
 ### Nombre visible
 
 Los modelos se listan por el nombre base del archivo GGUF por defecto. Cada modelo puede recibir un **Display Name** amigable (en el formulario Launch). Cuando está definido, es el id que los clientes de API ven en `/api/tags` y `/v1/models`, así que OpenWebUI muestra `Qwen 2.5 14B` en lugar de `Qwen2.5-14B-Instruct-Q4_K_M`. Debe ser único y no chocar con el nombre de archivo de otro modelo ni con un nombre de queue-group del cluster.

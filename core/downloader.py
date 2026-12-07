@@ -352,7 +352,9 @@ def resolve_filename(requested: str, repo_files: list[dict], rid: str = "") -> l
     the file is nested in a subfolder, and multipart GGUFs ("...-00001-of-00008.gguf")
     are useless without their siblings. Matches by exact path first, then by
     basename; if the resolved name is a multipart shard, expands to every shard
-    in that group so the user only has to pick one.
+    in that group so the user only has to pick one. Shards the repo doesn't
+    have are left out (missing_shards names them): some repos keep a shard
+    elsewhere, e.g. a PLE table shared by every build, loaded with --ple.
     """
     rid = rid or repo_id
     requested_norm = requested.strip().lstrip("/")
@@ -374,16 +376,24 @@ def resolve_filename(requested: str, repo_files: list[dict], rid: str = "") -> l
     if not m:
         return [match]
 
-    stem, _, total_str = m.group(1), m.group(2), m.group(3)
-    total = int(total_str)
-    shards = []
-    for i in range(1, total + 1):
-        shard_name = f"{stem}-{i:05d}-of-{total_str}.gguf"
-        shard = by_path.get(shard_name)
-        if shard is None:
-            raise RuntimeError(f"Missing multipart shard in repo: {shard_name}")
-        shards.append(shard)
-    return shards
+    return [by_path[n] for n in _shard_names(match["name"]) if n in by_path]
+
+
+def _shard_names(name: str) -> list[str]:
+    """Every shard name of the multipart group `name` belongs to ([] if none)."""
+    m = MULTIPART_RE.match(name)
+    if not m:
+        return []
+    stem, total_str = m.group(1), m.group(3)
+    return [f"{stem}-{i:05d}-of-{total_str}.gguf" for i in range(1, int(total_str) + 1)]
+
+
+def missing_shards(targets: list[dict], repo_files: list[dict]) -> list[str]:
+    """The shards of the resolved multipart group that the repo doesn't have."""
+    if not targets:
+        return []
+    listed = {f["name"] for f in repo_files}
+    return [n for n in _shard_names(targets[0]["name"]) if n not in listed]
 
 
 def main():
@@ -411,6 +421,9 @@ def main():
             targets = [by_path0[p] for p in joins[filename]]
         else:
             targets = resolve_filename(filename, all_files) if filename else all_files
+            for name in (missing_shards(targets, all_files) if filename else ()):
+                print(f"Warning: {name} is not in {repo_id}; the model needs it beside it "
+                      "or passed with --ple", flush=True)
         if extra_files:
             by_path = {f["name"]: f for f in all_files}
             absent = [f for f in extra_files if f not in by_path]

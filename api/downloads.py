@@ -12,7 +12,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from api.settings import get_hf_token_secret
 from config import DATA_DIR, LOGS_DIR, MODELS_DIR, logger
-from core.downloader import MULTIPART_RE, list_repo_files, resolve_filename
+from core.downloader import MULTIPART_RE, list_repo_files, missing_shards, resolve_filename
 from core.helpers import cleanup_download_files, kill_instance_process, public_dict, read_log_file, stream_log_file
 from core.model_sources import record_model_sha, record_model_source
 from core.state import downloads, downloads_lock, save_state
@@ -311,6 +311,7 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     `joins` names files the repo holds split byte-wise: {file: [its parts]},
     the parts being among the requested files; the downloader joins them."""
     extra_files = [str(f).strip().lstrip("/") for f in (extra_files or ()) if str(f).strip()]
+    absent_shards: list[str] = []
     if filename:
         try:
             if revision:
@@ -331,6 +332,7 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
                 targets = resolve_filename(filename, repo_files, rid=repo_id)
             except RuntimeError as e:
                 return None, str(e), 400
+            absent_shards = missing_shards(targets, repo_files)
             # Canonical name: shard 1 for multipart, full repo path for nested basenames.
             filename = targets[0]["name"]
         absent = [f for f in extra_files if f not in listed]
@@ -415,6 +417,9 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         dl["extra_files"] = extra_files
     if joins:
         dl["joins"] = joins
+    if absent_shards:
+        # Shards the repo keeps elsewhere (a PLE table): the UI warns.
+        dl["missing_shards"] = absent_shards
     if kept:
         dl["kept_files"] = kept
     if extra:

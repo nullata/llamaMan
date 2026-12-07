@@ -10,6 +10,10 @@ Everything about the model library: adding models, keeping them current, how the
 
 Place models under the `/models` volume as `.gguf` files, HuggingFace repo directories (containing `config.json`), or use the **Download** button in the UI.
 
+### Split GGUFs and PLE tables
+
+Pick any shard of a split GGUF (`…-00001-of-00003.gguf`) and the download fetches every shard of it. Some repos keep a shard elsewhere: ISTA-DASLab's Qwen4-35B-A3B builds ship only file 1 of 2, and file 2 is an n-gram (PLE) table that every build shares, in `ngram/`. The download then fetches the shards the repo has and warns which are missing. Download the table too (its path, e.g. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, in the single-file field) and launch the model with `--ple <the table's path>` in **Extra Args**. The library marks such a table **PLE table** and doesn't offer it as a model of its own.
+
 ### Display Name
 
 Models are listed by GGUF filename stem by default. Each model can be given a friendly **Display Name** (in the Launch form). When set it's the id API clients see on `/api/tags` and `/v1/models`, so OpenWebUI shows `Qwen 2.5 14B` instead of `Qwen2.5-14B-Instruct-Q4_K_M`. Must be unique and not clash with another model's filename or a cluster queue-group name.
