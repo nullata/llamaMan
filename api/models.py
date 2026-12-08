@@ -420,7 +420,8 @@ def api_models():
     models = list_models(MODELS_DIR) + archived_models()
     models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
     models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
-    return jsonify(models)
+    from core.ple_pairing import attach_ple_pairs
+    return jsonify(attach_ple_pairs(models))
 
 
 def _resolve_model_arg(model_path: str) -> tuple[str, str | None, int]:

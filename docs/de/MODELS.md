@@ -16,7 +16,7 @@ Modelle liegen als `.gguf`-Dateien oder HuggingFace-Repository-Verzeichnisse (mi
 <a id="display-name"></a>
 ### Geteilte GGUFs und PLE-Tabellen
 
-Wählen Sie einen beliebigen Shard eines geteilten GGUF (`…-00001-of-00003.gguf`), und der Download holt alle seine Shards. Manche Repos legen einen Shard woanders ab: Die Qwen4-35B-A3B-Builds von ISTA-DASLab enthalten nur Datei 1 von 2, Datei 2 ist eine n-gram-(PLE-)Tabelle, die alle Builds teilen, in `ngram/`. Der Download holt dann die vorhandenen Shards und warnt, welche fehlen. Laden Sie die Tabelle ebenfalls herunter (ihren Pfad, z. B. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, im Einzeldatei-Feld) und starten Sie das Modell mit `--ple <Pfad der Tabelle>` in den zusätzlichen Argumenten. Die Bibliothek kennzeichnet eine solche Tabelle als **PLE table** und bietet sie nicht als eigenes Modell an.
+Wählen Sie einen beliebigen Shard eines geteilten GGUF (`…-00001-of-00003.gguf`), und der Download holt alle seine Shards. Manche Repos legen einen Shard woanders ab: Die Qwen4-35B-A3B-Builds von ISTA-DASLab enthalten nur Datei 1 von 2, Datei 2 ist eine n-gram-(PLE-)Tabelle, die alle Builds teilen, in `ngram/`. Der Download holt dann die vorhandenen Shards und warnt, welche fehlen. Laden Sie die Tabelle ebenfalls herunter (ihren Pfad, z. B. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, im Einzeldatei-Feld). Ein Modell, dem ein Teil fehlt, wird dann ohne weitere Einstellung mit `--ple` und einer Tabelle aus demselben Repo gestartet (BF16 zuerst); die Modelldetails in der Bibliothek nennen die Tabelle. Ein eigenes `--ple` oder `--shard` in **Extra Args** hat Vorrang. Die Bibliothek kennzeichnet eine solche Tabelle als **PLE table** und bietet sie nicht als eigenes Modell an.
 
 ### Anzeigename
 

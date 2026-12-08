@@ -70,6 +70,8 @@ def _local_models_snapshot() -> list[dict]:
         models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
         from core.mmproj_pairing import attach_mmproj_pairs
         models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
+        from core.ple_pairing import attach_ple_pairs
+        models = attach_ple_pairs(models)
         compact = []
         for m in models:
             entry = {
@@ -85,7 +87,7 @@ def _local_models_snapshot() -> list[dict]:
                 entry["engine_models"] = m["engine_models"]
             # Archived ones too, so a peer's UI can restore them (and never
             # launches or routes to them).
-            for key in ("archived", "restore_path", "is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths"):
+            for key in ("archived", "restore_path", "is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths", "ple_path", "missing_parts"):
                 if key in m:
                     entry[key] = m[key]
             compact.append(entry)
