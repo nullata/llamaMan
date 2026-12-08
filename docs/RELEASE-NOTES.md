@@ -7,7 +7,6 @@
 - No storage-format or migration changes.
 - Keep the model's original `…-00001-of-00002.gguf` name: llama.cpp refuses a renamed first part even with `--ple`.
 - Strata doesn't run ISTA-DASLab's Qwen4-35B-A3B builds; use llama.cpp.
-- **Not yet tested with a real launch.**
 
 
 ## [2.4.7.1] - 2026-12-07
