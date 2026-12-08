@@ -12,7 +12,7 @@ Place models under the `/models` volume as `.gguf` files, HuggingFace repo direc
 
 ### Split GGUFs and PLE tables
 
-Pick any shard of a split GGUF (`…-00001-of-00003.gguf`) and the download fetches every shard of it. Some repos keep a shard elsewhere: ISTA-DASLab's Qwen4-35B-A3B builds ship only file 1 of 2, and file 2 is an n-gram (PLE) table that every build shares, in `ngram/`. The download then fetches the shards the repo has and warns which are missing. Download the table too (its path, e.g. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, in the single-file field) and launch the model with `--ple <the table's path>` in **Extra Args**. The library marks such a table **PLE table** and doesn't offer it as a model of its own.
+Pick any shard of a split GGUF (`…-00001-of-00003.gguf`) and the download fetches every shard of it. Some repos keep a shard elsewhere: ISTA-DASLab's Qwen4-35B-A3B builds ship only file 1 of 2, and file 2 is an n-gram (PLE) table that every build shares, in `ngram/`. The download then fetches the shards the repo has and warns which are missing. Download the table too (its path, e.g. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, in the single-file field). A model missing a part then gets a table downloaded from the same repository (BF16 first) in the launch form's **PLE Table** field, passed with `--ple`; change or clear the field to choose another table or none. The model's details in the library name the table. Your own `--ple` or `--shard` in **Extra Args** wins. The library marks such a table **PLE table** and doesn't offer it as a model of its own.
 
 ### Display Name
 

@@ -442,6 +442,12 @@ def build_llama_cmd(model_path: str, port: int, config: dict) -> list[str]:
                 cmd += ["--no-mmproj-offload"]
     from core.loop_count import loop_count_flags
     cmd += loop_count_flags(model_path, config)
+    # A split GGUF whose last part is a shared PLE table kept elsewhere
+    # (core/ple_pairing.py): load the table from its own repo's download.
+    from core.ple_pairing import ple_for_launch
+    ple = ple_for_launch(model_path, config)
+    if ple:
+        cmd += ["--ple", ple]
     if config.get("extra_args"):
         cmd += shlex.split(config["extra_args"])
     return cmd

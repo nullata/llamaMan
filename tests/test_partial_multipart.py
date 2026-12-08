@@ -12,6 +12,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(__file__))
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
 os.environ.setdefault("DATA_DIR", os.path.join(REPO_ROOT, "test-data"))
 os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
+os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 import api.downloads as downloads_api
 from api.models import discover_models, is_ple_table
@@ -99,24 +100,32 @@ class StartDownloadTests(unittest.TestCase):
 
 
 class PleTableTests(unittest.TestCase):
-    def test_names(self):
-        for path in ("/m/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "/m/x/Model-ngram-BF16.gguf",
-                     "/m/x/Model-PLE-BF16.gguf", "/m/ple/table.gguf"):
-            self.assertTrue(is_ple_table(path), path)
-        for path in ("/m/x/Simple-7B-Q4_K_M.gguf", "/m/x/Multiple-Q8_0.gguf",
-                     "/m/x/" + BUILD, "/m/x/ngram.txt"):
-            self.assertFalse(is_ple_table(path), path)
+    """A PLE table is what llama.cpp's --ple takes: a GGUF holding only
+    per_layer_token_embd.weight. The file's name and folder don't matter."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base, True)
+
+    def test_content_decides(self):
+        from test_ple_pairing import write_gguf
+        j = lambda *p: os.path.join(self.base, *p)
+        self.assertTrue(is_ple_table(write_gguf(j("ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf"))))
+        self.assertTrue(is_ple_table(write_gguf(j("any", "embeddings.gguf"))))
+        self.assertFalse(is_ple_table(write_gguf(j("ngram", "model-ngram.gguf"),
+                                                 tensors=("token_embd.weight", "output.weight"))))
+        self.assertFalse(is_ple_table(write_gguf(j("x", "one.gguf"), tensors=("token_embd.weight",))))
+        open(j("x", "empty.gguf"), "wb").close()
+        self.assertFalse(is_ple_table(j("x", "empty.gguf")))
+        self.assertFalse(is_ple_table(j("x", "missing.gguf")))
 
     def test_library_marks_the_table(self):
-        base = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, base, True)
-        for rel in ("q--ISTA/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "q--ISTA/" + BUILD):
-            path = os.path.join(base, rel)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            open(path, "wb").close()
-        flags = {m["name"]: m.get("is_ple", False) for m in discover_models(base)}
+        from test_ple_pairing import write_gguf
+        write_gguf(os.path.join(self.base, "q--ISTA", "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf"))
+        write_gguf(os.path.join(self.base, "q--ISTA", BUILD),
+                   tensors=("token_embd.weight", "blk.0.attn_q.weight"))
+        flags = {m["name"]: m.get("is_ple", False) for m in discover_models(self.base)}
         self.assertEqual(flags, {"Qwen4-35B-A3B-ngram-Q8_0": True, BUILD[:-5]: False})
-
 
 if __name__ == "__main__":
     unittest.main()

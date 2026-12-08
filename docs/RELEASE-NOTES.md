@@ -1,3 +1,17 @@
+## [2.4.7.2] - 2026-12-08
+
+### Added
+- **A split GGUF whose missing part is a shared n-gram (PLE) table launches with no setup.** When a model is missing a part on disk and a PLE table from the same repository has been downloaded, the launch form fills it into a new **PLE Table** field (BF16 first), passed with `--ple`. Change or clear the field to pick another table or none; launches without the form (auto-launch, presets saved before this) pair it the same way. This covers ISTA-DASLab's Qwen4-35B-A3B builds, which ship file 1 of 2 and keep file 2 in `ngram/`. Your own `--ple` or `--shard` in Extra Args wins, and complete models are left alone. The model's details in the library name the table, and the table's details list the models that use it.
+
+### Changed
+- **PLE tables are recognised by their content, not their name.** A GGUF that holds only the `per_layer_token_embd.weight` tensor, which is what llama.cpp's `--ple` loads, is a PLE table wherever it is and whatever it is called.
+
+### Notes
+- No storage-format or migration changes.
+- Keep the model's original `…-00001-of-00002.gguf` name: llama.cpp refuses a renamed first part even with `--ple`.
+- Strata doesn't run ISTA-DASLab's Qwen4-35B-A3B builds; use llama.cpp.
+
+
 ## [2.4.7.1] - 2026-12-07
 
 ### Fixed

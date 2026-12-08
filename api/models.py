@@ -58,16 +58,40 @@ def _dir_size(path: Path) -> int:
     return total
 
 
-_PLE_RE = re.compile(r"(^|[-_.])(ple|ngram)([-_.]|$)", re.IGNORECASE)
+PLE_TENSOR = "per_layer_token_embd.weight"
+_ple_cache: dict[str, tuple[float, int, bool]] = {}
 
 
 def is_ple_table(path: str) -> bool:
-    """A per-layer-embedding (n-gram) table: a GGUF that is a model's extra
-    shard, loaded with --ple, not a model of its own (e.g. ngram/*.gguf in
-    ISTA-DASLab's Qwen4-35B-A3B repo)."""
-    p = Path(path)
-    return p.suffix.lower() == ".gguf" and (
-        bool(_PLE_RE.search(p.stem)) or p.parent.name.lower() in ("ngram", "ple"))
+    """A per-layer-embedding (n-gram) table: a GGUF holding only
+    per_layer_token_embd.weight - llama.cpp's own test for a file --ple loads
+    (ISTA-DASLab's Qwen4-35B-A3B: ngram/*.gguf). Decided by the file's
+    content, so a repo's folder layout or naming doesn't matter. Reads the
+    header only; a model's header stops at its tensor count."""
+    if not str(path).lower().endswith(".gguf"):
+        return False
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    hit = _ple_cache.get(path)
+    if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+        return hit[2]
+    found = False
+    try:
+        with open(path, "rb") as f:
+            if f.read(4) == b"GGUF":
+                f.read(4)                                   # version
+                n_tensors, n_kv = struct.unpack("<QQ", f.read(16))
+                if n_tensors == 1:
+                    for _ in range(n_kv):
+                        _read_gguf_string(f)
+                        _skip_gguf_value(f, struct.unpack("<I", f.read(4))[0])
+                    found = _read_gguf_string(f) == PLE_TENSOR
+    except Exception:
+        found = False
+    _ple_cache[path] = (st.st_mtime, st.st_size, found)
+    return found
 
 
 def discover_models(models_dir: str) -> list[dict]:
@@ -420,7 +444,8 @@ def api_models():
     models = list_models(MODELS_DIR) + archived_models()
     models = attach_model_sources(models, get_model_sources(get_storage().get_settings()))
     models = attach_mmproj_pairs(models, get_storage().get_all_presets() or {})
-    return jsonify(models)
+    from core.ple_pairing import attach_ple_pairs
+    return jsonify(attach_ple_pairs(models))
 
 
 def _resolve_model_arg(model_path: str) -> tuple[str, str | None, int]:

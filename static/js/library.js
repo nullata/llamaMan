@@ -131,7 +131,7 @@
     const pretty = displayName(m);
     const sub = ghost ? `on ${esc((m._onNodes || []).join(', '))}` : esc(m.repo_id || m.path);
     const archived = (m.archived ? ' <span class="lib-tag"><i class="fa-solid fa-box-archive"></i> archived</span>' : '')
-      + (m._parts ? ` <span class="lib-tag" title="${esc(m._parts.map(p => p.split('/').pop()).join('\n'))}">${m._parts.length} parts${m._incomplete ? ' · incomplete' : ''}</span>` : '');
+      + (m._parts ? ` <span class="lib-tag" title="${esc(m._parts.map(p => p.split('/').pop()).join('\n'))}">${m._parts.length} parts${m._incomplete ? (m.ple_path ? ' · + PLE table' : ' · incomplete') : ''}</span>` : '');
     return `<button type="button" class="log-row lib-row${key === openKey ? ' is-open' : ''}${ghost ? ' is-ghost' : ''}${m.archived ? ' is-archived' : ''}${m.is_mmproj && !sortKey && (m.paired_models || []).length ? ' is-child' : ''}" data-key="${esc(key)}">
       <span class="lib-row-star${fav ? ' is-on' : ''}">${ghost ? '<i class="fa-solid fa-server"></i>' : `<i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i>`}</span>
       <span class="log-row-main">
@@ -283,13 +283,25 @@
         <p class="lib-muted">Which model this projector gives image input to.</p>
         <div class="lib-pair">${mmprojPairHtml(m, sets.present || [])}</div></section>`;
     } else if (m.is_ple && !ghost) {
+      const users = m.paired_models || [];
       vision = `<section class="lib-sec"><h4>PLE table</h4>
-        <p class="lib-muted">An extra shard of a model, not a model of its own. Launch the model with this in Extra Args:</p>
-        <div class="lib-mono">--ple ${esc(m.path)}</div></section>`;
+        <p class="lib-muted">An extra shard of a model, not a model of its own. ${users.length
+          ? 'Filled into the PLE Table field (passed with --ple) for the models from the same repository that are missing a part:'
+          : 'No model from the same repository needs it. To use it with another model, put this in its Extra Args:'}</p>
+        ${users.length
+          ? users.map(p => `<div class="lib-mono">${esc(p.split('/').pop())}</div>`).join('')
+          : `<div class="lib-mono">--ple ${esc(m.path)}</div>`}</section>`;
     } else if ((m.mmproj_paths || []).length) {
       vision = `<section class="lib-sec"><h4>Vision projectors</h4>${m.mmproj_paths.map(p =>
         `<div class="lib-kv"><span><i class="fa-solid fa-eye"></i></span><span class="lib-mono">${esc(p.split('/').pop())}</span></div>`).join('')}</section>`;
     }
+
+    // A split model whose missing part is a shared PLE table (core/ple_pairing.py).
+    const pleSec = m.ple_path && !ghost
+      ? `<section class="lib-sec"><h4>PLE table</h4>
+        <p class="lib-muted">The repository keeps ${esc((m.missing_parts || []).join(', '))} as a shared table. The launch form fills this one into its PLE Table field, passed with --ple:</p>
+        <div class="lib-mono">${esc(m.ple_path.split('/').pop())}</div></section>`
+      : '';
 
     $('lib-drawer-body').innerHTML = `
       <div class="lib-tags-row">${tags(m)}<span class="lib-tag">${esc(sizeOf(m))}</span></div>
@@ -299,6 +311,7 @@
         : kv('File', `<span class="lib-mono">${esc(m.name)}</span>`)}</section>
       ${note ? `<section class="lib-sec"><h4>Note</h4><p>${esc(note)}</p></section>` : ''}
       ${vision}
+      ${pleSec}
       <section class="lib-sec"><h4>Saved preset</h4>${ghost ? '<div class="lib-muted">Shown on the node that has it.</div>' : presetSummary(m.path)}</section>
       <section class="lib-sec"><h4>File details</h4><div id="lib-details"><div class="lib-muted">Reading…</div></div></section>`;
     if (m.is_mmproj && !ghost) {
