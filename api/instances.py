@@ -159,6 +159,7 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             "mmproj_enabled",
             "mmproj_path",
             "mmproj_offload",
+            "ple_path",
             "pdf_input_enabled",
             "pdf_extract_text_first",
             "pdf_dpi",
@@ -657,6 +658,8 @@ def launch_kwargs_from_config(config: dict, model_path: str, default_ctx_size: i
         spec_draft_p_min=config.get("spec_draft_p_min"),
         mmproj_enabled=config.get("mmproj_enabled", False),
         mmproj_path=config.get("mmproj_path") or "",
+        # None (a config from before the field) = pick the paired table.
+        ple_path=config.get("ple_path"),
         # NOTE the True default here, unlike the False-defaulted siblings:
         # llama.cpp offloads the projector unless told otherwise, so a config
         # predating this field must restart with offload still on.
@@ -719,7 +722,7 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     spec_draft_n_min=None, spec_draft_p_split=None,
                     spec_draft_p_min=None,
                     mmproj_enabled=False, mmproj_path="",
-                    mmproj_offload=True,
+                    mmproj_offload=True, ple_path=None,
                     pdf_input_enabled=False, pdf_extract_text_first=False,
                     pdf_dpi=200, pdf_max_pages=20,
                     gpu_devices=None, split_mode="", tensor_split="",
@@ -857,6 +860,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         # caller/config without the key keeps upstream behavior (see
         # core/multimodal.parse_mmproj_config).
         "mmproj_offload": mmproj_offload,
+        # PLE table for --ple (core/ple_pairing.py): a path, "" for none,
+        # None to pair automatically.
+        "ple_path": ple_path,
         "pdf_input_enabled": pdf_input_enabled,
         "pdf_extract_text_first": pdf_extract_text_first,
         "pdf_dpi": pdf_dpi,
@@ -1460,6 +1466,7 @@ def api_instances_create():
         batch_size=body.get("batch_size"),
         ubatch_size=body.get("ubatch_size"),
         extra_args=body.get("extra_args", "").strip(),
+        ple_path=(body["ple_path"] or "").strip() if "ple_path" in body else None,
         gpu_devices=body.get("gpu_devices", "").strip() or None,
         split_mode=body.get("split_mode", "").strip(),
         tensor_split=body.get("tensor_split", "").strip(),

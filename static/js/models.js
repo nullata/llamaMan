@@ -612,6 +612,8 @@ function applyPresetToLaunchForm(p) {
   if (pMinEl) pMinEl.value = p.spec_draft_p_min ?? '';
   document.getElementById('f-mmproj-enabled').checked = !!p.mmproj_enabled;
   document.getElementById('f-mmproj-path').value = p.mmproj_path || '';
+  const pleEl = document.getElementById('f-ple-path');
+  if (pleEl) pleEl.value = p.ple_path || '';
   // Offload defaults TRUE (llama.cpp's default): only an explicit
   // false unchecks it. undefined/null/missing (presets saved before
   // this field) must land checked, or the next save would write
@@ -750,6 +752,9 @@ async function selectModel(model, el) {
   selectedModelPath = model.path;
   clearPrefilledMmproj();
   populateMmprojModelOptions();
+  const pleEl = document.getElementById('f-ple-path');
+  if (pleEl) pleEl.value = '';   // per model; a preset or the pairing refills it
+  populatePleTableOptions();
   document.getElementById('f-loop-count').value = '';  // per model; a preset refills it
   document.getElementById('f-model-path').value = model.path;
   document.getElementById('f-note').value = getModelNote(model.path);
@@ -797,6 +802,7 @@ async function selectModel(model, el) {
   } catch (e) { /* no preset, use defaults */ }
   if (seq !== _selectSeq) return;  // a newer select/deselect superseded this one
   prefillMmproj(model);
+  prefillPleTable(model);
   if (typeof refreshStrataSection === 'function') refreshStrataSection();
   if (typeof updateQuickLaunchVisibility === 'function') updateQuickLaunchVisibility();
   // Detect layer count for model
@@ -848,6 +854,35 @@ function populateMmprojModelOptions() {
       opt.textContent = `${rank(m) === 0 ? 'Paired: ' : ''}${m.name}${from}`;
       dl.appendChild(opt);
     });
+}
+
+// Suggestions for the PLE Table field: the PLE tables on the target node, the
+// selected model's paired one first.
+function populatePleTableOptions() {
+  const dl = document.getElementById('ple-table-options');
+  if (!dl) return;
+  const { present } = _modelSets();
+  const selected = present.find(m => m.path === selectedModelPath);
+  const paired = (selected && selected.ple_path) || '';
+  dl.innerHTML = '';
+  present.filter(m => m.is_ple && !m.archived)
+    .sort((a, b) => (a.path === paired ? 0 : 1) - (b.path === paired ? 0 : 1))
+    .forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.path;
+      opt.textContent = `${m.path === paired ? 'Paired: ' : ''}${m.name}${m.repo_id ? ` (${m.repo_id})` : ''}`;
+      dl.appendChild(opt);
+    });
+}
+
+// A model missing a part gets its paired table (core/ple_pairing.py), unless
+// its preset has its own choice - "" included, so a cleared field stays clear.
+function prefillPleTable(model) {
+  const input = document.getElementById('f-ple-path');
+  if (!input || !model.ple_path) return;
+  if (_loadedPresetPath === model.path && _loadedPreset && 'ple_path' in _loadedPreset
+      && _loadedPreset.ple_path !== null) return;
+  input.value = model.ple_path;
 }
 
 // The path prefillMmproj last wrote, so it doesn't follow the user to the next model.

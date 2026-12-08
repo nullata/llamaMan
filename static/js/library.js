@@ -286,7 +286,7 @@
       const users = m.paired_models || [];
       vision = `<section class="lib-sec"><h4>PLE table</h4>
         <p class="lib-muted">An extra shard of a model, not a model of its own. ${users.length
-          ? 'Passed with --ple automatically to the models from the same repository that are missing a part:'
+          ? 'Filled into the PLE Table field (passed with --ple) for the models from the same repository that are missing a part:'
           : 'No model from the same repository needs it. To use it with another model, put this in its Extra Args:'}</p>
         ${users.length
           ? users.map(p => `<div class="lib-mono">${esc(p.split('/').pop())}</div>`).join('')
@@ -299,7 +299,7 @@
     // A split model whose missing part is a shared PLE table (core/ple_pairing.py).
     const pleSec = m.ple_path && !ghost
       ? `<section class="lib-sec"><h4>PLE table</h4>
-        <p class="lib-muted">The repository keeps ${esc((m.missing_parts || []).join(', '))} as a shared table. This one is passed with --ple automatically (your own --ple in Extra Args wins):</p>
+        <p class="lib-muted">The repository keeps ${esc((m.missing_parts || []).join(', '))} as a shared table. The launch form fills this one into its PLE Table field, passed with --ple:</p>
         <div class="lib-mono">${esc(m.ple_path.split('/').pop())}</div></section>`
       : '';
 

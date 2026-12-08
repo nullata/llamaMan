@@ -8,7 +8,8 @@ llama.cpp loads such a table with --ple; without it the model doesn't load.
 
 A model is paired with the PLE tables downloaded from its own repository, and
 only while its split set is incomplete on disk: a complete model never gets
---ple. Extra Args with their own --ple / --shard win.
+--ple. The launch form shows the pairing in its PLE Table field, where it can
+be changed or cleared; Extra Args with their own --ple / --shard win.
 """
 
 import os
@@ -69,8 +70,17 @@ def _has_own_shard_flag(extra_args: str) -> bool:
 
 
 def ple_for_launch(model_path: str, config: dict) -> str:
-    """The table to pass with --ple for this launch, or ""."""
-    if _has_own_shard_flag(config.get("extra_args", "")) or not missing_split_parts(model_path):
+    """The table to pass with --ple for this launch, or "".
+
+    config["ple_path"] is the launch form's PLE Table field: a path to use, ""
+    for none, or absent/None (an older preset, an API launch) to pair
+    automatically."""
+    if _has_own_shard_flag(config.get("extra_args", "")):
+        return ""
+    chosen = config.get("ple_path")
+    if chosen is not None:
+        return str(chosen).strip()
+    if not missing_split_parts(model_path):
         return ""
     try:
         from api.models import attach_model_sources, discover_models
