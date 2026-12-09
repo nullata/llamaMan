@@ -481,12 +481,19 @@ def _find_sleeping_instance_for_port(model_name: str, proxy_port: int) -> str | 
     return None
 
 
+def _wake_failed(inst_id: str) -> str:
+    """The wake failure message, with the reason when another instance holds the port."""
+    from api.instances import wake_blocker
+    reason = wake_blocker(inst_id)
+    return f"failed to wake model: {reason}" if reason else "failed to wake model"
+
+
 def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
     """Create a WSGI app that proxies requests to the llama-server,
     waking it from sleep if necessary."""
     def proxy_app(environ, start_response):
         # Lazy import to break circular dependency
-        from api.instances import relaunch_inactive_instance
+        from api.instances import free_port_for, relaunch_inactive_instance
 
         # Auth check - blocks the request if token is missing/invalid
         if _check_proxy_auth(environ, start_response):
@@ -531,20 +538,22 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                     start_response("404 Not Found",
                                    [("Content-Type", "application/json")])
                     return [json.dumps({"error": f"model '{requested_model}' is not loaded on this port"}).encode()]
+            free_port_for(wake_id)
             if not relaunch_inactive_instance(wake_id):
                 start_response("503 Service Unavailable",
                                [("Content-Type", "application/json")])
-                return [json.dumps({"error": "failed to wake model"}).encode()]
+                return [json.dumps({"error": _wake_failed(wake_id)}).encode()]
         elif status is None:
             # Instance record gone - try to find a sleeping instance by model + port
             if requested_model:
                 found_id = _find_sleeping_instance_for_port(requested_model, proxy_port)
                 if found_id:
                     wake_id = found_id
+                    free_port_for(wake_id)
                     if not relaunch_inactive_instance(wake_id):
                         start_response("503 Service Unavailable",
                                        [("Content-Type", "application/json")])
-                        return [json.dumps({"error": "failed to wake model"}).encode()]
+                        return [json.dumps({"error": _wake_failed(wake_id)}).encode()]
                 else:
                     start_response("503 Service Unavailable",
                                    [("Content-Type", "application/json")])

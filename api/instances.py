@@ -504,6 +504,74 @@ _wakes_lock = threading.Lock()
 _wakes: dict[str, _Wake] = {}
 
 
+def _port_holder(inst_id: str) -> dict | None:
+    """Another live instance on the same public or server port as `inst_id`.
+
+    A port is only reserved while an instance is not stopped, so a new instance
+    can be launched on the port of a stopped one. Both records then name the
+    same ports and can't run at once; in Docker mode is_port_available can't
+    see the other container's host binding, so the wake would fail in Docker
+    with "port is already allocated". Call with instances_lock held."""
+    inst = instances.get(inst_id)
+    if inst is None:
+        return None
+    mine = {inst.get("port"), inst.get("_internal_port", inst.get("port"))} - {None}
+    for other in instances.values():
+        if other["id"] == inst_id or other.get("status") in ("stopped", "sleeping"):
+            continue
+        theirs = {other.get("port"), other.get("_internal_port", other.get("port"))}
+        if mine & theirs:
+            return other
+    return None
+
+
+def _holder_busy(holder: dict) -> bool:
+    if holder.get("status") != "healthy" or inflight_count(holder["id"]) > 0:
+        return True
+    gate = get_gate(holder["id"])
+    return bool(gate and (gate.active or gate.queued))
+
+
+def wake_blocker(inst_id: str) -> str | None:
+    """Why `inst_id` can't be woken right now, for the caller's error message:
+    another instance holds its port. None when nothing does."""
+    with instances_lock:
+        holder = _port_holder(inst_id)
+        if holder is None:
+            return None
+        port = holder.get("_internal_port", holder.get("port"))
+        return (f"port {port} is held by instance {holder['id'][:8]} "
+                f"({holder.get('model_name') or os.path.basename(holder.get('model_path') or '')}, "
+                f"{holder.get('status')}); stop it or give one of them another port")
+
+
+def free_port_for(inst_id: str) -> bool:
+    """Before a request-driven wake: free `inst_id`'s port when an idle instance
+    holds it. That one is put to sleep (not stopped), so its own next request
+    wakes it the same way: instances set up on one port take turns. A holder
+    that is busy, starting or stopping is left alone. Background wakes (eager
+    wake, auto-restart) don't call this, so two instances on one port never swap
+    without a request asking for one. Returns True when the port is free."""
+    with instances_lock:
+        inst = instances.get(inst_id)
+        if inst is None or inst["status"] not in ("sleeping", "stopped"):
+            return True
+        holder = _port_holder(inst_id)
+        if holder is None:
+            return True
+        if _holder_busy(holder):
+            return False
+        holder_id = holder["id"]
+        idle_since = holder.get("_last_request_at", holder.get("started_at", 0))
+    logger.info("Putting %s to sleep to free the port for %s", holder_id, inst_id)
+    # Re-checks under the lock that nothing arrived since: a request that did
+    # keeps the holder up and this wake fails instead.
+    if not sleep_instance_by_id(holder_id, idle_since=idle_since):
+        return False
+    with instances_lock:
+        return _port_holder(inst_id) is None
+
+
 def relaunch_inactive_instance(inst_id: str) -> bool:
     """Wake a sleeping/stopped instance, blocking until it is healthy.
 
@@ -511,7 +579,11 @@ def relaunch_inactive_instance(inst_id: str) -> bool:
     gets its result rather than starting a second container. Status stays
     "sleeping" until the container is up, so the status check alone can't stop
     concurrent callers (proxy wake-on-request, kb, auto-restart, the model API).
-    A joined caller shares a failure too; the next call after it tries afresh."""
+    A joined caller shares a failure too; the next call after it tries afresh.
+
+    When another live instance holds the same port, the wake fails without
+    trying Docker; wake_blocker says why, and free_port_for (called first by
+    request-driven wakes) frees the port when that instance is idle."""
     with _wakes_lock:
         wake = _wakes.get(inst_id)
         joined = wake is not None
@@ -521,6 +593,14 @@ def relaunch_inactive_instance(inst_id: str) -> bool:
         wake.done.wait()
         return wake.result
     try:
+        with instances_lock:
+            inst = instances.get(inst_id)
+            asleep = inst is not None and inst["status"] in ("sleeping", "stopped")
+            held = asleep and _port_holder(inst_id) is not None
+        if held:
+            logger.warning("Cannot wake %s: %s", inst_id, wake_blocker(inst_id) or "port taken")
+            wake.result = False
+            return False
         wake.result = _relaunch_inactive_instance(inst_id)
         return wake.result
     finally:

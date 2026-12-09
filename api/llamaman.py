@@ -399,7 +399,7 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
     wait on. The re-check is under _llamaman_lock so it can't race an eviction,
     but the wake is outside it: the lock is global and a wake blocks until
     healthy. Concurrent wakes join (relaunch_inactive_instance is single-flight)."""
-    from api.instances import relaunch_inactive_instance
+    from api.instances import free_port_for, relaunch_inactive_instance
 
     with _llamaman_lock:
         inst = _find_running_instance_by_alias(name)
@@ -413,11 +413,19 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
         return inst, None
     if status != "sleeping":
         return None, ModelUnavailable("model_stopping", f"model '{name}' is stopping on this node")
+    free_port_for(inst["id"])
     if relaunch_inactive_instance(inst["id"]):
         return inst, None
     if inst.get("status") == "starting":
         return None, ModelUnavailable("wake_timeout", f"model '{name}' did not become healthy in time")
-    return None, ModelUnavailable("wake_failed", "failed to wake model")
+    return None, ModelUnavailable("wake_failed", _wake_failed(inst["id"]))
+
+
+def _wake_failed(inst_id: str) -> str:
+    """The wake failure message, with the reason when another instance holds the port."""
+    from api.instances import wake_blocker
+    reason = wake_blocker(inst_id)
+    return f"failed to wake model: {reason}" if reason else "failed to wake model"
 
 
 def _claim_healthy(inst: dict) -> bool:
@@ -599,7 +607,7 @@ def _ensure_model_running(
     instances may also be evicted; None defers to the Ollama override toggle.
     """
     from api.instances import (
-        launch_instance, launch_kwargs_from_config, relaunch_inactive_instance,
+        launch_instance, launch_kwargs_from_config, relaunch_inactive_instance, free_port_for,
         wait_for_healthy,
     )
 
@@ -712,9 +720,10 @@ def _ensure_model_running(
         if would_wake_existing:
             # relaunch_inactive_instance blocks until healthy; if it
             # succeeds the instance is ready for requests immediately.
+            free_port_for(existing["id"])
             if relaunch_inactive_instance(existing["id"]):
                 return existing, None
-            return None, ModelUnavailable("wake_failed", "failed to wake model")
+            return None, ModelUnavailable("wake_failed", _wake_failed(existing["id"]))
 
         port = find_available_port()
         if port is None:
