@@ -31,6 +31,7 @@
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | リクエストあたりのプロンプト + 応答のトークン上限 |
 | **Parallel Slots** | `1` | `--parallel` | llama-server 内部の同時デコードスロット（KV スロット） |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | 統合 KV キャッシュ。`on`: 全スロットで 1 つのキャッシュを共有し、1 つのリクエストがコンテキスト全体を使えます。`off`: 各スロットが自分の分を持ちます。`auto`: llama.cpp が決定（Parallel Slots が空なら有効）。Extra Args のフラグが優先されます |
 | **Batch Size** | `2048` | `--batch-size` | 1ステップで処理される最大プロンプトトークン数。空欄時はフラグを省略 |
 | **Micro-batch Size** | `512` | `--ubatch-size` | GPU に送信される物理バッチサイズ。大きいほどプレフィルが速くなりますが VRAM を消費します。埋め込みモデルおよびエンコーダ（BERT スタイル）の意思決定モデルは、入力全体が1つのマイクロバッチに収まる必要があります。空欄時はフラグを省略 |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`。量子化により K メモリを削減。Flash Attention の有無にかかわらず動作 |

@@ -701,6 +701,12 @@ function applyPresetToLaunchForm(p) {
     if (!['auto', 'none', 'mmap', 'mlock', 'mmap+mlock', 'dio'].includes(lm)) lm = 'auto';
     lmEl.value = lm;
   }
+  // KV Unified: auto (no flag) unless the preset chose on or off.
+  const kvuEl = document.getElementById('f-kv-unified');
+  if (kvuEl) {
+    const kvu = (typeof p.kv_unified === 'string') ? p.kv_unified.trim().toLowerCase() : '';
+    kvuEl.value = ['on', 'off'].includes(kvu) ? kvu : 'auto';
+  }
   const loopEl = document.getElementById('f-loop-count');
   if (loopEl) loopEl.value = p.loop_count || '';
   // Anti-Loop: DRY sampler + output loop detection. Both shared behavior

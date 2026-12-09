@@ -32,6 +32,7 @@ Cada instância expõe uma API compatível com OpenAI na porta atribuída. Quand
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | Teto de tokens de prompt + resposta por requisição |
 | **Parallel Slots** | `1` | `--parallel` | Vagas de decodificação concorrentes dentro do llama-server (vagas de KV) |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | Cache KV unificado. `on`: um cache compartilhado por todas as vagas, então uma requisição pode usar o contexto inteiro. `off`: cada vaga recebe sua parte. `auto`: o llama.cpp decide (ligado quando Parallel Slots está vazio). Uma flag em Extra Args tem prioridade |
 | **Batch Size** | `2048` | `--batch-size` | Máximo de tokens de prompt processados num único passo. Em branco omite a flag |
 | **Micro-batch Size** | `512` | `--ubatch-size` | Batch físico enviado à GPU; maior = prefill mais rápido, mais VRAM. Modelos de embedding e modelos de decisão codificadores (estilo BERT) precisam da entrada inteira num micro-batch. Em branco omite a flag |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`. Quantizado reduz a memória K; funciona com ou sem Flash Attention |

@@ -32,6 +32,7 @@ Jede Instanz stellt eine OpenAI-kompatible API auf ihrem zugewiesenen Port berei
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | Prompt + Response-Token-Obergrenze pro Request |
 | **Parallel Slots** | `1` | `--parallel` | Gleichzeitige Decoding-Slots innerhalb von llama-server (KV-Slots) |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | Gemeinsamer KV-Cache. `on`: ein Cache für alle Slots, sodass eine Anfrage den ganzen Kontext nutzen kann. `off`: jeder Slot bekommt seinen Anteil. `auto`: llama.cpp entscheidet (an, wenn Parallel Slots leer ist). Ein Flag in Extra Args hat Vorrang |
 | **Batch Size** | `2048` | `--batch-size` | Maximale Anzahl Prompt-Tokens, die in einem Schritt verarbeitet werden. Leer lässt das Flag weg |
 | **Micro-batch Size** | `512` | `--ubatch-size` | Physischer Batch an die GPU; größer = schnelleres Prefill, mehr VRAM. Embedding- und Encoder-Modelle (BERT-Stil) brauchen ihre gesamte Eingabe in einem Micro-batch. Leer lässt das Flag weg |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`. Quantisiert reduziert K-Speicher; funktioniert mit oder ohne Flash Attention |
