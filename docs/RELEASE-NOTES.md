@@ -1,3 +1,14 @@
+## [2.4.7.4] - 2026-12-09
+
+### Added
+- **KV Unified in the launch form.** A new **KV Unified** setting under Parallel Slots maps to llama-server's `--kv-unified`. **On** shares one KV cache across all slots, so one request can use the whole context while the other slots are idle. **Off** gives each slot its own share. **Auto** (the default) passes nothing and lets llama.cpp decide: on when Parallel Slots is empty, off when it is set. A `--kv-unified` or `--no-kv-unified` in Extra Args wins. The choice is saved in presets and kept on restart. #161
+
+### Notes
+- No storage-format or migration changes.
+- Existing instances and presets load as Auto, so their launches don't change.
+- Strata ignores the setting; it is hidden there, and an API launch that sets On or Off is refused.
+
+
 ## [2.4.7.3] - 2026-12-09
 
 ### Changed
