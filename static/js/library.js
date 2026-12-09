@@ -222,6 +222,7 @@
       kv('Context', p.ctx_size ? esc(Number(p.ctx_size).toLocaleString()) : ''),
       kv('GPU layers', p.n_gpu_layers != null ? esc(p.n_gpu_layers) : ''),
       kv('Parallel slots', p.parallel ? esc(p.parallel) : ''),
+      kv('KV unified', p.kv_unified && p.kv_unified !== 'auto' ? esc(p.kv_unified) : ''),
       kv('Flash attention', p.flash_attn ? esc(p.flash_attn) : ''),
       kv('Image input', p.mmproj_enabled != null ? yes(p.mmproj_enabled) : ''),
       kv('Port', p.port ? esc(p.port) : ''),

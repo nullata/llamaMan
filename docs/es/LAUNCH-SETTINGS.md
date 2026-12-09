@@ -32,6 +32,7 @@ Cada instancia expone una API compatible con OpenAI en su puerto asignado. Cuand
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | Tope de tokens de prompt + respuesta por petición |
 | **Parallel Slots** | `1` | `--parallel` | Slots de decodificación concurrentes dentro de llama-server (slots KV) |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | Caché KV unificada. `on`: una caché compartida por todos los slots, así una petición puede usar todo el contexto. `off`: cada slot recibe su parte. `auto`: decide llama.cpp (activada cuando Parallel Slots está vacío). Un flag en Extra Args tiene prioridad |
 | **Batch Size** | `2048` | `--batch-size` | Máximo de tokens de prompt procesados en un paso. En blanco omite la flag |
 | **Micro-batch Size** | `512` | `--ubatch-size` | Batch físico enviado a la GPU; más grande = prefill más rápido, más VRAM. Los modelos de embedding y de decisión encoder (estilo BERT) necesitan toda su entrada en un solo micro-batch. En blanco omite la flag |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`. La cuantización reduce la memoria K; funciona con o sin Flash Attention |

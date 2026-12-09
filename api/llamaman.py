@@ -417,7 +417,8 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
         return inst, None
     if inst.get("status") == "starting":
         return None, ModelUnavailable("wake_timeout", f"model '{name}' did not become healthy in time")
-    return None, ModelUnavailable("wake_failed", "failed to wake model")
+    from api.instances import wake_failed_message
+    return None, ModelUnavailable("wake_failed", wake_failed_message(inst["id"]))
 
 
 def _claim_healthy(inst: dict) -> bool:
@@ -682,8 +683,11 @@ def _ensure_model_running(
         would_wake_existing = bool(
             existing and existing["status"] in ("sleeping", "stopped")
         )
+        # A stopped instance gave its slot back (#160): starting it again
+        # claims one, like a new launch, so it goes through the cap check.
+        needs_slot = not (would_wake_existing and existing["status"] == "sleeping")
 
-        if not would_wake_existing:
+        if needs_slot:
             if allow_eviction:
                 # Evict LRU Ollama-managed instances (and admin-UI ones if the
                 # override toggle is on) to stay within the model limit.
@@ -714,7 +718,8 @@ def _ensure_model_running(
             # succeeds the instance is ready for requests immediately.
             if relaunch_inactive_instance(existing["id"]):
                 return existing, None
-            return None, ModelUnavailable("wake_failed", "failed to wake model")
+            from api.instances import wake_failed_message
+            return None, ModelUnavailable("wake_failed", wake_failed_message(existing["id"]))
 
         port = find_available_port()
         if port is None:

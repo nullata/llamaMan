@@ -1,3 +1,29 @@
+## [2.4.7.4] - 2026-12-09
+
+### Added
+- **KV Unified in the launch form.** A new **KV Unified** setting under Parallel Slots maps to llama-server's `--kv-unified`. **On** shares one KV cache across all slots, so one request can use the whole context while the other slots are idle. **Off** gives each slot its own share. **Auto** (the default) passes nothing and lets llama.cpp decide: on when Parallel Slots is empty, off when it is set. A `--kv-unified` or `--no-kv-unified` in Extra Args wins. The choice is saved in presets and kept on restart. #161
+
+### Notes
+- No storage-format or migration changes.
+- Existing instances and presets load as Auto, so their launches don't change.
+- Strata ignores the setting; it is hidden there, and an API launch that sets On or Off is refused.
+
+
+## [2.4.7.3] - 2026-12-09
+
+### Changed
+- **A stopped instance gives its port back, and gets one again when it starts.** Running, starting and sleeping instances keep their ports. A stopped one returns its port to the pool for other instances. When it starts again it takes its old port if that is still free, otherwise the next free one. Ports are checked against llamaMan's own records as well as the OS, so two instances can no longer end up on the same port in Docker mode. A stopped instance's port listener comes back on its new port too. #160
+- **Starting a stopped instance counts against the model limit.** Like a new launch, it needs a slot under **Settings → Node & limits → Max models loaded at once**. A request through the model API evicts an idle model to make room, as a new launch does, and other starts are refused while the limit is full. Waking a sleeping instance still needs no new slot, and models with **Exclude from Max Models** on are never counted. #160
+- **A model that fails to wake says why.** "failed to wake model" now gives the reason, for example the model limit is reached or no port is free in the pool. #160
+
+### Added
+- **Docs: Ports and how clients connect.** A new section in ARCHITECTURE.md covers the model API and the names a model can be requested by, what happens to a model's own port, and what counts against the model limit. #160
+
+### Notes
+- No storage-format or migration changes.
+- A client that connects to a model's own port directly should expect the port to change after a stop. The model API on `:42069` and `:5000` is the stable way in.
+
+
 ## [2.4.7.2] - 2026-12-08
 
 ### Added

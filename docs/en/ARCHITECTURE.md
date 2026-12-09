@@ -4,7 +4,7 @@ How llamaMan works under the hood. The single-node picture is in the [README](..
 
 ## Contents
 
-- [Cluster view](#cluster-view) · [How it works](#how-it-works) · [Request Flow](#request-flow) · [Design Decisions & Trade-offs](#design-decisions--trade-offs)
+- [Cluster view](#cluster-view) · [How it works](#how-it-works) · [Ports and how clients connect](#ports-and-clients) · [Request Flow](#request-flow) · [Design Decisions & Trade-offs](#design-decisions--trade-offs)
 
 ## Cluster view
 
@@ -55,6 +55,47 @@ flowchart TB
 **Failure behavior.** A dead container is detected by the poller and marked, and the instance's slot is freed on the next tick. A killed llamaman process, on restart, re-adopts labelled containers that are still up (their gate, sidecar proxy, and log-tail relay are all rebuilt), so no `--restart=always` gymnastics needed. A peer node that misses its heartbeat window drops out of dispatch until it comes back.
 
 **Update llama.cpp without rebuilding llamaman:** pull a newer `server-*` image from the UI (Settings → Docker Images, see [Docker Image Management](MODELS.md#docker-image-management)), or hit the pull endpoint. New instances launch on the new image; existing ones keep running until you restart them.
+
+<a id="ports-and-clients"></a>
+## Ports and how clients connect
+
+Each running model has its own port, taken from a pool (`PORT_RANGE_START`–`PORT_RANGE_END`, default 8000–8020). One port serves one model at a time.
+
+### Use the model API
+
+The recommended way to connect is llamaMan's model API: Ollama and OpenAI compatible, on `:42069` (`LLAMAMAN_PROXY_PORT`) and on the UI port `:5000`. A client sends a model name, and llamaMan starts or wakes the model, enforces the model limit, queues requests and routes them across nodes. A model's own port does none of this.
+
+A model can be requested by any of the names the API lists in `/api/tags` and `/v1/models`:
+
+| Name | Where it comes from | What a request does |
+|---|---|---|
+| File name | The GGUF file, e.g. `Qwen2.5-14B-Instruct-Q4_K_M` | Runs that model on this node |
+| **Display Name** | Set in the launch form. Replaces the file name in the list. | Same as the file name |
+| **Queue group name** | Queue sharing on, with a group name set in the launch form | Goes to the least busy member of the group, on any node. Each member is still listed under its own name on its node, and that name reaches that one deployment only. |
+| `name@node` | **Settings → Cluster → Advertise hosted node tag** | Runs the model on that node only |
+| Another node's model | **Settings → Cluster → Advertise remote node models** | Goes to the node that has it |
+
+### A model's own port
+
+You can connect to a model's port directly. llamaMan doesn't manage those connections: no model limit, no queue across nodes, no wake on a stopped instance. The port also isn't fixed:
+
+| Instance | Its port |
+|---|---|
+| Running or starting | Held by the instance |
+| Asleep | Kept, so the instance wakes on the same port |
+| Stopped | Returned to the pool for other instances |
+| Started again after a stop | Takes a port from the pool: its old one if still free, otherwise another |
+
+### Model limit
+
+**Settings → Node & limits → Max models loaded at once** (default 1, set per node; formerly the `LLAMAMAN_MAX_MODELS` env var) caps how many models run on a node at once.
+
+| Case | Counts against the limit |
+|---|---|
+| New launch | Yes |
+| Stopped instance started again | Yes, like a new launch: an idle model is evicted to make room, or the start is refused. The rules are in [Model Eviction](MODELS.md#model-eviction). |
+| Sleeping instance woken | No new slot. It already counts while asleep. |
+| Model with **Exclude from Max Models** on (launch form) | Never counted, never evicted |
 
 ## Request Flow
 

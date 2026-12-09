@@ -65,6 +65,23 @@ def normalize_reasoning_format(value) -> str:
     return "auto"
 
 
+_KV_UNIFIED_FLAGS = ("-kvu", "--kv-unified", "-no-kvu", "--no-kv-unified")
+
+
+def normalize_kv_unified(value) -> str:
+    """Coerce a kv_unified input to 'auto' | 'on' | 'off'.
+
+    'auto' omits the flag, so llama.cpp decides (it turns unified on when the
+    slot count is auto, i.e. no --parallel). Anything unknown folds to 'auto'."""
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if s in ("auto", "on", "off"):
+            return s
+    return "auto"
+
+
 _LOAD_MODE_VALUES = ("auto", "none", "mmap", "mlock", "mmap+mlock", "dio")
 
 
@@ -262,6 +279,11 @@ def build_llama_cmd(model_path: str, port: int, config: dict) -> list[str]:
         cmd += ["--threads-batch", str(int(config["threads_batch"]))]
     if config.get("parallel"):
         cmd += ["--parallel", str(int(config["parallel"]))]
+    # One KV buffer shared by all slots (on) or one per slot (off). 'auto'
+    # leaves it to llama.cpp. A kv-unified flag in extra_args wins.
+    kv_unified = normalize_kv_unified(config.get("kv_unified"))
+    if kv_unified != "auto" and not set(_KV_UNIFIED_FLAGS) & set(str(config.get("extra_args") or "").split()):
+        cmd += ["--kv-unified" if kv_unified == "on" else "--no-kv-unified"]
     # Logical / physical batch sizes. Blank = llama-server's defaults (2048 /
     # 512). A decision model needs a question and its options in one batch,
     # and a non-causal (BERT-style) one its whole input in one micro-batch.

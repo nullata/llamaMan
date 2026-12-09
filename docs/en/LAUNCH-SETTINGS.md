@@ -28,6 +28,7 @@ Each instance exposes an OpenAI-compatible API on its assigned port. When a GGUF
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | Prompt + response token cap per request |
 | **Parallel Slots** | `1` | `--parallel` | Concurrent decoding slots inside llama-server (KV slots) |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | Unified KV cache. `on`: one cache shared by all slots, so one request can use the whole context. `off`: each slot gets its own share. `auto`: llama.cpp decides (on when Parallel Slots is empty). A flag in Extra Args wins |
 | **Batch Size** | `2048` | `--batch-size` | Most prompt tokens processed in one step. Blank omits the flag |
 | **Micro-batch Size** | `512` | `--ubatch-size` | Physical batch sent to the GPU; bigger = faster prefill, more VRAM. Embedding and encoder (BERT-style) decision models need their whole input in one micro-batch. Blank omits the flag |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`. Quantized reduces K memory; works with or without Flash Attention |

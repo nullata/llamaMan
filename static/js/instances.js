@@ -987,6 +987,7 @@ function readLaunchForm() {
     flash_attn: document.getElementById('f-flash-attn').value,
     reasoning_format: document.getElementById('f-reasoning-format')?.value || 'auto',
     load_mode: document.getElementById('f-load-mode')?.value || 'auto',
+    kv_unified: document.getElementById('f-kv-unified')?.value || 'auto',
     thinking_override: document.getElementById('f-thinking-override')?.value || '',
     // Blank token limits are null (inactive), not 0 - 0 means "no thinking"
     // to llama.cpp. Empty number inputs report valueAsNumber === NaN.

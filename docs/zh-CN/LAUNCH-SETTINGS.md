@@ -31,6 +31,7 @@
 |---|---|---|---|
 | **Context Size** | `4096` | `--ctx-size` | 每次请求的 prompt + response token 上限 |
 | **Parallel Slots** | `1` | `--parallel` | llama-server 内部的并发解码槽位（KV slots） |
+| **KV Unified** | `auto` | `--kv-unified` / `--no-kv-unified` | 统一 KV 缓存。`on`：所有槽位共享一个缓存，单个请求可使用全部上下文。`off`：每个槽位分得自己的一份。`auto`：由 llama.cpp 决定（Parallel Slots 为空时开启）。Extra Args 中的标志优先 |
 | **Batch Size** | `2048` | `--batch-size` | 单步处理的最多 prompt token 数。留空则省略该标志 |
 | **Micro-batch Size** | `512` | `--ubatch-size` | 发送给 GPU 的物理 batch 大小；数值越大 = 预填充越快，占用更多 VRAM。Embedding 和编码器（BERT 风格）决策模型需要将整个输入置于单个 micro-batch 中。留空则省略该标志 |
 | **K Cache Type** | `f16` | `--cache-type-k` | `f16`/`f32`/`bf16`/`q8_0`/`q5_1`/`q5_0`/`iq4_nl`/`q4_1`/`q4_0`。量化可减少 K 缓存显存占用；支持在开启或关闭 Flash Attention 时使用 |

@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 from core.dry_sampling import parse_dry_config
 from core.engines import DEFAULT_ENGINE, ENGINES, get_engine, parse_engine
 from core.helpers import (
-    excluded_from_max_models, normalize_flash_attn, normalize_load_mode, normalize_reasoning_format,
+    excluded_from_max_models, normalize_flash_attn, normalize_kv_unified, normalize_load_mode, normalize_reasoning_format,
 )
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.thinking import THINKING_KEYS, parse_thinking_config
@@ -225,6 +225,7 @@ def api_preset_save(model_path):
         # Load mode is a shared behavior knob like flash_attn / reasoning_format
         # (it describes how the model is loaded, not the node's topology).
         "load_mode": normalize_load_mode(body.get("load_mode")),
+        "kv_unified": normalize_kv_unified(body.get("kv_unified")),
         "cache_type_k": (body.get("cache_type_k") or "").strip().lower(),
         "cache_type_v": (body.get("cache_type_v") or "").strip().lower(),
         "idle_timeout_min": body.get("idle_timeout_min", 0),
