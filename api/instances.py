@@ -489,6 +489,128 @@ def _remove_unstarted_container(container_name: str, name_conflict: bool = False
 
 
 # ---------------------------------------------------------------------------
+# Ports (#160): one port serves one deployment
+# ---------------------------------------------------------------------------
+#
+# A running, starting or sleeping instance holds its ports. A stopped one gives
+# them back to the pool, and takes ports from the pool again when it starts:
+# its old ones if still free, otherwise others. Free means free in llamaMan's
+# own records, not only to the OS: in Docker mode is_port_available can't see
+# another container's published port.
+
+def needs_port_proxy(config: dict) -> bool:
+    """Whether an instance runs behind llamaMan's proxy on its public port
+    (llama-server then listens on an internal port)."""
+    return bool(
+        int(config.get("idle_timeout_min", 0) or 0) > 0
+        or int(config.get("max_concurrent", 0) or 0) > 0
+        or config.get("proxy_sampling_override_enabled")
+        or thinking_override(config)
+        or token_limits_active(config)
+    )
+
+
+def _reserved_ports(exclude_instance_id: str | None = None) -> set[int]:
+    """Ports llamaMan's records hold: every instance that isn't stopped (public
+    and internal), and every port listener."""
+    used: set[int] = set()
+    with instances_lock:
+        for inst in instances.values():
+            if inst["id"] == exclude_instance_id or inst["status"] == "stopped":
+                continue
+            used.add(inst["port"])
+            if inst.get("_internal_port"):
+                used.add(inst["_internal_port"])
+    from proxy import idle_proxies, idle_proxies_lock
+    with idle_proxies_lock:
+        for pid, p in idle_proxies.items():
+            if pid != exclude_instance_id:
+                used.update((p["proxy_port"], p["internal_port"]))
+    return used
+
+
+def pick_port(preferred: int | None, reserved: set[int],
+              range_start: int, range_end: int) -> int | None:
+    """`preferred` when nothing holds it, otherwise the first free port in the range."""
+    if preferred and preferred not in reserved and is_port_available(preferred):
+        return preferred
+    return find_available_port(exclude=reserved, range_start=range_start, range_end=range_end)
+
+
+# Serializes "check the model limit and the free ports, then claim them", so two
+# starts can't take the same slot or port.
+_port_claim_lock = threading.Lock()
+
+# Why the last wake of an instance failed (no free port, model limit), for the
+# caller's error message. Cleared when a wake starts.
+_wake_errors: dict[str, str] = {}
+
+
+def wake_error(inst_id: str) -> str:
+    return _wake_errors.get(inst_id, "")
+
+
+def wake_failed_message(inst_id: str) -> str:
+    reason = wake_error(inst_id)
+    return f"failed to wake model: {reason}" if reason else "failed to wake model"
+
+
+def _claim_for_restart(inst_id: str, config: dict) -> str | None:
+    """A stopped instance is about to start: claim a model-limit slot and its
+    ports, and mark it starting so other starts see the claim. Returns why it
+    can't start, or None. Its port listener is started here when it has one."""
+    with _port_claim_lock:
+        with instances_lock:
+            inst = instances.get(inst_id)
+            if inst is None or inst["status"] != "stopped":
+                return "the instance is no longer stopped"
+            old_port, old_internal = inst["port"], inst.get("_internal_port")
+            name = inst.get("model_name") or os.path.basename(inst.get("model_path") or "")
+        if (rs.max_models() > 0 and not excluded_from_max_models(config)
+                and _count_running_chat_instances(exclude_instance_id=inst_id) >= rs.max_models()):
+            return (f"the model limit is reached ({rs.max_models()} at once, "
+                    "Settings → Node & limits → Max models loaded at once)")
+        reserved = _reserved_ports(exclude_instance_id=inst_id)
+        port = pick_port(old_port, reserved, PORT_RANGE_START, PORT_RANGE_END)
+        if port is None:
+            return f"no free port in the pool ({PORT_RANGE_START}-{PORT_RANGE_END})"
+        internal = None
+        if needs_port_proxy(config):
+            internal = pick_port(old_internal, reserved | {port},
+                                 INTERNAL_PORT_RANGE_START, INTERNAL_PORT_RANGE_END)
+            if internal is None:
+                return (f"no free internal port ({INTERNAL_PORT_RANGE_START}-"
+                        f"{INTERNAL_PORT_RANGE_END})")
+        with instances_lock:
+            inst = instances.get(inst_id)
+            if inst is None or inst["status"] != "stopped":
+                return "the instance is no longer stopped"
+            inst["port"] = port
+            if internal:
+                inst["_internal_port"] = internal
+            else:
+                inst.pop("_internal_port", None)
+            inst["status"] = "starting"
+    if port != old_port or (internal and internal != old_internal):
+        logger.info("Instance %s (%s) starts on port %d%s (was %d%s): its old port is taken",
+                    inst_id[:8], name, port, f" -> {internal}" if internal else "",
+                    old_port, f" -> {old_internal}" if old_internal else "")
+    if internal:
+        start_idle_proxy(inst_id, port, internal)
+    return None
+
+
+def _unclaim_after_failed_start(inst_id: str) -> None:
+    """A claimed start failed: back to stopped, ports back to the pool."""
+    with instances_lock:
+        inst = instances.get(inst_id)
+        if inst is not None:
+            inst["status"] = "stopped"
+            inst["container_id"] = None
+    stop_idle_proxy(inst_id)
+
+
+# ---------------------------------------------------------------------------
 # Launch / Stop / Sleep
 # ---------------------------------------------------------------------------
 
@@ -539,13 +661,27 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
         prior_status = inst["status"]
         config = _merge_preset_into_config(inst["model_path"], inst["config"])
         model_path = inst["model_path"]
-        internal_port = inst.get("_internal_port", inst["port"])
         container_name = inst.get("container_name", f"{LLAMA_CONTAINER_PREFIX}{inst_id[:8]}")
 
     with instances_lock:
         inst = instances.get(inst_id)
         if inst:
             inst["config"] = config
+
+    _wake_errors.pop(inst_id, None)
+    claimed = prior_status == "stopped"
+    if claimed:
+        # A stopped instance gave its port and its model-limit slot back (#160).
+        reason = _claim_for_restart(inst_id, config)
+        if reason:
+            _wake_errors[inst_id] = reason
+            logger.warning("Cannot start stopped instance %s: %s", inst_id, reason)
+            return False
+    with instances_lock:
+        inst = instances.get(inst_id)
+        if inst is None:
+            return False
+        internal_port = inst.get("_internal_port", inst["port"])
 
     # Reconcile the gate with the merged config. refresh_gate alone is a no-op
     # when no gate exists (stopped instances drop theirs via remove_gate, and
@@ -568,15 +704,18 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
 
     log_file = os.path.join(LOGS_DIR, f"{inst_id}.log")
 
-    if not is_port_available(internal_port):
+    if not claimed and not is_port_available(internal_port):
+        # A sleeping instance keeps its port, so something outside llamaMan took it.
         logger.warning(
             "Cannot relaunch inactive instance %s: port %d is already occupied",
             inst_id, internal_port,
         )
+        _wake_errors[inst_id] = f"port {internal_port} is taken by something outside llamaMan"
         with instances_lock:
             inst = instances.get(inst_id)
             if inst:
                 inst["status"] = "stopped"
+        release_instance_reservations(inst_id)
         save_state()
         return False
 
@@ -594,6 +733,9 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
     container, err = _run_container(inst_id, container_name, model_path, internal_port, config, log_file)
     if err:
         logger.error("Failed to relaunch %s: %s", inst_id, err)
+        if claimed:
+            _unclaim_after_failed_start(inst_id)
+            save_state()
         return False
 
     server_host, health_port = resolve_llama_endpoint(container_name, internal_port)
@@ -784,8 +926,8 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
     max_concurrent = clamped["max_concurrent"]
     embedding_model = clamped["embedding_model"]
     spec_enabled = clamped["spec_enabled"]
+    used_ports = _reserved_ports()
     with instances_lock:
-        used_ports = {i["port"] for i in instances.values() if i["status"] not in ("stopped",)}
         same_model_live = [i for i in instances.values()
                            if i["status"] not in ("stopped",) and i.get("model_path") == model_path]
     if port in used_ports:
@@ -808,7 +950,7 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                                            "max_tokens_override": max_tokens_override}))
     if needs_proxy:
         internal_port = find_available_port(
-            exclude={port},
+            exclude={port} | _reserved_ports(),
             range_start=INTERNAL_PORT_RANGE_START,
             range_end=INTERNAL_PORT_RANGE_END,
         )
@@ -1566,12 +1708,8 @@ def api_instances_restart(inst_id):
     with instances_lock:
         instances.pop(inst_id, None)
 
-    port = preferred_port if is_port_available(preferred_port) else None
-    if port is None:
-        for p in range(PORT_RANGE_START, PORT_RANGE_END + 1):
-            if is_port_available(p):
-                port = p
-                break
+    # Its old port if still free, otherwise the next free one (#160).
+    port = pick_port(preferred_port, _reserved_ports(), PORT_RANGE_START, PORT_RANGE_END)
     if port is None:
         _restore_restarted_instance(old)
         save_state()

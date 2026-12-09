@@ -6,7 +6,7 @@ Cómo funciona llamaMan bajo el capó. La vista de un solo node está en el [REA
 
 ## Contenido
 
-- [Vista de cluster](#cluster-view) · [Cómo funciona](#how-it-works) · [Flujo de peticiones](#request-flow) · [Decisiones de diseño y compromisos](#design-decisions--trade-offs)
+- [Vista de cluster](#cluster-view) · [Cómo funciona](#how-it-works) · [Puertos y cómo se conectan los clientes](#ports-and-clients) · [Flujo de peticiones](#request-flow) · [Decisiones de diseño y compromisos](#design-decisions--trade-offs)
 
 <a id="cluster-view"></a>
 ## Vista de cluster
@@ -59,6 +59,47 @@ flowchart TB
 **Comportamiento ante fallos.** Un container muerto lo detecta el poller y se marca, y el slot de la instancia se libera en el siguiente tick. Un proceso llamaman matado, al reiniciar, readopta los containers etiquetados que siguen up (su gate, proxy sidecar y relé de cola de registros se reconstruyen todos), así que no hacen falta gimnasias de `--restart=always`. Un node peer que pierde su ventana de heartbeat sale del despacho hasta que vuelve.
 
 **Actualizar llama.cpp sin reconstruir llamaman:** descarga una imagen `server-*` más reciente desde la UI (Settings → Docker Images, ver [Gestión de imágenes Docker](MODELS.md#docker-image-management)), o llama al endpoint de pull. Las instancias nuevas se lanzan con la imagen nueva; las existentes siguen corriendo hasta que las reinicies.
+
+<a id="ports-and-clients"></a>
+## Puertos y cómo se conectan los clientes
+
+Cada modelo en ejecución tiene su propio puerto, tomado de un pool (`PORT_RANGE_START`–`PORT_RANGE_END`, por defecto 8000–8020). Un puerto sirve a un modelo a la vez.
+
+### Use la API de modelos
+
+La forma recomendada de conectarse es la API de modelos de llamaMan: compatible con Ollama y OpenAI, en `:42069` (`LLAMAMAN_PROXY_PORT`) y en el puerto de la UI `:5000`. Un cliente envía un nombre de modelo, y llamaMan inicia o despierta el modelo, aplica el límite de modelos, encola las peticiones y las enruta entre nodes. El puerto propio de un modelo no hace nada de esto.
+
+Un modelo se puede pedir con cualquiera de los nombres que la API lista en `/api/tags` y `/v1/models`:
+
+| Nombre | De dónde viene | Qué hace una petición |
+|---|---|---|
+| Nombre de archivo | El archivo GGUF, p. ej. `Qwen2.5-14B-Instruct-Q4_K_M` | Ejecuta ese modelo en este node |
+| **Display Name** | Se define en el formulario de lanzamiento. Sustituye al nombre de archivo en la lista. | Igual que el nombre de archivo |
+| **Queue group name** | Cola compartida activada, con un nombre de grupo en el formulario de lanzamiento | Va al miembro menos ocupado del grupo, en cualquier node. Cada miembro sigue listado con su propio nombre en su node, y ese nombre solo llega a ese despliegue. |
+| `name@node` | **Settings → Cluster → Advertise hosted node tag** | Ejecuta el modelo solo en ese node |
+| Modelo de otro node | **Settings → Cluster → Advertise remote node models** | Va al node que lo tiene |
+
+### El puerto propio de un modelo
+
+Puede conectarse directamente al puerto de un modelo. llamaMan no gestiona esas conexiones: sin límite de modelos, sin cola entre nodes, sin despertar una instancia detenida. Además, el puerto no es fijo:
+
+| Instancia | Su puerto |
+|---|---|
+| En ejecución o iniciándose | Lo tiene la instancia |
+| Dormida | Se conserva, para que despierte en el mismo puerto |
+| Detenida | Vuelve al pool para otras instancias |
+| Iniciada de nuevo tras detenerse | Toma un puerto del pool: el anterior si sigue libre, si no otro |
+
+### Límite de modelos
+
+**Settings → Node & limits → Max models loaded at once** (por defecto 1, por node; antes la variable de entorno `LLAMAMAN_MAX_MODELS`) limita cuántos modelos se ejecutan a la vez en un node.
+
+| Caso | Cuenta para el límite |
+|---|---|
+| Lanzamiento nuevo | Sí |
+| Instancia detenida iniciada de nuevo | Sí, como un lanzamiento nuevo: se desaloja un modelo inactivo para hacer sitio, o se rechaza el inicio. Las reglas están en [Desalojo de modelos](MODELS.md#model-eviction). |
+| Instancia dormida despertada | Ningún hueco nuevo. Ya cuenta mientras duerme. |
+| Modelo con **Exclude from Max Models** activado (formulario de lanzamiento) | Nunca cuenta, nunca se desaloja |
 
 <a id="request-flow"></a>
 ## Flujo de peticiones

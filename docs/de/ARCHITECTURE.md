@@ -6,7 +6,7 @@ Wie llamaMan unter der Haube funktioniert. Die Single-Node-Übersicht befindet s
 
 ## Inhalt
 
-- [Cluster-Ansicht](#cluster-ansicht) · [Funktionsweise](#funktionsweise) · [Request-Flow](#request-flow) · [Design-Entscheidungen und Trade-offs](#design-entscheidungen-und-trade-offs)
+- [Cluster-Ansicht](#cluster-ansicht) · [Funktionsweise](#funktionsweise) · [Ports und wie Clients sich verbinden](#ports-and-clients) · [Request-Flow](#request-flow) · [Design-Entscheidungen und Trade-offs](#design-entscheidungen-und-trade-offs)
 
 ## Cluster-Ansicht
 
@@ -57,6 +57,47 @@ flowchart TB
 **Fehlerverhalten.** Ein ausgefallener Container wird vom Poller erkannt und markiert; der Instanz-Slot wird beim nächsten Tick freigegeben. Ein beendeter llamaman-Prozess übernimmt beim Neustart markierte Container, die noch laufen (Gate, Sidecar-Proxy und Log-Tail-Relay werden neu aufgebaut), sodass keine `--restart=always`-Verrenkungen nötig sind. Ein Peer-Node, der sein Heartbeat-Fenster verpasst, wird vom Dispatching ausgeschlossen, bis er zurückkehrt.
 
 **llama.cpp ohne Rebuild von llamaman aktualisieren:** Ziehen Sie ein neueres `server-*`-Image über die Benutzeroberfläche (Settings → Docker Images, siehe [Docker-Image-Verwaltung](MODELS.md#docker-image-management)) oder rufen Sie den Pull-Endpoint auf. Neue Instanzen starten mit dem neuen Image; bestehende Instanzen laufen weiter, bis Sie sie neustarten.
+
+<a id="ports-and-clients"></a>
+## Ports und wie Clients sich verbinden
+
+Jedes laufende Modell hat einen eigenen Port aus einem Pool (`PORT_RANGE_START`–`PORT_RANGE_END`, Standard 8000–8020). Ein Port bedient jeweils ein Modell.
+
+### Die Modell-API verwenden
+
+Der empfohlene Weg ist die Modell-API von llamaMan: Ollama- und OpenAI-kompatibel, auf `:42069` (`LLAMAMAN_PROXY_PORT`) und auf dem UI-Port `:5000`. Ein Client sendet einen Modellnamen, und llamaMan startet oder weckt das Modell, setzt das Modelllimit durch, stellt Anfragen in die Warteschlange und verteilt sie über die Nodes. Der eigene Port eines Modells tut nichts davon.
+
+Ein Modell kann mit jedem Namen angefragt werden, den die API in `/api/tags` und `/v1/models` listet:
+
+| Name | Herkunft | Was eine Anfrage bewirkt |
+|---|---|---|
+| Dateiname | Die GGUF-Datei, z. B. `Qwen2.5-14B-Instruct-Q4_K_M` | Startet dieses Modell auf diesem Node |
+| **Display Name** | Im Startformular gesetzt. Ersetzt den Dateinamen in der Liste. | Wie der Dateiname |
+| **Queue group name** | Queue-Sharing an, mit einem Gruppennamen im Startformular | Geht an das am wenigsten ausgelastete Mitglied der Gruppe, auf jedem Node. Jedes Mitglied wird auf seinem Node weiter unter seinem eigenen Namen gelistet, und dieser Name erreicht nur dieses eine Deployment. |
+| `name@node` | **Settings → Cluster → Advertise hosted node tag** | Startet das Modell nur auf diesem Node |
+| Modell eines anderen Nodes | **Settings → Cluster → Advertise remote node models** | Geht an den Node, der es hat |
+
+### Der eigene Port eines Modells
+
+Sie können sich direkt mit dem Port eines Modells verbinden. llamaMan verwaltet diese Verbindungen nicht: kein Modelllimit, keine Warteschlange über Nodes, kein Wecken einer gestoppten Instanz. Der Port ist außerdem nicht fest:
+
+| Instanz | Ihr Port |
+|---|---|
+| Läuft oder startet | Von der Instanz belegt |
+| Schläft | Behalten, damit die Instanz auf demselben Port aufwacht |
+| Gestoppt | Zurück in den Pool für andere Instanzen |
+| Nach einem Stopp neu gestartet | Nimmt einen Port aus dem Pool: den alten, wenn er noch frei ist, sonst einen anderen |
+
+### Modelllimit
+
+**Settings → Node & limits → Max models loaded at once** (Standard 1, pro Node; früher die Umgebungsvariable `LLAMAMAN_MAX_MODELS`) begrenzt, wie viele Modelle gleichzeitig auf einem Node laufen.
+
+| Fall | Zählt zum Limit |
+|---|---|
+| Neuer Start | Ja |
+| Gestoppte Instanz neu gestartet | Ja, wie ein neuer Start: ein inaktives Modell wird verdrängt, um Platz zu machen, oder der Start wird abgelehnt. Die Regeln stehen unter [Modell-Eviction](MODELS.md#model-eviction). |
+| Schlafende Instanz geweckt | Kein neuer Platz. Sie zählt schon, während sie schläft. |
+| Modell mit **Exclude from Max Models** an (Startformular) | Nie gezählt, nie verdrängt |
 
 ## Request-Flow
 

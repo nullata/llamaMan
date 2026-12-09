@@ -6,7 +6,7 @@ Como o llamaMan funciona por baixo dos panos. A visão de node único está no [
 
 ## Índice
 
-- [Visão do cluster](#cluster-view) · [Como funciona](#how-it-works) · [Fluxo de requisições](#request-flow) · [Decisões de design e trade-offs](#design-decisions--trade-offs)
+- [Visão do cluster](#cluster-view) · [Como funciona](#how-it-works) · [Portas e como os clientes se conectam](#ports-and-clients) · [Fluxo de requisições](#request-flow) · [Decisões de design e trade-offs](#design-decisions--trade-offs)
 
 <a id="cluster-view"></a>
 ## Visão do cluster
@@ -59,6 +59,47 @@ flowchart TB
 **Comportamento ante falhas.** Um container morto é detectado pelo poller e marcado, e a vaga da instância é liberada no próximo tick. Um processo llamaman morto, ao reiniciar, readota containers rotulados que ainda estão de pé (seu gate, proxy sidecar e relay de cauda de log são todos reconstruídos), então nenhuma ginástica de `--restart=always` é necessária. Um node peer que perde sua janela de heartbeat sai do dispatch até voltar.
 
 **Atualize o llama.cpp sem reconstruir o llamaman:** baixe uma imagem `server-*` mais recente pela UI (Settings → Docker Images, veja [Gerenciamento de imagens Docker](MODELS.md#docker-image-management)), ou chame o endpoint de pull. Novas instâncias lançam na imagem nova; as existentes seguem rodando até você reiniciá-las.
+
+<a id="ports-and-clients"></a>
+## Portas e como os clientes se conectam
+
+Cada modelo em execução tem sua própria porta, tirada de um pool (`PORT_RANGE_START`–`PORT_RANGE_END`, padrão 8000–8020). Uma porta atende um modelo por vez.
+
+### Use a API de modelos
+
+A forma recomendada de se conectar é a API de modelos do llamaMan: compatível com Ollama e OpenAI, em `:42069` (`LLAMAMAN_PROXY_PORT`) e na porta da UI `:5000`. Um cliente envia um nome de modelo, e o llamaMan inicia ou acorda o modelo, aplica o limite de modelos, enfileira as requisições e as encaminha entre os nodes. A porta própria de um modelo não faz nada disso.
+
+Um modelo pode ser pedido por qualquer um dos nomes que a API lista em `/api/tags` e `/v1/models`:
+
+| Nome | De onde vem | O que uma requisição faz |
+|---|---|---|
+| Nome do arquivo | O arquivo GGUF, ex.: `Qwen2.5-14B-Instruct-Q4_K_M` | Roda esse modelo neste node |
+| **Display Name** | Definido no formulário de inicialização. Substitui o nome do arquivo na lista. | Igual ao nome do arquivo |
+| **Queue group name** | Fila compartilhada ligada, com um nome de grupo no formulário de inicialização | Vai para o membro menos ocupado do grupo, em qualquer node. Cada membro continua listado com o próprio nome no seu node, e esse nome chega só àquele deployment. |
+| `name@node` | **Settings → Cluster → Advertise hosted node tag** | Roda o modelo só naquele node |
+| Modelo de outro node | **Settings → Cluster → Advertise remote node models** | Vai para o node que o tem |
+
+### A porta própria de um modelo
+
+Você pode se conectar diretamente à porta de um modelo. O llamaMan não gerencia essas conexões: sem limite de modelos, sem fila entre nodes, sem acordar uma instância parada. A porta também não é fixa:
+
+| Instância | A porta dela |
+|---|---|
+| Rodando ou iniciando | Ocupada pela instância |
+| Dormindo | Mantida, para acordar na mesma porta |
+| Parada | Devolvida ao pool para outras instâncias |
+| Iniciada de novo após parar | Pega uma porta do pool: a antiga se ainda estiver livre, senão outra |
+
+### Limite de modelos
+
+**Settings → Node & limits → Max models loaded at once** (padrão 1, por node; antes a variável de ambiente `LLAMAMAN_MAX_MODELS`) limita quantos modelos rodam ao mesmo tempo em um node.
+
+| Caso | Conta no limite |
+|---|---|
+| Nova inicialização | Sim |
+| Instância parada iniciada de novo | Sim, como uma nova inicialização: um modelo ocioso é desalojado para abrir espaço, ou o início é recusado. As regras estão em [Desalojo de modelos](MODELS.md#model-eviction). |
+| Instância dormindo acordada | Nenhuma vaga nova. Ela já conta enquanto dorme. |
+| Modelo com **Exclude from Max Models** ligado (formulário de inicialização) | Nunca conta, nunca é desalojado |
 
 <a id="request-flow"></a>
 ## Fluxo de requisições

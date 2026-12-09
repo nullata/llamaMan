@@ -6,7 +6,7 @@ Comment llamaMan fonctionne en coulisses. La vue mono-node est dans le [README](
 
 ## Sommaire
 
-- [Vue cluster](#vue-cluster) · [Fonctionnement](#fonctionnement) · [Flux de requêtes](#flux-de-requêtes) · [Décisions de conception et compromis](#décisions-de-conception-et-compromis)
+- [Vue cluster](#vue-cluster) · [Fonctionnement](#fonctionnement) · [Ports et connexion des clients](#ports-and-clients) · [Flux de requêtes](#flux-de-requêtes) · [Décisions de conception et compromis](#décisions-de-conception-et-compromis)
 
 ## Vue cluster
 
@@ -57,6 +57,47 @@ flowchart TB
 **Comportement en cas de panne.** Un conteneur mort est détecté par le poller et marqué, et le slot de l'instance est libéré au tick suivant. Un processus llamaman tué ré-adopte au redémarrage les conteneurs étiquetés encore up (leur gate, proxy sidecar et relais de log sont tous reconstruits), donc pas de gymnastique `--restart=always` nécessaire. Un node peer qui rate sa fenêtre de heartbeat sort du dispatch jusqu'à son retour.
 
 **Mettre à jour llama.cpp sans reconstruire llamaman :** tirez une image `server-*` plus récente depuis l'UI (Settings → Docker Images, voir [Gestion des images Docker](MODELS.md#docker-image-management)), ou appelez l'endpoint de pull. Les nouvelles instances se lancent sur la nouvelle image ; les existantes continuent de tourner jusqu'à ce que vous les redémarriez.
+
+<a id="ports-and-clients"></a>
+## Ports et connexion des clients
+
+Chaque modèle en cours d'exécution a son propre port, pris dans un pool (`PORT_RANGE_START`–`PORT_RANGE_END`, par défaut 8000–8020). Un port sert un seul modèle à la fois.
+
+### Utiliser l'API des modèles
+
+La manière recommandée de se connecter est l'API des modèles de llamaMan : compatible Ollama et OpenAI, sur `:42069` (`LLAMAMAN_PROXY_PORT`) et sur le port de l'UI `:5000`. Un client envoie un nom de modèle, et llamaMan démarre ou réveille le modèle, applique la limite de modèles, met les requêtes en file d'attente et les répartit entre les nodes. Le port propre d'un modèle ne fait rien de tout cela.
+
+Un modèle peut être demandé sous n'importe quel nom que l'API liste dans `/api/tags` et `/v1/models` :
+
+| Nom | D'où il vient | Ce que fait une requête |
+|---|---|---|
+| Nom de fichier | Le fichier GGUF, p. ex. `Qwen2.5-14B-Instruct-Q4_K_M` | Exécute ce modèle sur ce node |
+| **Display Name** | Défini dans le formulaire de lancement. Remplace le nom de fichier dans la liste. | Comme le nom de fichier |
+| **Queue group name** | File partagée activée, avec un nom de groupe dans le formulaire de lancement | Va au membre le moins occupé du groupe, sur n'importe quel node. Chaque membre reste listé sous son propre nom sur son node, et ce nom n'atteint que ce déploiement. |
+| `name@node` | **Settings → Cluster → Advertise hosted node tag** | Exécute le modèle sur ce node uniquement |
+| Modèle d'un autre node | **Settings → Cluster → Advertise remote node models** | Va au node qui l'a |
+
+### Le port propre d'un modèle
+
+Vous pouvez vous connecter directement au port d'un modèle. llamaMan ne gère pas ces connexions : pas de limite de modèles, pas de file entre nodes, pas de réveil d'une instance arrêtée. Le port n'est pas fixe non plus :
+
+| Instance | Son port |
+|---|---|
+| En cours ou en démarrage | Tenu par l'instance |
+| Endormie | Conservé, pour qu'elle se réveille sur le même port |
+| Arrêtée | Rendu au pool pour d'autres instances |
+| Redémarrée après un arrêt | Prend un port dans le pool : l'ancien s'il est encore libre, sinon un autre |
+
+### Limite de modèles
+
+**Settings → Node & limits → Max models loaded at once** (1 par défaut, par node ; autrefois la variable d'environnement `LLAMAMAN_MAX_MODELS`) limite le nombre de modèles qui tournent en même temps sur un node.
+
+| Cas | Compte dans la limite |
+|---|---|
+| Nouveau lancement | Oui |
+| Instance arrêtée redémarrée | Oui, comme un nouveau lancement : un modèle inactif est évincé pour faire de la place, ou le démarrage est refusé. Les règles sont dans [Éviction de modèles](MODELS.md#model-eviction). |
+| Instance endormie réveillée | Pas de nouvelle place. Elle compte déjà pendant son sommeil. |
+| Modèle avec **Exclude from Max Models** activé (formulaire de lancement) | Jamais compté, jamais évincé |
 
 ## Flux de requêtes
 

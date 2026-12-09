@@ -532,9 +532,10 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                                    [("Content-Type", "application/json")])
                     return [json.dumps({"error": f"model '{requested_model}' is not loaded on this port"}).encode()]
             if not relaunch_inactive_instance(wake_id):
+                from api.instances import wake_failed_message
                 start_response("503 Service Unavailable",
                                [("Content-Type", "application/json")])
-                return [json.dumps({"error": "failed to wake model"}).encode()]
+                return [json.dumps({"error": wake_failed_message(wake_id)}).encode()]
         elif status is None:
             # Instance record gone - try to find a sleeping instance by model + port
             if requested_model:
@@ -542,9 +543,10 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                 if found_id:
                     wake_id = found_id
                     if not relaunch_inactive_instance(wake_id):
+                        from api.instances import wake_failed_message
                         start_response("503 Service Unavailable",
                                        [("Content-Type", "application/json")])
-                        return [json.dumps({"error": "failed to wake model"}).encode()]
+                        return [json.dumps({"error": wake_failed_message(wake_id)}).encode()]
                 else:
                     start_response("503 Service Unavailable",
                                    [("Content-Type", "application/json")])
