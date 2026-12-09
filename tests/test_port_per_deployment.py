@@ -12,6 +12,9 @@
 - A start that can't get a port or a slot says why."""
 
 import os
+import random
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -22,7 +25,7 @@ os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 import api.instances as instances_api
-from config import INTERNAL_PORT_RANGE_START, PORT_RANGE_START
+from config import INTERNAL_PORT_RANGE_START, PORT_RANGE_END, PORT_RANGE_START
 from core.state import instances, instances_lock
 
 P0, P1 = PORT_RANGE_START, PORT_RANGE_START + 1
@@ -209,6 +212,95 @@ class ModelApiTests(_Case):
         self.assertIsNone(err)
         self.assertEqual(stopped, ["b"])
         self.assertEqual((inst["id"], instances["a"]["status"], instances["a"]["port"]), ("a", "healthy", P0))
+
+
+def _held_ports():
+    """Every port held by an instance that isn't stopped."""
+    ports = []
+    for inst in instances.values():
+        if inst["status"] != "stopped":
+            ports.append(inst["port"])
+            if inst.get("_internal_port"):
+                ports.append(inst["_internal_port"])
+    return ports
+
+
+class ScenarioTests(_Case):
+    """Many instances starting, stopping and sleeping, some at the same time."""
+
+    POOL = PORT_RANGE_END - PORT_RANGE_START + 1
+
+    def _start_all(self, ids):
+        threads = [threading.Thread(target=self.start, args=(i,)) for i in ids]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    def test_parallel_restarts_never_share_a_port(self):
+        ids = [f"s{n}" for n in range(8)]
+        for i in ids:
+            _inst(i, "stopped", P0, idle_timeout_min=5)
+        self.run_container.side_effect = lambda *a, **k: (time.sleep(0.02), (Mock(id="c"), None))[1]
+        self._start_all(ids)
+        held = _held_ports()
+        self.assertEqual(len(held), 16)                  # 8 public + 8 internal
+        self.assertEqual(len(held), len(set(held)), held)
+        self.assertEqual(set(self.proxies), set(ids))
+
+    def test_parallel_restarts_respect_the_model_limit(self):
+        self.max_models = 3
+        ids = [f"s{n}" for n in range(8)]
+        for n, i in enumerate(ids):
+            _inst(i, "stopped", P0 + n)
+        self._start_all(ids)
+        refused = [i for i in ids if instances[i]["status"] == "stopped"]
+        self.assertEqual(len(refused), 5)
+        for i in refused:
+            self.assertIn("model limit", instances_api.wake_failed_message(i))
+
+    def test_a_full_pool_frees_up_when_an_instance_stops(self):
+        for n in range(self.POOL):
+            _inst(f"r{n}", "healthy", PORT_RANGE_START + n)
+        _inst("late", "stopped", P0)
+        self.assertFalse(self.start("late"))
+        self.assertIn("no free port", instances_api.wake_failed_message("late"))
+        instances["r5"]["status"] = "stopped"
+        self.assertTrue(self.start("late"))
+        self.assertEqual(instances["late"]["port"], PORT_RANGE_START + 5)
+
+    def test_a_sleeper_keeps_its_port_while_others_restart(self):
+        _inst("z", "sleeping", P0)
+        _inst("y", "stopped", P0)
+        self.assertTrue(self.start("y"))
+        self.assertEqual(instances["y"]["port"], P1)
+        self.assertTrue(self.start("z"))
+        self.assertEqual(instances["z"]["port"], P0)
+
+    def test_random_churn_keeps_ports_unique(self):
+        rnd = random.Random(160)
+        ids = [f"m{n}" for n in range(12)]
+        for n, i in enumerate(ids):
+            _inst(i, "stopped", P0 + rnd.randrange(4), **({"idle_timeout_min": 5} if n % 2 else {}))
+        for _ in range(400):
+            i = rnd.choice(ids)
+            status, r = instances[i]["status"], rnd.random()
+            if status == "stopped":
+                self.start(i)
+            elif status == "healthy" and r < 0.4:
+                instances[i]["status"] = "sleeping"
+            elif status == "sleeping" and r < 0.5:
+                self.start(i)
+            elif r < 0.6:
+                instances[i]["status"] = "stopped"
+                self.proxies.pop(i, None)
+            if rnd.random() < 0.05:                      # something outside llamaMan takes a port
+                self.os_taken = {PORT_RANGE_START + rnd.randrange(self.POOL)}
+            held = _held_ports()
+            self.assertEqual(len(held), len(set(held)), held)
+            for inst in instances.values():
+                if inst["status"] != "stopped":
+                    self.assertTrue(PORT_RANGE_START <= inst["port"] <= PORT_RANGE_END)
 
 
 if __name__ == "__main__":
