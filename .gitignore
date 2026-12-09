@@ -13,3 +13,6 @@ test-data/
 .vessel_*
 .vessel
 
+
+# local feature proposals and notes
+development/
