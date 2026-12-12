@@ -22,7 +22,7 @@ from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
     find_available_port,
-    is_container_running,
+    is_container_running, is_later_split_part,
     model_name_from_path,
     request_local_worker,
 )
@@ -111,14 +111,32 @@ def _find_model_by_name(name: str) -> dict | None:
     # names for it (Strata's "strata/qwen-iq2_xs" or its served
     # "qwen3.8-flash-next-iq2_xs"); asked for by such a name it runs there.
     from core.engines import get_engine
+    engine_hits = []
     for m in models:
         for engine, model_id in (m.get("engine_models") or {}).items():
             if name_lower in get_engine(engine).served_model_names(model_id):
-                return {**m, "_engine": engine}
+                engine_hits.append({**m, "_engine": engine})
+                break
+    if engine_hits:
+        return _pick_engine_file(engine_hits)
     for m in models:
         if name_lower in model_name_from_path(m["path"]):
             return m
     return None
+
+
+def _pick_engine_file(hits: list[dict]) -> dict:
+    """Of the library files an engine name (Strata's "strata/qwen-iq3_s") can
+    mean, the one to run it from: the file an instance was launched from -
+    a live one first - so the request reaches that instance; otherwise part 1
+    of a split GGUF, never a later part, which carries the same name (#164)."""
+    paths = {m["path"] for m in hits}
+    with instances_lock:
+        launched = [(inst.get("status") == "stopped", (inst.get("config") or {}).get("engine_source_path"))
+                    for inst in instances.values()]
+    for _stopped, src in sorted((s, p) for s, p in launched if p in paths):
+        return next(m for m in hits if m["path"] == src)
+    return next((m for m in hits if not is_later_split_part(m["path"])), hits[0])
 
 
 def _resolve_group_to_local_model(name: str) -> dict | None:

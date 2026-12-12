@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -22,6 +23,16 @@ def model_name_from_path(path: str) -> str:
     if owner:
         return ENGINES[owner].display_name(path).lower()
     return Path(path).stem.lower()
+
+
+_SPLIT_PART_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+
+
+def is_later_split_part(path: str | None) -> bool:
+    """True for part 2 or later of a split GGUF (…-00002-of-00003.gguf). Only
+    part 1 is launched; llama.cpp and Strata load the rest with it."""
+    m = _SPLIT_PART_RE.search(os.path.basename(path or ""))
+    return bool(m) and int(m.group(1)) > 1
 
 
 def preset_path_for(model_path: str, config: dict | None) -> str:
