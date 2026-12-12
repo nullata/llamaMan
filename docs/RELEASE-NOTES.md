@@ -1,3 +1,19 @@
+## [2.4.7.8] - 2026-12-13
+
+### Fixed
+- **Waking or restarting a Strata instance keeps its settings, including the queue group.** A Strata instance's settings are saved under the GGUF it was launched from, but waking and restarting reloaded them under its Strata name (e.g. `strata/qwen-IQ3_S`). An older preset there replaced the current one, which in practice cleared the queue group, so the group name was no longer listed or routable. Saving settings while the instance runs now reaches it too. #163
+- **A Strata model requested by its Strata name or served name reaches the running instance.** Every part of a split GGUF carries the Strata name, so a request for `strata/qwen-iq3_s` or `qwen3.8-flash-next-iq3_s` could resolve to part 2. The instance runs from part 1, so llamaMan didn't see it as running and refused with "model limit reached". The name now resolves to the file the instance runs, otherwise part 1. #164
+- **Requests to a Strata instance work under any name llamaMan lists.** Strata only accepts its own model name and rejected the rest with "The model '…' is not loaded; currently serving '…'". That covered the file name, queue group name, `name@node` and Display Name. llamaMan now renames the request to Strata's name on the way in: on the OpenAI and Ollama routes and on the instance's own port. Request logs keep the name the client sent. llama.cpp instances are unchanged. #165
+
+### Changed
+- **A split GGUF is listed once, under part 1.** `/v1/models` and `/api/tags` no longer list `…-00002-of-…` and later parts, on this node or for other nodes. A later part's name no longer resolves to a model. The library still shows every file. #166
+
+### Notes
+- No storage-format or migration changes.
+- A Strata instance whose queue group was already cleared gets it back on its next wake or restart, or when its Model settings are saved.
+- OpenAI-route responses from a Strata instance carry Strata's model name, not the name in the request.
+
+
 ## [2.4.7.4] - 2026-12-09
 
 ### Added
