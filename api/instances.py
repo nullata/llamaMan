@@ -130,7 +130,9 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
     merged = dict(config)
     from api.presets import resolve_preset_for_node
     from core.cluster import get_node_id
-    preset = resolve_preset_for_node(get_storage().get_preset(model_path) or {}, get_node_id())
+    from core.helpers import preset_path_for
+    preset = resolve_preset_for_node(
+        get_storage().get_preset(preset_path_for(model_path, config)) or {}, get_node_id())
     if preset:
         for key in (
             "n_gpu_layers",

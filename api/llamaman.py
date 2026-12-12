@@ -22,7 +22,7 @@ from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
     find_available_port,
-    is_container_running,
+    is_container_running, is_later_split_part,
     model_name_from_path,
     request_local_worker,
 )
@@ -34,7 +34,7 @@ from core.loop_detect import (
     make_ollama_terminator as _loop_detect_ollama_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
-from core.engines import load_timeout_for
+from core.engines import load_timeout_for, upstream_body
 from core.proxy_sampling import apply_proxy_sampling_overrides
 from core.thinking import apply_openai_thinking, ollama_think_to_openai
 from core.token_limits import (
@@ -92,6 +92,12 @@ def _library() -> list[dict]:
     return discover_models(MODELS_DIR)
 
 
+def _advertised_library() -> list[dict]:
+    """The library as the model API lists it: a split GGUF once, under part
+    1. Later parts load with it and can't be launched on their own (#166)."""
+    return [m for m in _library() if not is_later_split_part(m["path"])]
+
+
 def _find_model_by_name(name: str) -> dict | None:
     name_lower = name.split(":")[0].lower()
     models = _library()
@@ -104,21 +110,42 @@ def _find_model_by_name(name: str) -> dict | None:
         for m in models:
             if m["path"] == alias_path or os.path.realpath(m["path"]) == os.path.realpath(alias_path):
                 return m
+    # Later parts of a split GGUF aren't models (#166); an engine's name for
+    # one is still matched below, then resolved to part 1 or the file its
+    # instance runs (#164).
     for m in models:
-        if model_name_from_path(m["path"]) == name_lower:
+        if model_name_from_path(m["path"]) == name_lower and not is_later_split_part(m["path"]):
             return m
     # A downloaded file another engine runs also answers to that engine's
     # names for it (Strata's "strata/qwen-iq2_xs" or its served
     # "qwen3.8-flash-next-iq2_xs"); asked for by such a name it runs there.
     from core.engines import get_engine
+    engine_hits = []
     for m in models:
         for engine, model_id in (m.get("engine_models") or {}).items():
             if name_lower in get_engine(engine).served_model_names(model_id):
-                return {**m, "_engine": engine}
+                engine_hits.append({**m, "_engine": engine})
+                break
+    if engine_hits:
+        return _pick_engine_file(engine_hits)
     for m in models:
-        if name_lower in model_name_from_path(m["path"]):
+        if name_lower in model_name_from_path(m["path"]) and not is_later_split_part(m["path"]):
             return m
     return None
+
+
+def _pick_engine_file(hits: list[dict]) -> dict:
+    """Of the library files an engine name (Strata's "strata/qwen-iq3_s") can
+    mean, the one to run it from: the file an instance was launched from -
+    a live one first - so the request reaches that instance; otherwise part 1
+    of a split GGUF, never a later part, which carries the same name (#164)."""
+    paths = {m["path"] for m in hits}
+    with instances_lock:
+        launched = [(inst.get("status") == "stopped", (inst.get("config") or {}).get("engine_source_path"))
+                    for inst in instances.values()]
+    for _stopped, src in sorted((s, p) for s, p in launched if p in paths):
+        return next(m for m in hits if m["path"] == src)
+    return next((m for m in hits if not is_later_split_part(m["path"])), hits[0])
 
 
 def _resolve_group_to_local_model(name: str) -> dict | None:
@@ -261,7 +288,8 @@ def _group_effective_ctx(name: str) -> tuple[int | None, str | None]:
             ctx = None
         if ctx is None and m["model_path"]:
             try:
-                preset = get_storage().get_preset(m["model_path"]) or {}
+                from core.helpers import preset_path_for
+                preset = get_storage().get_preset(preset_path_for(m["model_path"], m["config"])) or {}
             except Exception:
                 preset = {}
             try:
@@ -1496,6 +1524,7 @@ def _handle_request(mode: str = "chat"):
     # options.num_predict became max_tokens in _translate_to_openai, so a
     # client that set it counts as choosing its cap.
     openai_body = apply_openai_chat_token_limits(openai_body, inference_config)
+    openai_body = upstream_body(openai_body, inst)
     stream_qp = request.args.get("stream", "").lower()
     if stream_qp in ("false", "0", "no"):
         stream = False
@@ -1545,7 +1574,7 @@ def _handle_request(mode: str = "chat"):
 @bp.route("/api/tags", methods=["GET"])
 def llamaman_tags():
     from api.cluster_library import advertise_tag, ollama_remote_entry, self_tag, tagged
-    models = _library()
+    models = _advertised_library()
     entries = [_llamaman_model_entry(m) for m in models]
     if advertise_tag():
         for e in entries:
@@ -1571,7 +1600,7 @@ def _effective_ctx_for_model(model_path: str, gguf_meta: dict) -> int:
     group_name = ""
     with instances_lock:
         for inst in instances.values():
-            if inst.get("model_path") != model_path:
+            if not _inst_runs_file(inst, model_path):
                 continue
             if inst.get("status") in ("stopped", "stopping"):
                 continue
@@ -1761,7 +1790,7 @@ def _openai_group_entry(group: dict) -> dict:
 @bp.route("/v1/models", methods=["GET"])
 def llamaman_v1_models():
     from api.cluster_library import advertise_tag, openai_remote_entry, self_tag, tagged
-    models = _library()
+    models = _advertised_library()
     data = [_openai_model_entry(m) for m in models]
     if advertise_tag():
         for e in data:
@@ -1855,7 +1884,7 @@ def llamaman_v1_chat():
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}/v1/chat/completions",
-                json=body,
+                json=upstream_body(body, inst),
                 stream=stream,
             )
         except Exception as e:
@@ -2067,7 +2096,7 @@ def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool =
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
-                json=body, stream=stream,
+                json=upstream_body(body, inst), stream=stream,
             )
         except Exception as e:
             _report_local_worker_unreachable(inst_id, e)
@@ -2235,7 +2264,7 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
-                json=body,
+                json=upstream_body(body, inst),
             )
         except Exception as e:
             if handle:

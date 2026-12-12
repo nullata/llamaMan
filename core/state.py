@@ -168,7 +168,8 @@ def adopt_orphans() -> int:
         except Exception:
             config = {}
 
-        preset = storage.get_preset(model_path) or {}
+        from core.helpers import preset_path_for
+        preset = storage.get_preset(preset_path_for(model_path, config)) or {}
         orphan_config = {
             **config,
             "embedding_model": preset.get("embedding_model", config.get("embedding_model", False)),

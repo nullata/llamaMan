@@ -78,6 +78,19 @@ def virtual_model_key(name: str) -> str | None:
     return None
 
 
+def upstream_body(body, inst: dict | None):
+    """`body` as it is forwarded to `inst`'s server: with the model name that
+    server requires when its engine requires one (Strata), else unchanged.
+    The client's name stays on everything llamaman records and returns."""
+    if not isinstance(body, dict) or not inst:
+        return body
+    name = get_engine(inst.get("config"), inst.get("model_path")).upstream_model_name(
+        inst.get("model_path"))
+    if not name or body.get("model") == name:
+        return body
+    return {**body, "model": name}
+
+
 def file_engine_models(path: str) -> dict:
     """{engine name: model id} for every non-default engine that can run this
     local file - tagged onto library entries so the launch form knows which

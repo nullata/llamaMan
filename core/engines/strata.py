@@ -1477,6 +1477,17 @@ class StrataEngine(Engine):
         return [model_id_for(family, size).lower(),
                 f"{FAMILIES[family]['served']}-{size.lower()}"]
 
+    def upstream_model_name(self, model_path: str) -> str | None:
+        # Strata's server answers only to its own model name and 404s any
+        # other ("is not loaded; currently serving ..."), so a request that
+        # reached it by file name, queue group, name@node or Display Name
+        # is renamed on the way in (#165).
+        parsed = parse_model_path(model_path)
+        if not parsed:
+            return None
+        family, size = parsed
+        return f"{FAMILIES[family]['served']}-{size.lower()}"
+
     # ----------------------------------------------------------------- image
     def default_image(self) -> str:
         return resolve_image()

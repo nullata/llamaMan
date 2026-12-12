@@ -404,6 +404,24 @@ def _apply_proxy_sampling_request_overrides(req_data: bytes, path: str, config: 
     return json.dumps(updated_body).encode("utf-8")
 
 
+def _apply_upstream_model_name(req_data: bytes, inst: dict | None) -> bytes:
+    """Rename the request's model to the one the instance's server requires
+    (Strata), or return the bytes untouched (#165)."""
+    if not inst or not req_data:
+        return req_data
+    from core.engines import get_engine, upstream_body
+    if not get_engine(inst.get("config"), inst.get("model_path")).upstream_model_name(inst.get("model_path")):
+        return req_data
+    try:
+        body = json.loads(req_data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return req_data
+    if not isinstance(body, dict) or "model" not in body:
+        return req_data
+    updated = upstream_body(body, inst)
+    return req_data if updated is body else json.dumps(updated).encode("utf-8")
+
+
 def _check_proxy_auth(environ, start_response):
     """Enforce bearer token auth on proxy ports when require_auth is enabled.
 
@@ -623,6 +641,7 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                 req.path,
                 effective_inst.get("config", {}) if effective_inst else {},
             )
+            req_data = _apply_upstream_model_name(req_data, effective_inst)
             try:
                 resp = request_local_worker(
                     target,
