@@ -275,6 +275,11 @@ class Engine:
         instance, beyond the llamaman-wide filename rules."""
         return []
 
+    def upstream_model_name(self, model_path: str) -> str | None:
+        """The `model` a request forwarded to this engine's server must carry,
+        or None when the server takes any name (llama-server)."""
+        return None
+
     # ------------------------------------------------------------ availability
     def availability(self, vendor: str | None) -> tuple[bool, str]:
         """(can this node launch it, reason when it can't)."""

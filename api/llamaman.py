@@ -34,7 +34,7 @@ from core.loop_detect import (
     make_ollama_terminator as _loop_detect_ollama_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
-from core.engines import load_timeout_for
+from core.engines import load_timeout_for, upstream_body
 from core.proxy_sampling import apply_proxy_sampling_overrides
 from core.thinking import apply_openai_thinking, ollama_think_to_openai
 from core.token_limits import (
@@ -1515,6 +1515,7 @@ def _handle_request(mode: str = "chat"):
     # options.num_predict became max_tokens in _translate_to_openai, so a
     # client that set it counts as choosing its cap.
     openai_body = apply_openai_chat_token_limits(openai_body, inference_config)
+    openai_body = upstream_body(openai_body, inst)
     stream_qp = request.args.get("stream", "").lower()
     if stream_qp in ("false", "0", "no"):
         stream = False
@@ -1874,7 +1875,7 @@ def llamaman_v1_chat():
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}/v1/chat/completions",
-                json=body,
+                json=upstream_body(body, inst),
                 stream=stream,
             )
         except Exception as e:
@@ -2086,7 +2087,7 @@ def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool =
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
-                json=body, stream=stream,
+                json=upstream_body(body, inst), stream=stream,
             )
         except Exception as e:
             _report_local_worker_unreachable(inst_id, e)
@@ -2254,7 +2255,7 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
-                json=body,
+                json=upstream_body(body, inst),
             )
         except Exception as e:
             if handle:
