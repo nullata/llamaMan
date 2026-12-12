@@ -6,6 +6,7 @@ from core.dry_sampling import parse_dry_config
 from core.engines import DEFAULT_ENGINE, ENGINES, get_engine, parse_engine
 from core.helpers import (
     excluded_from_max_models, normalize_flash_attn, normalize_kv_unified, normalize_load_mode, normalize_reasoning_format,
+    preset_path_for,
 )
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.thinking import THINKING_KEYS, parse_thinking_config
@@ -330,7 +331,9 @@ def _apply_live_preset_changes(model_path: str, preset: dict) -> None:
         for inst in instances.values():
             # Skip stopping instances too: they are already on their way out,
             # so mutating their config just adds noise to the audit trail.
-            if inst.get("model_path") != model_path or inst.get("status") in ("stopped", "stopping"):
+            # A Strata instance's preset is its launch file's (#163).
+            if preset_path_for(inst.get("model_path"), inst.get("config")) != model_path \
+                    or inst.get("status") in ("stopped", "stopping"):
                 continue
             config = inst.setdefault("config", {})
             config["idle_timeout_min"] = preset.get("idle_timeout_min", 0)
@@ -351,7 +354,7 @@ def _apply_live_preset_changes(model_path: str, preset: dict) -> None:
             for f in _LIVE_PROXY_SAMPLING_FIELDS:
                 if f in preset:
                     config[f] = preset[f]
-            get_engine(config, model_path).enforce_capabilities(config, model_path)
+            get_engine(config, inst["model_path"]).enforce_capabilities(config, inst["model_path"])
             touched.append(inst["id"])
 
     for inst_id in touched:

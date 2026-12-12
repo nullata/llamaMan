@@ -261,7 +261,8 @@ def _group_effective_ctx(name: str) -> tuple[int | None, str | None]:
             ctx = None
         if ctx is None and m["model_path"]:
             try:
-                preset = get_storage().get_preset(m["model_path"]) or {}
+                from core.helpers import preset_path_for
+                preset = get_storage().get_preset(preset_path_for(m["model_path"], m["config"])) or {}
             except Exception:
                 preset = {}
             try:
@@ -1571,7 +1572,7 @@ def _effective_ctx_for_model(model_path: str, gguf_meta: dict) -> int:
     group_name = ""
     with instances_lock:
         for inst in instances.values():
-            if inst.get("model_path") != model_path:
+            if not _inst_runs_file(inst, model_path):
                 continue
             if inst.get("status") in ("stopped", "stopping"):
                 continue

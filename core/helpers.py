@@ -24,6 +24,14 @@ def model_name_from_path(path: str) -> str:
     return Path(path).stem.lower()
 
 
+def preset_path_for(model_path: str, config: dict | None) -> str:
+    """The path an instance's settings are saved under. A Strata instance runs
+    under its model id (e.g. /strata/qwen-IQ3_S) but its preset belongs to the
+    GGUF it was launched from (config.engine_source_path), the file the launch
+    form and Model settings edit (#163)."""
+    return ((config or {}).get("engine_source_path") or "").strip() or model_path
+
+
 def normalize_flash_attn(value) -> str:
     """Coerce any accepted flash_attn input to llama.cpp's tri-state string.
 
