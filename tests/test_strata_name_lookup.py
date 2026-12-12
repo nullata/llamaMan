@@ -98,9 +98,10 @@ class LookupTests(unittest.TestCase):
                 self.assertIsNone(err, name)
                 self.assertEqual(inst["id"], "a", name)
 
-    def test_file_names_still_resolve_exactly(self):
-        self.assertEqual(self._find("qwen3.8-flash-next-gsq-rco-iq3_s-00002-of-00002")["path"], PART2)
-        self.assertNotIn("_engine", self._find("qwen3.8-flash-next-gsq-rco-iq3_s-00001-of-00002"))
+    def test_part_one_resolves_by_its_file_name(self):
+        m = self._find("qwen3.8-flash-next-gsq-rco-iq3_s-00001-of-00002")
+        self.assertEqual(m["path"], PART1)
+        self.assertNotIn("_engine", m)
 
 
 if __name__ == "__main__":

@@ -104,9 +104,10 @@ def _req(name: str) -> str:
 
 
 def _peer_models(node: dict) -> list[dict]:
+    from core.helpers import is_later_split_part
     return [m for m in ((node.get("snapshot") or {}).get("models") or [])
             if m.get("path") and not m.get("is_mmproj") and not m.get("is_ple")
-            and not m.get("archived")]
+            and not m.get("archived") and not is_later_split_part(m["path"])]
 
 
 def _model_answers_to(m: dict, name: str, alias_path: str) -> bool:

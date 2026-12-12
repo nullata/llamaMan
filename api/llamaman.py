@@ -92,6 +92,12 @@ def _library() -> list[dict]:
     return discover_models(MODELS_DIR)
 
 
+def _advertised_library() -> list[dict]:
+    """The library as the model API lists it: a split GGUF once, under part
+    1. Later parts load with it and can't be launched on their own (#166)."""
+    return [m for m in _library() if not is_later_split_part(m["path"])]
+
+
 def _find_model_by_name(name: str) -> dict | None:
     name_lower = name.split(":")[0].lower()
     models = _library()
@@ -104,8 +110,11 @@ def _find_model_by_name(name: str) -> dict | None:
         for m in models:
             if m["path"] == alias_path or os.path.realpath(m["path"]) == os.path.realpath(alias_path):
                 return m
+    # Later parts of a split GGUF aren't models (#166); an engine's name for
+    # one is still matched below, then resolved to part 1 or the file its
+    # instance runs (#164).
     for m in models:
-        if model_name_from_path(m["path"]) == name_lower:
+        if model_name_from_path(m["path"]) == name_lower and not is_later_split_part(m["path"]):
             return m
     # A downloaded file another engine runs also answers to that engine's
     # names for it (Strata's "strata/qwen-iq2_xs" or its served
@@ -120,7 +129,7 @@ def _find_model_by_name(name: str) -> dict | None:
     if engine_hits:
         return _pick_engine_file(engine_hits)
     for m in models:
-        if name_lower in model_name_from_path(m["path"]):
+        if name_lower in model_name_from_path(m["path"]) and not is_later_split_part(m["path"]):
             return m
     return None
 
@@ -1565,7 +1574,7 @@ def _handle_request(mode: str = "chat"):
 @bp.route("/api/tags", methods=["GET"])
 def llamaman_tags():
     from api.cluster_library import advertise_tag, ollama_remote_entry, self_tag, tagged
-    models = _library()
+    models = _advertised_library()
     entries = [_llamaman_model_entry(m) for m in models]
     if advertise_tag():
         for e in entries:
@@ -1781,7 +1790,7 @@ def _openai_group_entry(group: dict) -> dict:
 @bp.route("/v1/models", methods=["GET"])
 def llamaman_v1_models():
     from api.cluster_library import advertise_tag, openai_remote_entry, self_tag, tagged
-    models = _library()
+    models = _advertised_library()
     data = [_openai_model_entry(m) for m in models]
     if advertise_tag():
         for e in data:
