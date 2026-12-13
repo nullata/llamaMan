@@ -5,7 +5,8 @@
 Detection order (when GPU_TYPE env var is not set):
   1. NVIDIA  - pynvml (requires NVIDIA Container Toolkit utility capability)
   2. AMD     - /sys/class/drm sysfs (requires /sys/class/drm:ro volume mount)
-  3. Intel   - same sysfs path, vendor ID 0x8086
+  3. Intel   - same sysfs path, vendor ID 0x8086, for load and temperature;
+               the driver's memory query on /dev/dri for VRAM
   4. None    - no GPU detected / no monitoring access
 
 GPU_TYPE env var always overrides auto-detection when set. Recognized values:
@@ -19,7 +20,7 @@ GPU_TYPE env var always overrides auto-detection when set. Recognized values:
 """
 
 import ctypes
-import fcntl
+import functools
 import glob
 import os
 import struct
@@ -160,19 +161,23 @@ def _read_hwmon_temp_c(device_dir: str) -> int | None:
 
 
 # ---------------------------------------------------------------------------
-# Intel xe driver (Arc B-series / Battlemage, and Lunar Lake and newer)
+# Intel (xe and i915 drivers)
 # ---------------------------------------------------------------------------
-# xe has no sysfs files for VRAM or load (AMD's mem_info_vram_* and
-# gpu_busy_percent don't exist there). VRAM comes from the driver's
-# DRM_IOCTL_XE_DEVICE_QUERY (MEM_REGIONS) on the card's render node, so the
-# llamaMan container needs /dev/dri (and CAP_PERFMON on kernels before 6.18);
-# without them VRAM stays 0 as before. Load
-# comes from the render GT's idle residency counter in sysfs.
+# Intel's drivers have none of AMD's sysfs files (mem_info_vram_*,
+# gpu_busy_percent), and no sysfs file for VRAM at all.
 #
-# Both the ioctl and the idle counter take a runtime-PM reference, which
-# would wake a suspended card on every poll. A card whose runtime_status is
-# "suspended" is idle by definition, so we report 0% and the last VRAM
-# figures instead of touching it.
+#   VRAM  The driver's memory-region query on the card's render node, so the
+#         llamaMan container needs /dev/dri. Drivers only report how much is
+#         in use to a process with CAP_PERFMON: i915 always, xe before kernel
+#         6.18. Without either, VRAM stays 0 as before.
+#   Load  The share of time the render GT was out of its idle state (RC6)
+#         since the previous poll, from a residency counter in sysfs. This is
+#         "awake" time, not engine time: light but constant work reads higher
+#         than in tools that count engine cycles, which need more privileges.
+#
+# Both reads take a runtime-PM reference, which would wake a suspended card on
+# every poll. A card whose runtime_status is "suspended" is idle by
+# definition, so we report 0% and the last VRAM figures instead of touching it.
 
 # _IOWR('d', DRM_COMMAND_BASE + DRM_XE_DEVICE_QUERY, struct drm_xe_device_query)
 _XE_IOCTL_DEVICE_QUERY = 0xC0286440
@@ -180,13 +185,24 @@ _XE_QUERY_MEM_REGIONS = 1
 _XE_MEM_CLASS_VRAM = 1
 _XE_DEVICE_QUERY = struct.Struct("=QIIQ16x")   # extensions, query, size, data, reserved[2]
 _XE_MEM_REGION = struct.Struct("=HHIQQQQ48x")  # class, instance, min_page, total, used, cpu_vis, cpu_vis_used, reserved[6]
-_XE_MIN_SAMPLE_S = 1.0
+
+# _IOWR('d', DRM_COMMAND_BASE + DRM_I915_QUERY, struct drm_i915_query)
+_I915_IOCTL_QUERY = 0xC0106479
+_I915_QUERY_MEMORY_REGIONS = 4
+_I915_MEM_CLASS_DEVICE = 1
+_I915_QUERY = struct.Struct("=IIQ")             # num_items, flags, items_ptr
+_I915_QUERY_ITEM = struct.Struct("=QiIQ")       # query_id, length, flags, data_ptr
+_I915_REGIONS_HEADER = 16                       # num_regions, rsvd[3]
+_I915_MEM_REGION = struct.Struct("=HHIQQ64x")   # class, instance, rsvd0, probed, unallocated, rsvd1[8]
+
+_INTEL_MIN_SAMPLE_S = 1.0
 _DRM_CLASS_DIR = "/sys/class/drm"
 _DEV_DRI_DIR = "/dev/dri"
+_PCI_IDS_PATHS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids")
 
-_xe_lock = threading.Lock()
-_xe_idle_samples: dict[str, tuple[float, int]] = {}  # gtidle dir -> (monotonic s, idle ms)
-_xe_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "at"}
+_intel_lock = threading.Lock()
+_intel_idle_samples: dict[str, tuple[float, int]] = {}  # counter file -> (monotonic s, idle ms)
+_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "at"}
 
 
 def _driver_name(device_dir: str) -> str:
@@ -204,7 +220,7 @@ def _runtime_suspended(device_dir: str) -> bool:
         return False
 
 
-def _xe_render_node(device_dir: str) -> str | None:
+def _render_node(device_dir: str) -> str | None:
     try:
         names = sorted(n for n in os.listdir(os.path.join(device_dir, "drm")) if n.startswith("renderD"))
     except OSError:
@@ -216,104 +232,162 @@ def _xe_render_node(device_dir: str) -> str | None:
     return None
 
 
-def _xe_query_vram(render_node: str) -> tuple[int, int] | None:
-    """(total, used) bytes of the card's VRAM regions, or None if the query fails."""
+def _ioctl(fd: int, request: int, arg: bytearray) -> None:
+    import fcntl  # POSIX only; imported here so this module still loads elsewhere
+    fcntl.ioctl(fd, request, arg, True)
+
+
+def _xe_vram(fd: int) -> tuple[int, int] | None:
+    """(total, used) bytes over the card's VRAM regions, as xe reports them."""
+    # First call with size 0: the driver fills in the reply size.
+    q = bytearray(_XE_DEVICE_QUERY.pack(0, _XE_QUERY_MEM_REGIONS, 0, 0))
+    _ioctl(fd, _XE_IOCTL_DEVICE_QUERY, q)
+    size = _XE_DEVICE_QUERY.unpack(q)[2]
+    if size < 8:
+        return None
+    buf = ctypes.create_string_buffer(size)
+    q = bytearray(_XE_DEVICE_QUERY.pack(0, _XE_QUERY_MEM_REGIONS, size, ctypes.addressof(buf)))
+    _ioctl(fd, _XE_IOCTL_DEVICE_QUERY, q)
+    raw = buf.raw
+    (count,) = struct.unpack_from("=I", raw, 0)
+    total = used = 0
+    for i in range(count):
+        offset = 8 + i * _XE_MEM_REGION.size
+        if offset + _XE_MEM_REGION.size > len(raw):
+            break
+        mem_class, _, _, region_total, region_used, _, _ = _XE_MEM_REGION.unpack_from(raw, offset)
+        if mem_class == _XE_MEM_CLASS_VRAM:
+            total += region_total
+            used += region_used
+    return total, used
+
+
+def _i915_vram(fd: int) -> tuple[int, int] | None:
+    """(total, used) bytes over the card's device-memory regions, as i915 reports them."""
+    # First call with length 0: the driver fills in the reply length (or -errno).
+    item = ctypes.create_string_buffer(
+        _I915_QUERY_ITEM.pack(_I915_QUERY_MEMORY_REGIONS, 0, 0, 0), _I915_QUERY_ITEM.size)
+    q = bytearray(_I915_QUERY.pack(1, 0, ctypes.addressof(item)))
+    _ioctl(fd, _I915_IOCTL_QUERY, q)
+    length = _I915_QUERY_ITEM.unpack(item.raw)[1]
+    if length < _I915_REGIONS_HEADER:
+        return None
+    buf = ctypes.create_string_buffer(length)
+    item.raw = _I915_QUERY_ITEM.pack(_I915_QUERY_MEMORY_REGIONS, length, 0, ctypes.addressof(buf))
+    _ioctl(fd, _I915_IOCTL_QUERY, q)
+    if _I915_QUERY_ITEM.unpack(item.raw)[1] < _I915_REGIONS_HEADER:
+        return None
+    raw = buf.raw
+    (count,) = struct.unpack_from("=I", raw, 0)
+    total = used = 0
+    for i in range(count):
+        offset = _I915_REGIONS_HEADER + i * _I915_MEM_REGION.size
+        if offset + _I915_MEM_REGION.size > len(raw):
+            break
+        mem_class, _, _, probed, unallocated = _I915_MEM_REGION.unpack_from(raw, offset)
+        if mem_class == _I915_MEM_CLASS_DEVICE:
+            total += probed
+            used += max(probed - unallocated, 0)
+    return total, used
+
+
+def _intel_query_vram(driver: str, render_node: str) -> tuple[int, int] | None:
+    """(total, used) bytes of VRAM, or None if it can't be read."""
     try:
         fd = os.open(render_node, os.O_RDWR | os.O_CLOEXEC)
     except OSError:
         return None
     try:
-        # First call with size 0: the driver fills in the reply size.
-        q = bytearray(_XE_DEVICE_QUERY.pack(0, _XE_QUERY_MEM_REGIONS, 0, 0))
-        fcntl.ioctl(fd, _XE_IOCTL_DEVICE_QUERY, q, True)
-        size = _XE_DEVICE_QUERY.unpack(q)[2]
-        if size < 8:
-            return None
-        buf = ctypes.create_string_buffer(size)
-        q = bytearray(_XE_DEVICE_QUERY.pack(0, _XE_QUERY_MEM_REGIONS, size, ctypes.addressof(buf)))
-        fcntl.ioctl(fd, _XE_IOCTL_DEVICE_QUERY, q, True)
-        raw = buf.raw
-        (count,) = struct.unpack_from("=I", raw, 0)
-        total = used = 0
-        for i in range(count):
-            offset = 8 + i * _XE_MEM_REGION.size
-            if offset + _XE_MEM_REGION.size > len(raw):
-                break
-            mem_class, _, _, region_total, region_used, _, _ = _XE_MEM_REGION.unpack_from(raw, offset)
-            if mem_class == _XE_MEM_CLASS_VRAM:
-                total += region_total
-                used += region_used
-        # Before kernel 6.18 the driver only fills in "used" for CAP_PERFMON,
-        # leaving 0. Real use is never 0 (the driver keeps its own buffers in
-        # VRAM), and a total with 0 used would tell eager wake the whole card
-        # is free, so treat it as unknown.
-        return (total, used) if total and used else None
-    except OSError:
+        vram = _i915_vram(fd) if driver == "i915" else _xe_vram(fd)
+    except (OSError, ImportError, struct.error):
         return None
     finally:
         os.close(fd)
+    if not vram:
+        return None
+    total, used = vram
+    # Without CAP_PERFMON the driver hides how much is in use and reports 0.
+    # Real use is never 0 (the driver keeps its own buffers in VRAM), and a
+    # total with 0 used would tell eager wake the whole card is free, so
+    # treat that as unknown.
+    return (total, used) if total and used else None
 
 
-def _xe_busy_pct(device_dir: str, now: float) -> int | None:
-    """Busy % of the render/compute GT since the previous sample, from
-    tile*/gt*/gtidle/idle_residency_ms. None on the first sample."""
-    gtidle_dirs = sorted(glob.glob(os.path.join(device_dir, "tile*", "gt*", "gtidle")))
-    render = []
-    for d in gtidle_dirs:
-        try:
-            with open(os.path.join(d, "name")) as f:
-                if f.read().strip().endswith("-rc"):
-                    render.append(d)
-        except OSError:
-            continue
+def _intel_idle_counters(device_dir: str, driver: str) -> list[tuple[str, int]]:
+    """[(counter file, wrap)] - the render GT's idle residency counters in ms.
+    `wrap` is the value the counter wraps at, 0 if it doesn't."""
+    if driver == "xe":
+        dirs = sorted(glob.glob(os.path.join(device_dir, "tile*", "gt*", "gtidle")))
+        render = []
+        for d in dirs:
+            try:
+                with open(os.path.join(d, "name")) as f:
+                    if f.read().strip().endswith("-rc"):  # "gt0-rc" render, "gt1-mc" media
+                        render.append(d)
+            except OSError:
+                continue
+        return [(os.path.join(d, "idle_residency_ms"), 0) for d in render or dirs]
+    # i915: gt0 is the render GT; kernels before 5.18 only have the per-card file.
+    card = os.path.join(device_dir, "drm", "card*")
+    for pattern in (os.path.join(card, "gt", "gt0", "rc6_residency_ms"),
+                    os.path.join(card, "power", "rc6_residency_ms")):
+        found = sorted(glob.glob(pattern))
+        if found:
+            return [(found[0], 1 << 32)]  # a 32-bit counter: wraps after about 49 days
+    return []
+
+
+def _intel_busy_pct(counters: list[tuple[str, int]], now: float) -> int | None:
+    """Busy % since the previous sample. None on the first sample."""
     busiest = None
-    for d in render or gtidle_dirs:
+    for path, wrap in counters:
         try:
-            with open(os.path.join(d, "idle_residency_ms")) as f:
+            with open(path) as f:
                 idle_ms = int(f.read().strip())
         except (OSError, ValueError):
             continue
-        prev = _xe_idle_samples.get(d)
-        _xe_idle_samples[d] = (now, idle_ms)
+        prev = _intel_idle_samples.get(path)
+        _intel_idle_samples[path] = (now, idle_ms)
         if prev is None:
             continue
         wall_ms = (now - prev[0]) * 1000
         if wall_ms <= 0:
             continue
-        pct = round(100 * (1 - (idle_ms - prev[1]) / wall_ms))
-        pct = min(max(pct, 0), 100)
+        idle_delta = idle_ms - prev[1]
+        if idle_delta < 0 and wrap:
+            idle_delta += wrap
+        pct = min(max(round(100 * (1 - idle_delta / wall_ms)), 0), 100)
         busiest = pct if busiest is None else max(busiest, pct)
     return busiest
 
 
-def _read_xe_stats(device_dir: str) -> tuple[int, int, int]:
-    """(vram_used, vram_total, utilization_pct) for an xe card; 0 where unknown."""
-    with _xe_lock:
-        last = _xe_last.setdefault(device_dir, {"busy": 0, "vram": None, "at": None})
+def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int]:
+    """(vram_used, vram_total, utilization_pct) for an Intel card; 0 where unknown."""
+    with _intel_lock:
+        last = _intel_last.setdefault(device_dir, {"busy": 0, "vram": None, "at": None})
         if _runtime_suspended(device_dir):
             last["busy"] = 0
         else:
             now = time.monotonic()
             # Several callers poll query_gpus(); back-to-back calls reuse the
             # last figure rather than computing load over a few milliseconds.
-            if last["at"] is None or now - last["at"] >= _XE_MIN_SAMPLE_S:
-                busy = _xe_busy_pct(device_dir, now)
+            if last["at"] is None or now - last["at"] >= _INTEL_MIN_SAMPLE_S:
+                busy = _intel_busy_pct(_intel_idle_counters(device_dir, driver), now)
                 if busy is not None:
                     last["busy"] = busy
-                node = _xe_render_node(device_dir)
-                vram = _xe_query_vram(node) if node else None
-                if vram is not None:
-                    last["vram"] = vram
+                node = _render_node(device_dir)
+                # A failed read clears the figure: better unknown than stale.
+                last["vram"] = _intel_query_vram(driver, node) if node else None
                 last["at"] = now
         total, used = last["vram"] or (0, 0)
         return used, total, last["busy"]
 
 
-# Names for Intel's discrete Arc cards, by PCI device ID. Intel's sysfs has no
-# product_name (AMD's has), and the pci.ids in Debian images lags new cards: it
-# calls the Arc Pro B50 "Intel Graphics". These are the DG2 and Battlemage entries
-# of pci.ids 2026.10.01, without the generic "Arc Xe Graphics" ones. Any other
-# Intel card keeps the name "Intel GPU".
+# Names for Intel's Arc GPUs, by PCI device ID. Intel's sysfs has no product_name
+# (AMD's has), and the pci.ids in Debian images lags new cards: it calls the Arc
+# Pro B50 "Intel Graphics". These are the Arc entries of pci.ids 2026.10.01,
+# without the generic "Arc Xe Graphics" ones. A card that isn't here is looked up
+# in the system's pci.ids if there is one, and is "Intel GPU" otherwise.
 _INTEL_ARC_NAMES = {
     0x5690: "Intel Arc A770M",
     0x5691: "Intel Arc A730M",
@@ -337,6 +411,17 @@ _INTEL_ARC_NAMES = {
     0x56bd: "Intel Arc A350E",
     0x56be: "Intel Arc A750E",
     0x56bf: "Intel Arc A580E",
+    0x64a0: "Intel Arc Graphics 130V/140V",
+    0x7d51: "Intel Arc Pro 130T/140T",
+    0x7d55: "Intel Arc Graphics",
+    0xb080: "Intel Arc B390",
+    0xb081: "Intel Arc B370",
+    0xb082: "Intel Arc B390",
+    0xb083: "Intel Arc B370",
+    0xb084: "Intel Arc Pro B390",
+    0xb085: "Intel Arc Pro B370",
+    0xb086: "Intel Arc Pro B390",
+    0xb087: "Intel Arc Pro B370",
     0xe20b: "Intel Arc B580",
     0xe20c: "Intel Arc B570",
     0xe211: "Intel Arc Pro B60",
@@ -346,12 +431,42 @@ _INTEL_ARC_NAMES = {
 }
 
 
+@functools.lru_cache(maxsize=64)
+def _pci_ids_name(vendor: str, device: str) -> str | None:
+    """The device's name in the system's pci.ids, e.g. "Battlemage G21 [Arc Pro B50]"."""
+    for path in _PCI_IDS_PATHS:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                in_vendor = False
+                for line in f:
+                    if line.startswith("#") or not line.strip():
+                        continue
+                    if not line.startswith("\t"):
+                        if in_vendor:
+                            break  # past this vendor's devices
+                        in_vendor = line[:4].lower() == vendor
+                    elif in_vendor and not line.startswith("\t\t") and line[1:5].lower() == device:
+                        return line[5:].strip() or None
+        except OSError:
+            continue
+    return None
+
+
 def _intel_card_name(device_dir: str) -> str | None:
     try:
         with open(os.path.join(device_dir, "device")) as f:
-            return _INTEL_ARC_NAMES.get(int(f.read().strip(), 16))
+            device = int(f.read().strip(), 16)
     except (OSError, ValueError):
         return None
+    if device in _INTEL_ARC_NAMES:
+        return _INTEL_ARC_NAMES[device]
+    name = _pci_ids_name("8086", f"{device:04x}")
+    if not name:
+        return None
+    # "Battlemage G21 [Arc Pro B50]" -> the marketing name in the brackets
+    if name.endswith("]") and "[" in name:
+        name = name[name.rindex("[") + 1:-1].strip()
+    return name if name.lower().startswith("intel") else f"Intel {name}"
 
 
 def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
@@ -383,8 +498,9 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
             else _intel_card_name(device_dir) or "Intel GPU"
         )
 
-        if vendor_filter == "0x8086" and _driver_name(device_dir) == "xe":
-            vram_used, vram_total, utilization_pct = _read_xe_stats(device_dir)
+        driver = _driver_name(device_dir) if vendor_filter == "0x8086" else ""
+        if driver in ("xe", "i915"):
+            vram_used, vram_total, utilization_pct = _read_intel_stats(device_dir, driver)
         else:
             try:
                 vram_used = int(_read("mem_info_vram_used", "0"))
