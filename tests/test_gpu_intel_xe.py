@@ -47,10 +47,11 @@ class FakeXe:
         self.vram = {}       # render node path -> (total, used)
         self.ioctls = 0
 
-    def add_card(self, n, driver="xe", vram=(16 * GIB, 4 * GIB), render_node=True):
+    def add_card(self, n, driver="xe", vram=(16 * GIB, 4 * GIB), render_node=True, pci_id="0xe212"):
         device = os.path.join(self.root, "sys", "devices", f"pci{n}")
         os.makedirs(device)
         _write(os.path.join(device, "vendor"), "0x8086\n")
+        _write(os.path.join(device, "device"), pci_id + "\n")
         os.makedirs(os.path.join(self.root, "drivers", driver), exist_ok=True)
         os.symlink(os.path.join(self.root, "drivers", driver), os.path.join(device, "driver"))
         _write(os.path.join(device, "power", "runtime_status"), "active\n")
@@ -178,6 +179,16 @@ class IntelXeStatsTests(unittest.TestCase):
         self.assertEqual(card["utilization_pct"], 25)
         self.assertEqual((card["memory_total_mb"], card["memory_used_mb"]), (0, 0))
         self.assertEqual(self.fake.ioctls, 0)
+
+    def test_a_known_arc_card_is_named(self):
+        self.fake.add_card(0, pci_id="0xe212")
+        self.fake.add_card(1, driver="i915", pci_id="0x56a6")
+        self.assertEqual([c["name"] for c in gpu.query_intel_sysfs()],
+                         ["Intel Arc Pro B50", "Intel Arc A310"])
+
+    def test_an_unknown_intel_card_keeps_the_generic_name(self):
+        self.fake.add_card(0, pci_id="0xffff")
+        self.assertEqual(gpu.query_intel_sysfs()[0]["name"], "Intel GPU")
 
     def test_an_i915_card_keeps_the_old_path(self):
         self.fake.add_card(0, driver="i915")
