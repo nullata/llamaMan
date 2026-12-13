@@ -45,7 +45,8 @@ Per-GPU VRAM and utilization, queried natively - no running llama-server require
 |---|---|---|
 | NVIDIA | `nvidia-ml-py` (NVML direct) | Uncomment `deploy.resources.reservations` in `docker-compose.yml` for NVIDIA toolkit `utility` capability |
 | AMD | `/sys/class/drm` sysfs | `/sys/class/drm:ro` volume mount (included by default) |
-| Intel Arc | `/sys/class/drm` sysfs | Same mount as AMD |
+| Intel Arc (i915: A-series) | `/sys/class/drm` sysfs | Same mount as AMD |
+| Intel Arc (xe: B-series / Battlemage) | sysfs for load and temperature; the xe memory-region query on `/dev/dri/renderD*` for VRAM | Same mount as AMD, plus `/dev/dri` passed to the llamaMan container for VRAM. Without it VRAM shows 0 |
 
 Without native access, llamaMan falls back to exec-ing `nvidia-smi` / `rocm-smi` inside a running container. Stats always reflect full host GPU state.
 
