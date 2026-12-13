@@ -22,10 +22,13 @@ GPU_TYPE env var always overrides auto-detection when set. Recognized values:
 import ctypes
 import functools
 import glob
+import logging
 import os
 import struct
 import threading
 import time
+
+logger = logging.getLogger("llamaman")
 
 _lock = threading.Lock()
 _detected: str | None = "__unset__"  # sentinel so None means "probed, found nothing"
@@ -203,6 +206,7 @@ _PCI_IDS_PATHS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids")
 _intel_lock = threading.Lock()
 _intel_idle_samples: dict[str, tuple[float, int]] = {}  # counter file -> (monotonic s, idle ms)
 _intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "at"}
+_intel_hinted: set[tuple[str, str]] = set()               # (device dir, reason) already logged
 
 
 def _driver_name(device_dir: str) -> str:
@@ -291,26 +295,40 @@ def _i915_vram(fd: int) -> tuple[int, int] | None:
     return total, used
 
 
-def _intel_query_vram(driver: str, render_node: str) -> tuple[int, int] | None:
-    """(total, used) bytes of VRAM, or None if it can't be read."""
+def _intel_query_vram(driver: str, render_node: str) -> tuple[tuple[int, int] | None, str]:
+    """((total, used) bytes of VRAM or None, why not: "" | "error" | "perfmon")."""
     try:
         fd = os.open(render_node, os.O_RDWR | os.O_CLOEXEC)
     except OSError:
-        return None
+        return None, "error"
     try:
         vram = _i915_vram(fd) if driver == "i915" else _xe_vram(fd)
     except (OSError, ImportError, struct.error):
-        return None
+        return None, "error"
     finally:
         os.close(fd)
-    if not vram:
-        return None
-    total, used = vram
+    if not vram or not vram[0]:
+        return None, ""  # no VRAM of its own (an integrated GPU)
     # Without CAP_PERFMON the driver hides how much is in use and reports 0.
     # Real use is never 0 (the driver keeps its own buffers in VRAM), and a
     # total with 0 used would tell eager wake the whole card is free, so
     # treat that as unknown.
-    return (total, used) if total and used else None
+    return (vram, "") if vram[1] else (None, "perfmon")
+
+
+def _intel_vram_hint(device_dir: str, reason: str) -> None:
+    """Log once per card why its VRAM isn't shown and what would show it."""
+    if not reason or reason == "error" or (device_dir, reason) in _intel_hinted:
+        return
+    _intel_hinted.add((device_dir, reason))
+    name = _intel_card_name(device_dir) or "Intel GPU"
+    if reason == "no-device":
+        logger.info("%s: VRAM isn't shown because llamaMan can't see /dev/dri. "
+                    "Pass /dev/dri to the llamaMan container to show it.", name)
+    else:
+        logger.info("%s: VRAM isn't shown because the driver hides VRAM use without CAP_PERFMON. "
+                    "Add it to the llamaMan container to show it "
+                    "(compose: cap_add: [PERFMON], docker run: --cap-add=PERFMON).", name)
 
 
 def _intel_idle_counters(device_dir: str, driver: str) -> list[tuple[str, int]]:
@@ -377,7 +395,8 @@ def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int]:
                     last["busy"] = busy
                 node = _render_node(device_dir)
                 # A failed read clears the figure: better unknown than stale.
-                last["vram"] = _intel_query_vram(driver, node) if node else None
+                last["vram"], why = _intel_query_vram(driver, node) if node else (None, "no-device")
+                _intel_vram_hint(device_dir, why)
                 last["at"] = now
         total, used = last["vram"] or (0, 0)
         return used, total, last["busy"]
