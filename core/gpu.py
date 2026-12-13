@@ -165,7 +165,8 @@ def _read_hwmon_temp_c(device_dir: str) -> int | None:
 # xe has no sysfs files for VRAM or load (AMD's mem_info_vram_* and
 # gpu_busy_percent don't exist there). VRAM comes from the driver's
 # DRM_IOCTL_XE_DEVICE_QUERY (MEM_REGIONS) on the card's render node, so the
-# llamaMan container needs /dev/dri; without it VRAM stays 0 as before. Load
+# llamaMan container needs /dev/dri (and CAP_PERFMON on kernels before 6.18);
+# without them VRAM stays 0 as before. Load
 # comes from the render GT's idle residency counter in sysfs.
 #
 # Both the ioctl and the idle counter take a runtime-PM reference, which
@@ -242,7 +243,11 @@ def _xe_query_vram(render_node: str) -> tuple[int, int] | None:
             if mem_class == _XE_MEM_CLASS_VRAM:
                 total += region_total
                 used += region_used
-        return (total, used) if total else None
+        # Before kernel 6.18 the driver only fills in "used" for CAP_PERFMON,
+        # leaving 0. Real use is never 0 (the driver keeps its own buffers in
+        # VRAM), and a total with 0 used would tell eager wake the whole card
+        # is free, so treat it as unknown.
+        return (total, used) if total and used else None
     except OSError:
         return None
     finally:

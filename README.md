@@ -274,7 +274,7 @@ How it works in depth - request flow, queue-aware dispatch, failure behavior, de
 | _"Docker image not found"_ | Pull the matching image: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (or `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ on launch | Ensure `/var/run/docker.sock` is mounted (default in `docker-compose.yml`) |
 | No GPU / CUDA error | Ensure NVIDIA Container Toolkit is installed and `docker run --gpus all` works on the host |
-| GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted. Intel Arc B-series shows 0 GB VRAM: also pass `/dev/dri` to the llamaMan container |
+| GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted. Intel Arc B-series shows 0 GB VRAM: also pass `/dev/dri` to the llamaMan container, and on kernels before 6.18 add the `PERFMON` capability |
 | Model not showing in OpenWebUI | Ensure `OLLAMA_BASE_URL=http://llamaman:42069`. Check `/api/tags` returns models |
 | OpenWebUI gets 401 | `require_auth` is on (default). Create an API key and set `OPENAI_API_KEYS` in OpenWebUI |
 | OpenAI client gets 503 when models are full | Model limit reached and the OpenAI API can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](docs/en/MODELS.md#model-eviction) |
