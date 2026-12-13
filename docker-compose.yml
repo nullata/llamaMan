@@ -24,6 +24,9 @@ services:
     # /sys/class/drm mount below.
     # devices:
     #   - /dev/dri:/dev/dri
+    # On kernels before 6.18 the driver also wants this to report VRAM use:
+    # cap_add:
+    #   - PERFMON
     volumes:
       - ./models:/models
       - ./data:/data

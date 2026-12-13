@@ -180,6 +180,13 @@ class IntelXeStatsTests(unittest.TestCase):
         self.assertEqual((card["memory_total_mb"], card["memory_used_mb"]), (0, 0))
         self.assertEqual(self.fake.ioctls, 0)
 
+    def test_vram_use_hidden_by_an_older_kernel_counts_as_unknown(self):
+        # Before 6.18, "used" is 0 without CAP_PERFMON. Reporting the total
+        # with 0 used would look like an empty card.
+        self.fake.add_card(0, vram=(16 * GIB, 0))
+        [card] = gpu.query_intel_sysfs()
+        self.assertEqual((card["memory_total_mb"], card["memory_used_mb"]), (0, 0))
+
     def test_a_known_arc_card_is_named(self):
         self.fake.add_card(0, pci_id="0xe212")
         self.fake.add_card(1, driver="i915", pci_id="0x56a6")
