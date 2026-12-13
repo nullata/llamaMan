@@ -304,6 +304,20 @@ class VramHintTests(IntelTestCase):
         self.assertIn("Intel Arc A310", hint)
         self.assertIn("--cap-add=PERFMON", hint)
 
+    def test_the_card_carries_the_note_for_the_dashboard(self):
+        self.fake.add_card(0, driver="i915", vram=(4 * GIB, 0))
+        self.fake.add_card(1, render_node=False)
+        perfmon, no_device = self.poll()
+        self.assertIn("--cap-add=PERFMON", perfmon["memory_note"])
+        self.assertIn("Pass /dev/dri", no_device["memory_note"])
+        self.assertEqual(self.poll(0.05)[0]["memory_note"], perfmon["memory_note"])  # cached polls too
+
+    def test_the_note_goes_away_once_vram_reads(self):
+        self.fake.add_card(0, driver="i915", vram=(4 * GIB, 0))
+        self.assertIn("memory_note", self.poll()[0])
+        self.fake.vram[os.path.join(self.fake.dev, "renderD128")] = ("i915", (4 * GIB, 1 * GIB))
+        self.assertNotIn("memory_note", self.poll(5)[0])
+
     def test_no_dev_dri_says_to_pass_it_once(self):
         self.fake.add_card(0, render_node=False)
         [hint] = self.hints()
@@ -312,6 +326,7 @@ class VramHintTests(IntelTestCase):
     def test_a_card_that_reports_vram_logs_nothing(self):
         self.fake.add_card(0)
         self.assertEqual(self.hints(), [])
+        self.assertNotIn("memory_note", self.poll(5)[0])
 
     def test_an_integrated_gpu_without_vram_logs_nothing(self):
         self.fake.add_card(0, vram=(0, 0))

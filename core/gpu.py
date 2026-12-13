@@ -205,7 +205,7 @@ _PCI_IDS_PATHS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids")
 
 _intel_lock = threading.Lock()
 _intel_idle_samples: dict[str, tuple[float, int]] = {}  # counter file -> (monotonic s, idle ms)
-_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "at"}
+_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "note", "at"}
 _intel_hinted: set[tuple[str, str]] = set()               # (device dir, reason) already logged
 
 
@@ -316,19 +316,26 @@ def _intel_query_vram(driver: str, render_node: str) -> tuple[tuple[int, int] | 
     return (vram, "") if vram[1] else (None, "perfmon")
 
 
-def _intel_vram_hint(device_dir: str, reason: str) -> None:
-    """Log once per card why its VRAM isn't shown and what would show it."""
-    if not reason or reason == "error" or (device_dir, reason) in _intel_hinted:
-        return
-    _intel_hinted.add((device_dir, reason))
-    name = _intel_card_name(device_dir) or "Intel GPU"
-    if reason == "no-device":
-        logger.info("%s: VRAM isn't shown because llamaMan can't see /dev/dri. "
-                    "Pass /dev/dri to the llamaMan container to show it.", name)
-    else:
-        logger.info("%s: VRAM isn't shown because the driver hides VRAM use without CAP_PERFMON. "
-                    "Add it to the llamaMan container to show it "
-                    "(compose: cap_add: [PERFMON], docker run: --cap-add=PERFMON).", name)
+# VRAM on Intel needs setup the user does by hand. When that's what is
+# missing, the card carries this sentence as "memory_note" (the dashboard shows
+# it in place of a misleading 0.0 / 0.0 GB) and the log has it once per card.
+_INTEL_VRAM_NOTES = {
+    "no-device": "VRAM isn't shown because llamaMan can't see /dev/dri. "
+                 "Pass /dev/dri to the llamaMan container to show it.",
+    "perfmon": "VRAM isn't shown because the driver hides VRAM use without CAP_PERFMON. "
+               "Add it to the llamaMan container to show it "
+               "(compose: cap_add: [PERFMON], docker run: --cap-add=PERFMON).",
+}
+
+
+def _intel_vram_note(device_dir: str, reason: str) -> str:
+    """The note for why VRAM isn't shown ("" if there's nothing the user can do),
+    logged the first time it applies to a card."""
+    note = _INTEL_VRAM_NOTES.get(reason, "")
+    if note and (device_dir, reason) not in _intel_hinted:
+        _intel_hinted.add((device_dir, reason))
+        logger.info("%s: %s", _intel_card_name(device_dir) or "Intel GPU", note)
+    return note
 
 
 def _intel_idle_counters(device_dir: str, driver: str) -> list[tuple[str, int]]:
@@ -379,10 +386,11 @@ def _intel_busy_pct(counters: list[tuple[str, int]], now: float) -> int | None:
     return busiest
 
 
-def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int]:
-    """(vram_used, vram_total, utilization_pct) for an Intel card; 0 where unknown."""
+def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str]:
+    """(vram_used, vram_total, utilization_pct, vram_note) for an Intel card;
+    0 where unknown, and a note when the user can do something about the VRAM."""
     with _intel_lock:
-        last = _intel_last.setdefault(device_dir, {"busy": 0, "vram": None, "at": None})
+        last = _intel_last.setdefault(device_dir, {"busy": 0, "vram": None, "note": "", "at": None})
         if _runtime_suspended(device_dir):
             last["busy"] = 0
         else:
@@ -396,10 +404,10 @@ def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int]:
                 node = _render_node(device_dir)
                 # A failed read clears the figure: better unknown than stale.
                 last["vram"], why = _intel_query_vram(driver, node) if node else (None, "no-device")
-                _intel_vram_hint(device_dir, why)
+                last["note"] = _intel_vram_note(device_dir, why)
                 last["at"] = now
         total, used = last["vram"] or (0, 0)
-        return used, total, last["busy"]
+        return used, total, last["busy"], last["note"]
 
 
 # Names for Intel's Arc GPUs, by PCI device ID. Intel's sysfs has no product_name
@@ -519,8 +527,9 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
 
         driver = _driver_name(device_dir) if vendor_filter == "0x8086" else ""
         if driver in ("xe", "i915"):
-            vram_used, vram_total, utilization_pct = _read_intel_stats(device_dir, driver)
+            vram_used, vram_total, utilization_pct, vram_note = _read_intel_stats(device_dir, driver)
         else:
+            vram_note = ""
             try:
                 vram_used = int(_read("mem_info_vram_used", "0"))
                 vram_total = int(_read("mem_info_vram_total", "0"))
@@ -534,7 +543,7 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
         vram_used_mb = vram_used // (1024 * 1024)
         vram_total_mb = vram_total // (1024 * 1024)
 
-        gpus.append({
+        gpu = {
             "index": index,
             "name": name,
             "memory_used_mb": vram_used_mb,
@@ -542,7 +551,10 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
             "memory_free_mb": max(vram_total_mb - vram_used_mb, 0),
             "utilization_pct": utilization_pct,
             "temperature_c": _read_hwmon_temp_c(device_dir),
-        })
+        }
+        if vram_note:
+            gpu["memory_note"] = vram_note
+        gpus.append(gpu)
 
     return gpus if gpus else None
 
