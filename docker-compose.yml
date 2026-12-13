@@ -20,6 +20,10 @@ services:
       # collide with ports the llama-server containers publish themselves
       # (8000-8020 for plain instances, 9000-9020 behind the proxy).
       - "18000-18020:8000-8020"
+    # Intel Arc B-series (xe driver): lets llamaMan read VRAM use. See the
+    # /sys/class/drm mount below.
+    # devices:
+    #   - /dev/dri:/dev/dri
     volumes:
       - ./models:/models
       - ./data:/data
@@ -29,6 +33,9 @@ services:
       # GPU monitoring (AMD + Intel Arc): VRAM and utilization via sysfs.
       # Safe to leave on NVIDIA hosts - it is ignored when pynvml is available.
       - /sys/class/drm:/sys/class/drm:ro
+      # Intel Arc B-series (xe driver) reads VRAM through the GPU device, so
+      # also uncomment the devices block above. Load and temperature need
+      # only the sysfs mount above.
       # Optional model archive (docs/en/MODELS.md, "Model Archive"): mounting
       # a volume at /archive enables Archive / Restore in the model list.
       # - /mnt/user/backup/llms:/archive
