@@ -88,7 +88,7 @@ function _gpuTile(g, node, cluster) {
   // memory_note: VRAM can't be read until the user changes the container
   // (Intel: /dev/dri, CAP_PERFMON). Say so rather than show 0.0 / 0.0 GB.
   const vramText = g.memory_note
-    ? `<span title="${escHtml(g.memory_note)}" style="cursor:help;text-decoration:underline dotted;">n/a &#9432;</span>`
+    ? `n/a <span class="info-tip" tabindex="0" role="button" aria-label="Why VRAM isn't shown" data-tip="${escHtml(g.memory_note)}"><i class="fa-solid fa-circle-info"></i></span>`
     : `${_gb(g.memory_used_mb)} / ${_gb(g.memory_total_mb)} GB`;
   return `<article class="gpu-tile${node.online ? '' : ' is-offline'}">
     <div class="gpu-tile-head">
