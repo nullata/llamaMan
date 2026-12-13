@@ -304,6 +304,51 @@ def _read_xe_stats(device_dir: str) -> tuple[int, int, int]:
         return used, total, last["busy"]
 
 
+# Names for Intel's discrete Arc cards, by PCI device ID. Intel's sysfs has no
+# product_name (AMD's has), and the pci.ids in Debian images lags new cards: it
+# calls the Arc Pro B50 "Intel Graphics". These are the DG2 and Battlemage entries
+# of pci.ids 2026.10.01, without the generic "Arc Xe Graphics" ones. Any other
+# Intel card keeps the name "Intel GPU".
+_INTEL_ARC_NAMES = {
+    0x5690: "Intel Arc A770M",
+    0x5691: "Intel Arc A730M",
+    0x5692: "Intel Arc A550M",
+    0x5693: "Intel Arc A370M",
+    0x5694: "Intel Arc A350M",
+    0x5696: "Intel Arc A570M",
+    0x5697: "Intel Arc A530M",
+    0x56a0: "Intel Arc A770",
+    0x56a1: "Intel Arc A750",
+    0x56a2: "Intel Arc A580",
+    0x56a5: "Intel Arc A380",
+    0x56a6: "Intel Arc A310",
+    0x56b0: "Intel Arc Pro A30M",
+    0x56b1: "Intel Arc Pro A40/A50",
+    0x56b2: "Intel Arc Pro A60M",
+    0x56b3: "Intel Arc Pro A60",
+    0x56ba: "Intel Arc A380E",
+    0x56bb: "Intel Arc A310E",
+    0x56bc: "Intel Arc A370E",
+    0x56bd: "Intel Arc A350E",
+    0x56be: "Intel Arc A750E",
+    0x56bf: "Intel Arc A580E",
+    0xe20b: "Intel Arc B580",
+    0xe20c: "Intel Arc B570",
+    0xe211: "Intel Arc Pro B60",
+    0xe212: "Intel Arc Pro B50",
+    0xe222: "Intel Arc Pro B65",
+    0xe223: "Intel Arc Pro B70",
+}
+
+
+def _intel_card_name(device_dir: str) -> str | None:
+    try:
+        with open(os.path.join(device_dir, "device")) as f:
+            return _INTEL_ARC_NAMES.get(int(f.read().strip(), 16))
+    except (OSError, ValueError):
+        return None
+
+
 def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
     """Read GPU info from /sys/class/drm for AMD (0x1002) or Intel (0x8086)."""
     cards = sorted(glob.glob(os.path.join(_DRM_CLASS_DIR, "card*", "device", "vendor")))
@@ -327,9 +372,10 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
             except Exception:
                 return default
 
-        # Product name - AMD uses "product_name", Intel uses "device" (PCI ID fallback)
+        # Product name - AMD has "product_name"; Intel has none, so look up its PCI id
         name = _read("product_name") or _read("label") or (
-            "AMD GPU" if vendor_filter == "0x1002" else "Intel GPU"
+            "AMD GPU" if vendor_filter == "0x1002"
+            else _intel_card_name(device_dir) or "Intel GPU"
         )
 
         if vendor_filter == "0x8086" and _driver_name(device_dir) == "xe":
