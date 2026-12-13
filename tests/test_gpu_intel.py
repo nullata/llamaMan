@@ -139,6 +139,7 @@ class IntelTestCase(unittest.TestCase):
             self.addCleanup(p.stop)
         gpu._intel_idle_samples.clear()
         gpu._intel_last.clear()
+        gpu._intel_hinted.clear()
         gpu._pci_ids_name.cache_clear()
         self.addCleanup(gpu._pci_ids_name.cache_clear)
 
@@ -285,6 +286,36 @@ class I915Tests(IntelTestCase):
         self.poll()
         _write(os.path.join(card_dir, "power", "rc6_residency_ms"), "6000\n")
         self.assertEqual(self.poll(10)[0]["utilization_pct"], 40)
+
+
+class VramHintTests(IntelTestCase):
+    """VRAM needs setup the user has to do by hand, so the log says what."""
+
+    def hints(self, polls=3):
+        with self.assertLogs("llamaman", level="INFO") as logs:
+            gpu.logger.info("marker")  # assertLogs needs at least one record
+            for _ in range(polls):
+                self.poll(5)
+        return [m for m in logs.output if "VRAM isn't shown" in m]
+
+    def test_hidden_vram_use_names_the_capability_once(self):
+        self.fake.add_card(0, driver="i915", vram=(4 * GIB, 0))
+        [hint] = self.hints()
+        self.assertIn("Intel Arc A310", hint)
+        self.assertIn("--cap-add=PERFMON", hint)
+
+    def test_no_dev_dri_says_to_pass_it_once(self):
+        self.fake.add_card(0, render_node=False)
+        [hint] = self.hints()
+        self.assertIn("Pass /dev/dri", hint)
+
+    def test_a_card_that_reports_vram_logs_nothing(self):
+        self.fake.add_card(0)
+        self.assertEqual(self.hints(), [])
+
+    def test_an_integrated_gpu_without_vram_logs_nothing(self):
+        self.fake.add_card(0, vram=(0, 0))
+        self.assertEqual(self.hints(), [])
 
 
 class NameTests(IntelTestCase):
