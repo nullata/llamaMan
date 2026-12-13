@@ -85,6 +85,11 @@ function _gpuTile(g, node, cluster) {
   const core = g.utilization_pct ?? 0;
   const temp = Number.isFinite(g.temperature_c) ? g.temperature_c : null;
   const tempCls = temp == null ? '' : temp >= 85 ? ' is-hot' : temp >= 75 ? ' is-warm' : '';
+  // memory_note: VRAM can't be read until the user changes the container
+  // (Intel: /dev/dri, CAP_PERFMON). Say so rather than show 0.0 / 0.0 GB.
+  const vramText = g.memory_note
+    ? `<span title="${escHtml(g.memory_note)}" style="cursor:help;text-decoration:underline dotted;">n/a &#9432;</span>`
+    : `${_gb(g.memory_used_mb)} / ${_gb(g.memory_total_mb)} GB`;
   return `<article class="gpu-tile${node.online ? '' : ' is-offline'}">
     <div class="gpu-tile-head">
       ${cluster ? `<span class="gpu-tile-node">${escHtml(node.name || '')}</span><span class="gpu-tile-sep">/</span>` : ''}
@@ -93,7 +98,7 @@ function _gpuTile(g, node, cluster) {
     </div>
     <div class="gpu-tile-name" title="${escHtml(g.name || '')}">${escHtml(g.name || 'Unknown GPU')}</div>
     ${_meter('Core', core, `${core}%`)}
-    ${_meter('VRAM', vramPct, `${_gb(g.memory_used_mb)} / ${_gb(g.memory_total_mb)} GB`)}
+    ${_meter('VRAM', vramPct, vramText)}
   </article>`;
 }
 
