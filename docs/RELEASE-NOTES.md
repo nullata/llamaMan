@@ -1,3 +1,15 @@
+## [2.4.9] - 2026-12-17
+
+### Added
+- **Strata: Conversation Cache and Conversations Kept.** When another request comes in between the turns of a long conversation, Strata sets the conversation aside in RAM so its next turn continues from there. Strata sizes that RAM from what is free after the model loads (40%, at most 8 GB). A conversation that doesn't fit is dropped, and its next turn reads the whole prompt again: a 54K-token Qwen4-35B-A3B conversation needs about 1.1 GB, and reading it again took 67 s instead of 1 s. Two new launch settings in the Strata section control this: **Conversation Cache (MB)** sets that RAM (empty = Strata's choice, 0 = off), and **Conversations Kept** sets how many conversations it holds (empty = Strata's default, 4). They work for every Strata family and are written into the model's run config at every start, so changing them needs no setup. #174
+
+### Notes
+- No storage-format or migration changes.
+- A setting is passed only to an engine that has the option. Otherwise the instance starts without it and the start log says so. Strata's separate Qwen4 engine for AMD has no Conversations Kept.
+- Options added by hand to the run config's `user_args` are kept. Clearing a setting removes only what llamaMan wrote.
+- A `skip parking (snapshot N MiB exceeds available budget)` line in the instance log means a conversation didn't fit in the Conversation Cache.
+
+
 ## [2.4.8.2] - 2026-12-16
 
 ### Fixed
