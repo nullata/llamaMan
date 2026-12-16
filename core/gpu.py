@@ -524,37 +524,133 @@ def _pci_ids_name(vendor: str, device: str) -> str | None:
     return None
 
 
-def _intel_card_name(device_dir: str) -> str | None:
-    try:
-        with open(os.path.join(device_dir, "device")) as f:
-            device = int(f.read().strip(), 16)
-    except (OSError, ValueError):
-        return None
-    if device in _INTEL_ARC_NAMES:
-        return _INTEL_ARC_NAMES[device]
-    name = _pci_ids_name("8086", f"{device:04x}")
+def _pci_ids_card_name(vendor: str, device: int, brand: str) -> str | None:
+    """The card's marketing name from the system's pci.ids, starting with `brand`."""
+    name = _pci_ids_name(vendor, f"{device:04x}")
     if not name:
         return None
     # "Battlemage G21 [Arc Pro B50]" -> the marketing name in the brackets
     if name.endswith("]") and "[" in name:
         name = name[name.rindex("[") + 1:-1].strip()
-    return name if name.lower().startswith("intel") else f"Intel {name}"
+    return name if name.lower().startswith(brand.lower()) else f"{brand} {name}"
+
+
+def _read_hex(device_dir: str, filename: str) -> int | None:
+    try:
+        with open(os.path.join(device_dir, filename)) as f:
+            return int(f.read().strip(), 16)
+    except (OSError, ValueError):
+        return None
+
+
+def _intel_card_name(device_dir: str) -> str | None:
+    device = _read_hex(device_dir, "device")
+    if device is None:
+        return None
+    if device in _INTEL_ARC_NAMES:
+        return _INTEL_ARC_NAMES[device]
+    return _pci_ids_card_name("8086", device, "Intel")
+
+
+# AMD's sysfs has product_name on some cards only, so the rest are named from
+# libdrm's amdgpu.ids: device ID and revision -> name, e.g. "7550, C0" ->
+# "AMD Radeon RX 9070 XT" (C2 is the 9070 GRE, C3 the 9070). The host's copy is
+# read first if it is mounted, then the copy shipped in core/hwdata (libdrm
+# 2.4.134), so a card missing from an older host copy is still found (#172).
+# To update the shipped copy, take data/amdgpu.ids from libdrm
+# (gitlab.freedesktop.org/mesa/drm), or /usr/share/libdrm/amdgpu.ids from a
+# current distro.
+_AMDGPU_IDS_PATHS = ("/usr/share/libdrm/amdgpu.ids",
+                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "hwdata", "amdgpu.ids"))
+
+
+@functools.lru_cache(maxsize=64)
+def _amdgpu_ids_name(device: str, revision: str) -> str | None:
+    """The name amdgpu.ids gives a device ID and revision ("7550", "C0")."""
+    for path in _AMDGPU_IDS_PATHS:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    # "7550,\tC0,\tAMD Radeon RX 9070 XT"; comments and the
+                    # version line don't split into a matching ID.
+                    parts = [p.strip() for p in line.split(",", 2)]
+                    if len(parts) == 3 and parts[0].upper() == device and parts[1].upper() == revision:
+                        if parts[2]:
+                            return parts[2]
+        except OSError:
+            continue
+    return None
+
+
+def _amd_card_name(device_dir: str) -> str | None:
+    """The card's name from amdgpu.ids, else from the system's pci.ids (#172)."""
+    device = _read_hex(device_dir, "device")
+    if device is None:
+        return None
+    revision = _read_hex(device_dir, "revision")
+    if revision is not None:
+        name = _amdgpu_ids_name(f"{device:04X}", f"{revision:02X}")
+        if name:
+            return name
+    return _pci_ids_card_name("1002", device, "AMD")
+
+
+def _drm_card_dirs(vendor_filter: str) -> list[str]:
+    """The vendor's cards under /sys/class/drm (their PCI device dirs), in the
+    order that numbers them: GPU 0 is the first. GPU stats and GPU selection
+    both count from this list, so the numbers on the dashboard are the ones an
+    instance's GPU Devices picks."""
+    dirs = []
+    for vendor_file in sorted(glob.glob(os.path.join(_DRM_CLASS_DIR, "card*", "device", "vendor"))):
+        try:
+            with open(vendor_file) as f:
+                if f.read().strip().lower() != vendor_filter:
+                    continue
+        except OSError:
+            continue
+        dirs.append(os.path.dirname(vendor_file))
+    return dirs
+
+
+def dri_nodes(vendor: str | None, indices: list[int]) -> list[str] | None:
+    """The host's /dev/dri card and render nodes of the GPUs numbered `indices`,
+    for passing only those GPUs to a container (#171). Intel (SYCL) and Vulkan
+    have no visible-devices variable numbered like our GPUs, so the container
+    gets just these nodes instead of all of /dev/dri.
+
+    The numbering is query_gpus()'s for this vendor: Intel cards for "intel";
+    AMD cards for "vulkan", or Intel cards on a host without AMD ones. None if
+    there are no such cards to list (no /sys/class/drm mount). Raises
+    ValueError for a number that isn't one of the cards."""
+    if vendor == "intel":
+        cards = _drm_card_dirs("0x8086")
+    elif vendor == "vulkan":
+        cards = _drm_card_dirs("0x1002") or _drm_card_dirs("0x8086")
+    else:
+        return None
+    if not cards:
+        return None
+    missing = [i for i in indices if not 0 <= i < len(cards)]
+    if missing:
+        have = "GPU 0" if len(cards) == 1 else f"GPUs 0-{len(cards) - 1}"
+        raise ValueError(f"GPU {', '.join(map(str, missing))} isn't on this node (it has {have})")
+    nodes = []
+    for i in dict.fromkeys(indices):  # in order, without repeats
+        try:
+            names = sorted(n for n in os.listdir(os.path.join(cards[i], "drm"))
+                           if n.startswith(("card", "renderD")))
+        except OSError:
+            names = []
+        if not names:
+            raise ValueError(f"GPU {i} has no device node in /dev/dri")
+        nodes += [f"/dev/dri/{n}" for n in names]  # host paths, for Docker
+    return nodes
 
 
 def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
     """Read GPU info from /sys/class/drm for AMD (0x1002) or Intel (0x8086)."""
-    cards = sorted(glob.glob(os.path.join(_DRM_CLASS_DIR, "card*", "device", "vendor")))
     gpus = []
-    for vendor_file in cards:
-        try:
-            with open(vendor_file) as f:
-                vid = f.read().strip().lower()
-            if vid != vendor_filter:
-                continue
-        except Exception:
-            continue
-
-        device_dir = os.path.dirname(vendor_file)
+    for device_dir in _drm_card_dirs(vendor_filter):
         index = len(gpus)
 
         def _read(filename: str, default="") -> str:
@@ -564,10 +660,11 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
             except Exception:
                 return default
 
-        # Product name - AMD has "product_name"; Intel has none, so look up its PCI id
+        # Product name - some AMD cards have "product_name"; the rest of AMD's,
+        # and Intel's, are looked up by PCI ID
         name = _read("product_name") or _read("label") or (
-            "AMD GPU" if vendor_filter == "0x1002"
-            else _intel_card_name(device_dir) or "Intel GPU"
+            (_amd_card_name(device_dir) or "AMD GPU") if vendor_filter == "0x1002"
+            else (_intel_card_name(device_dir) or "Intel GPU")
         )
 
         driver = _driver_name(device_dir) if vendor_filter == "0x8086" else ""
@@ -580,7 +677,8 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
                 vram_used = int(_read("mem_info_vram_used", "0"))
                 vram_total = int(_read("mem_info_vram_total", "0"))
             except ValueError:
-                continue
+                # Still listed: skipping the card would renumber the ones after it.
+                vram_used = vram_total = 0
             try:
                 utilization_pct = int(_read("gpu_busy_percent", "0"))
             except ValueError:

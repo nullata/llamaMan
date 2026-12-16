@@ -1,3 +1,16 @@
+## [2.4.8.2] - 2026-12-16
+
+### Fixed
+- **GPU selection works on Intel and Vulkan.** **GPUs instances may use** in Settings → Node & limits, and an instance's **GPU Devices**, did nothing in Intel and Vulkan modes: every instance got every GPU, including a CPU's integrated GPU. With GPUs chosen, an instance now gets only those. The numbers are the ones on the dashboard's GPU tiles. A number that isn't a GPU on the node fails the launch with a message saying so. GPU Devices is no longer greyed out on Intel, and instance cards name their GPUs on Intel and Vulkan too. #171
+- **AMD cards show their model name.** Cards that don't report a name themselves, such as desktop Radeons and most integrated GPUs, showed as "AMD GPU". They are now named from libdrm's list of AMD cards, which ships with llamaMan, e.g. "AMD Radeon RX 9070 XT". #172
+
+### Notes
+- No storage-format or migration changes.
+- If llamaMan can't list the node's GPUs (no `/sys/class/drm` mount), a GPU choice on Intel or Vulkan isn't applied, as before, and the log says so.
+- To name cards the shipped list doesn't know, mount the host's `/usr/share/libdrm` (a newer list) or its `pci.ids`, read-only. Both lines are in `docker-compose.yml`, commented out.
+- An AMD card whose VRAM can't be read is now listed with 0 GB instead of being left out, so the GPU numbers after it stay the same.
+
+
 ## [2.4.8] - 2026-12-16
 
 ### Fixed

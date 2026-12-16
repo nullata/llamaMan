@@ -47,6 +47,8 @@ Per-GPU VRAM and utilization, queried natively - no running llama-server require
 | AMD | `/sys/class/drm` sysfs | `/sys/class/drm:ro` volume mount (included by default) |
 | Intel Arc | Load and temperature from `/sys/class/drm` sysfs; VRAM from the driver's memory query on `/dev/dri/renderD*` | Same mount as AMD. For VRAM, also pass `/dev/dri` to the llamaMan container as a device (`devices:`, not a volume). A-series cards (i915 driver), and B-series cards (xe driver) on kernels before 6.18, also need the `PERFMON` capability (`cap_add: [PERFMON]`) to report VRAM. Without these the dashboard shows VRAM as n/a, with a note saying what to add |
 
+GPU names come from sysfs where the card has one. Other AMD cards are named from libdrm's `amdgpu.ids`, which llamaMan ships; mount the host's `/usr/share/libdrm` read-only to use a newer copy. Intel Arc cards are named from a built-in list. Cards in neither are looked up in the system's `pci.ids` if one is mounted, and are otherwise shown as "AMD GPU" or "Intel GPU". See the commented lines in `docker-compose.yml`.
+
 Without native access, llamaMan falls back to exec-ing `nvidia-smi` / `rocm-smi` inside a running container. Stats always reflect full host GPU state.
 
 ## Request Recording & Stats

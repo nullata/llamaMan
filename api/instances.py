@@ -368,6 +368,25 @@ def _make_rocm_devices() -> list[str]:
     return ["/dev/kfd:/dev/kfd", "/dev/dri:/dev/dri"]
 
 
+def _make_dri_devices(gpu_devices: str | None, vendor: str) -> list[str]:
+    """All of /dev/dri, or with GPUs chosen only theirs (#171): Intel (SYCL) and
+    Vulkan have no visible-devices variable numbered like llamaMan's GPUs.
+    Raises ValueError for a choice that names no GPU on this node."""
+    effective = _resolve_gpu_devices(gpu_devices)
+    if not effective:
+        return ["/dev/dri:/dev/dri"]
+    parts = [p.strip() for p in effective.split(",") if p.strip()]
+    if not all(p.isdigit() for p in parts):
+        raise ValueError(f"GPU Devices must be GPU numbers, e.g. 0 or 0,1 (got '{effective}')")
+    from core.gpu import dri_nodes
+    nodes = dri_nodes(vendor, [int(p) for p in parts])
+    if nodes is None:
+        logger.warning("GPU Devices %s not applied: no GPUs listed in /sys/class/drm "
+                       "(is it mounted?), so the instance gets all of /dev/dri", effective)
+        return ["/dev/dri:/dev/dri"]
+    return [f"{n}:{n}" for n in nodes]
+
+
 def _resolve_group_add() -> list:
     """group_add list for containers that need /dev/dri access.
 
@@ -403,17 +422,13 @@ def _apply_gpu_attachment(kwargs: dict, attach: str, gpu_devices: str | None,
         effective_gpus = _resolve_gpu_devices(gpu_devices)
         if effective_gpus:
             kwargs.setdefault("environment", {})["ROCR_VISIBLE_DEVICES"] = effective_gpus
-    elif vendor == "intel":
-        # Intel Arc: /dev/dri access only (no /dev/kfd). Per-instance GPU
-        # selection is not supported for Intel (no SYCL_VISIBLE_DEVICES equivalent).
-        kwargs["devices"] = ["/dev/dri:/dev/dri"]
-        kwargs["group_add"] = _resolve_group_add()
-    elif vendor == "vulkan":
-        # Generic Vulkan (typically AMD without ROCm, or Intel via ANV). Only
-        # /dev/dri is needed - no /dev/kfd (that's ROCm's compute node) - and
-        # the container process needs supplementary group membership at the
-        # host render/video GIDs to actually open the render node.
-        kwargs["devices"] = ["/dev/dri:/dev/dri"]
+    elif vendor in ("intel", "vulkan"):
+        # Intel Arc (SYCL) and generic Vulkan (typically AMD without ROCm, or
+        # Intel via ANV). Only /dev/dri is needed - no /dev/kfd (that's ROCm's
+        # compute node) - and the container process needs supplementary group
+        # membership at the host render/video GIDs to actually open the render
+        # node. With GPUs chosen, only their nodes are passed.
+        kwargs["devices"] = _make_dri_devices(gpu_devices, vendor)
         kwargs["group_add"] = _resolve_group_add()
     else:
         # NVIDIA (cuda) or unknown/CPU - use Docker device_requests
@@ -451,7 +466,10 @@ def _run_container(
     image_name = kwargs["image"]
 
     vendor = get_vendor()
-    _apply_gpu_attachment(kwargs, engine.gpu_attachment(config, vendor), gpu_devices, vendor)
+    try:
+        _apply_gpu_attachment(kwargs, engine.gpu_attachment(config, vendor), gpu_devices, vendor)
+    except ValueError as e:  # GPU Devices names no GPU on this node
+        return None, str(e)
 
     try:
         client = get_docker_client()
@@ -1420,10 +1438,7 @@ def api_container_stats():
                 return []
         except (TypeError, ValueError):
             pass
-        if vendor == "intel":
-            name = gpu_map.get(0, "Intel Arc")
-            return [name]
-        if vendor not in ("cuda", "rocm") or not gpu_map:
+        if vendor not in ("cuda", "rocm", "intel", "vulkan") or not gpu_map:
             return []
         effective = _resolve_gpu_devices(inst.get("config", {}).get("gpu_devices"))
         if effective:
