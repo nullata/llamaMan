@@ -1,4 +1,4 @@
-## [2.4.8.1] - 2026-12-16
+## [2.4.8.2] - 2026-12-16
 
 ### Fixed
 - **GPU selection works on Intel and Vulkan.** **GPUs instances may use** in Settings → Node & limits, and an instance's **GPU Devices**, did nothing in Intel and Vulkan modes: every instance got every GPU, including a CPU's integrated GPU. With GPUs chosen, an instance now gets only those. The numbers are the ones on the dashboard's GPU tiles. A number that isn't a GPU on the node fails the launch with a message saying so. GPU Devices is no longer greyed out on Intel, and instance cards name their GPUs on Intel and Vulkan too. #171
