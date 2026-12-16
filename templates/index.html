@@ -1481,6 +1481,20 @@
                         <option value="9">Rank 9</option>
                       </select>
                     </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-conv-cache-mib">Conversation Cache (MB)</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Conversation Cache help" data-tip="Strata --conversation-cache-mib. RAM that holds conversations set aside while another request runs, so their next turn continues instead of reading the whole prompt again. A conversation that does not fit is dropped (a 54K-token Qwen4-35B-A3B conversation needs about 1.1 GB). Empty = Strata&#39;s own choice (40% of the RAM free after loading, at most 8 GB). 0 = off. Applied at every start; an engine without the option leaves it out (logged)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-conv-cache-mib" type="number" min="0" step="1" placeholder="Strata&#39;s choice" />
+                    </div>
+                    <div class="form-group" data-engine-only="strata" hidden>
+                      <span class="label-row">
+                        <label for="f-strata-conv-cache-slots">Conversations Kept</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Conversations Kept help" data-tip="Strata --conversation-cache-slots. How many set-aside conversations the Conversation Cache holds; the one used longest ago goes first. Empty = Strata&#39;s default (4). Applied at every start; an engine without the option leaves it out (logged)."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-strata-conv-cache-slots" type="number" min="1" max="64" step="1" placeholder="4" />
+                    </div>
                   </div>
                 </div>
                 <div class="form-group full launch-settings-section" id="container-proxy-settings-section">

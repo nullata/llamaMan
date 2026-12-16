@@ -135,6 +135,7 @@ Strata 在各自的引擎上运行腾讯的 Hy4-Flash（220B-A12B）和 inclusio
 - **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) 和 [Inkling-2-Mini](#inkling-2-mini) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。
 - **RAM 需求。** Strata 会向 RAM 加载 32-62 GB 数据（始终设置 `--ulimit memlock=-1`）。配置 **System Memory Limit** 会强制开启 Low-RAM 模式（0.2.x 的 setup 能感知容器限制，但更早的镜像只读取宿主机 RAM）；UI 会在内存低于约 64 GB 时发出警告。自 0.2.17 起，setup 为 Unsloth UD-Q4_K_XL / UD-IQ4_XS 的 RAM 预算预留 17 GB 空闲内存，而不是 24 GB；llamaMan 会在下次启动时将 0.2.16 下配置的预算一次性迁移到新规则。
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）自 Strata 0.2.17 起默认关闭。选择一个等级（7 即 Strata 的“On”）可加快解码，但回答会与完整模型略有不同。该值在每次启动时写入模型的 run config，因此修改它无需重新 setup。Qwen3.6-35B-A3B 不提供此选项。
+- **Conversation Cache**（`--conversation-cache-mib`）和 **Conversations Kept**（`--conversation-cache-slots`）。当对话的两轮之间有其他请求到来时，Strata 会把该对话暂存到 RAM 中，让下一轮接着处理，而不必重新读取整个 prompt。这部分 RAM 由 Strata 自行决定（加载后空闲 RAM 的 40%，最多 8 GB），放不下的对话会被丢弃：一个 54K token 的 Qwen4-35B-A3B 对话约需 1.1 GB。留空则沿用 Strata 的选择（4 个对话）；Conversation Cache 设为 0 则关闭。两者都会在每次启动时写入 run config 的 `user_args`，因此修改无需重新 setup。不支持该选项的引擎会在不带它的情况下启动，启动日志会注明。
 - **Coder 重新固定版本（0.2.17）。** Strata 现在为 Coder 模型固定了新的 IQ1_M 分片 1，大小与旧文件相同。llamaMan 之前下载的 Coder 仍可运行，但 setup 会报告其为“not the published file”并使用旧权重。要切换到新版本，请删除 `MODELS_DIR/strata/` 下该模型的文件夹，重新下载并重新启动。
 - **设置已固化至 Strata setup 中。** Context / 图像输入 / KV / Low-RAM / GPU 绑定均按模型记录在数据卷上。llamaMan 会记住每个模型上次健康运行时使用的设置，仅在设置变更时才传入 `REINSTALL=1`（文件会被复用）。
 - **空闲超时正常生效**（休眠会停止容器；下一个请求将其唤醒），但冷启动需要数分钟，唤醒请求需要等待其完成（**Strata load timeout**, Settings → Node & limits）。
@@ -170,7 +171,7 @@ core/engines/
   |---|---|
   | image | **Default Strata image** (Settings → Docker Images)（否则为已构建的镜像，再否则为已拉取的 Strata 镜像） |
   | command | 无（entrypoint 仅读取环境变量） |
-  | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`?（挂起看门狗 / 慢速存储宽限期）, `ROUTE_TAIL_SKIP`（Flash-Next 系列；以 `STRATA_ROUTE_TAIL_SKIP` 写入 run config 的 `env`）, `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`?（仅限独立路径系列；同时请求数；Inkling-2-Mini 的 setup 还会以 `--parallel` 接收它） |
+  | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`?（挂起看门狗 / 慢速存储宽限期）, `ROUTE_TAIL_SKIP`（Flash-Next 系列；以 `STRATA_ROUTE_TAIL_SKIP` 写入 run config 的 `env`）, `CONV_CACHE_MIB`? / `CONV_CACHE_SLOTS`?（Conversation Cache / Conversations Kept；由 `CONV_CACHE_SCRIPT` 写入 run config 的 `user_args`）, `STRATA_ALLOWED_HOSTS`, `REINSTALL=1`?, `PARALLEL`?（仅限独立路径系列；同时请求数；Inkling-2-Mini 的 setup 还会以 `--parallel` 接收它） |
   | ulimits | `memlock=-1` |
   | GPU | NVIDIA `device_requests`，AMD 上为 `/dev/kfd` + `/dev/dri`、宿主机的 render/video GID 和 `ROCR_VISIBLE_DEVICES`（`gpu_devices` / **GPUs instances may use** (Settings → Node & limits)） |
   | mounts | 数据卷 → `/data`；日志；当 llamaMan 持有完整分片时，`MODELS_DIR/strata/<tag>[/<SIZE>]` → `/data/models/<SIZE>`（非 qwen 为 `<family>-<SIZE>`；setup.py 区分大小写的分片文件夹）(rw)；从模型库启动的单文件模型也一样，无论其名称如何 |
