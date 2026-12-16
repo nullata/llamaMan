@@ -317,9 +317,13 @@ def _i915_vram(fd: int) -> tuple[int, int] | None:
 
 
 def _intel_query_vram(driver: str, render_node: str) -> tuple[tuple[int, int] | None, str]:
-    """((total, used) bytes of VRAM or None, why not: "" | "error" | "perfmon")."""
+    """((total, used) bytes of VRAM or None, why not: "" | "error" | "no-access" | "perfmon")."""
     try:
         fd = os.open(render_node, os.O_RDWR | os.O_CLOEXEC)
+    except PermissionError:
+        # EACCES / EPERM: the node is there but the container isn't allowed to
+        # use it, e.g. /dev/dri bind-mounted as a volume, not passed as a device.
+        return None, "no-access"
     except OSError:
         return None, "error"
     try:
@@ -343,6 +347,10 @@ def _intel_query_vram(driver: str, render_node: str) -> tuple[tuple[int, int] | 
 _INTEL_VRAM_NOTES = {
     "no-device": "VRAM isn't shown because llamaMan can't see /dev/dri. "
                  "Pass /dev/dri to the llamaMan container to show it.",
+    "no-access": "VRAM isn't shown because llamaMan isn't allowed to open /dev/dri. "
+                 "Pass it to the container as a device, not a volume "
+                 "(compose: devices: [/dev/dri:/dev/dri], docker run: --device /dev/dri), "
+                 "or outside Docker add the user to the render group.",
     "perfmon": "VRAM isn't shown because the driver hides VRAM use without CAP_PERFMON. "
                "Add it to the llamaMan container to show it "
                "(compose: cap_add: [PERFMON], docker run: --cap-add=PERFMON).",

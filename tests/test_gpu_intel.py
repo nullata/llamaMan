@@ -429,6 +429,33 @@ class VramHintTests(IntelTestCase):
         self.fake.add_card(0, vram=(0, 0))
         self.assertEqual(self.hints(), [])
 
+    def open_fails(self, error):
+        """os.open fails with `error` on the render nodes, as the device cgroup
+        makes it when /dev/dri is mounted as a volume instead of a device."""
+        real_open = os.open
+
+        def fake_open(path, *args, **kwargs):
+            if str(path).startswith(self.fake.dev):
+                raise error
+            return real_open(path, *args, **kwargs)
+        return patch.object(gpu.os, "open", side_effect=fake_open)
+
+    def test_dev_dri_that_cant_be_opened_says_to_pass_it_as_a_device(self):
+        self.fake.add_card(0)
+        with self.open_fails(PermissionError(1, "Operation not permitted")):
+            [hint] = self.hints()
+            [card] = self.poll(5)
+        self.assertIn("as a device, not a volume", hint)
+        self.assertIn("--device /dev/dri", card["memory_note"])
+        self.assertEqual(self.fake.ioctls, 0)
+
+    def test_other_errors_opening_dev_dri_have_no_note(self):
+        # Nothing the user can change in the container would help.
+        self.fake.add_card(0)
+        with self.open_fails(OSError(19, "No such device")):
+            self.assertEqual(self.hints(), [])
+            self.assertNotIn("memory_note", self.poll(5)[0])
+
 
 class NameTests(IntelTestCase):
     def test_arc_cards_are_named(self):
