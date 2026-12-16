@@ -275,7 +275,7 @@ flowchart LR
 | _"Docker image not found"_ | 拉取对应的镜像：`docker pull ghcr.io/ggml-org/llama.cpp:server-cuda`（或 `server-rocm` / `server-sycl` / `server`） |
 | 启动时出现 _"Docker API error"_ | 确保已挂载 `/var/run/docker.sock`（`docker-compose.yml` 中的默认配置） |
 | 无 GPU / CUDA 错误 | 确保已安装 NVIDIA Container Toolkit，并且在宿主机上运行 `docker run --gpus all` 正常 |
-| GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro` |
+| GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro`。Intel Arc 显存显示为 n/a：还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷），并为 A 系列显卡或 6.18 之前的内核添加 `PERFMON` 权能 |
 | 模型未在 OpenWebUI 中显示 | 确保 `OLLAMA_BASE_URL=http://llamaman:42069`。检查 `/api/tags` 是否能返回模型 |
 | OpenWebUI 收到 401 | `require_auth` 处于开启状态（默认）。创建一个 API key 并在 OpenWebUI 中设置 `OPENAI_API_KEYS` |
 | 模型满载时 OpenAI 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 默认不执行逐出。提高上限或启用逐出开关：[模型逐出](MODELS.md#model-eviction) |

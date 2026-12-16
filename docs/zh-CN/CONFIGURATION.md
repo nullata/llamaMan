@@ -49,7 +49,7 @@ gunicorn 下的单个进程即可在 `:5000` 上提供 UI/API 服务，并在 `:
 |---|---|---|
 | NVIDIA | `nvidia-ml-py`（直接调用 NVML） | 在 `docker-compose.yml` 中取消 `deploy.resources.reservations` 的注释，以获得 NVIDIA toolkit `utility` 权能 |
 | AMD | `/sys/class/drm` sysfs | 挂载 `/sys/class/drm:ro` 卷（默认已包含） |
-| Intel Arc | `/sys/class/drm` sysfs | 与 AMD 相同的挂载配置 |
+| Intel Arc | 负载和温度来自 `/sys/class/drm` sysfs；显存来自驱动在 `/dev/dri/renderD*` 上的内存查询 | 与 AMD 相同的挂载配置。若要显示显存，还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷）。A 系列显卡（i915 驱动），以及内核早于 6.18 的 B 系列显卡（xe 驱动），还需要 `PERFMON` 权能（`cap_add: [PERFMON]`）才能报告显存。缺少这些时，仪表盘会将显存显示为 n/a，并附注说明需要添加什么 |
 
 若无原生访问权限，llamaMan 会回退到在运行中的容器内执行 `nvidia-smi` / `rocm-smi`。统计信息始终反映宿主机 GPU 的完整状态。
 

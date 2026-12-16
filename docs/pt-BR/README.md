@@ -275,7 +275,7 @@ Como funciona em profundidade - fluxo de requisição, despacho consciente de fi
 | _"Docker image not found"_ | Puxe a imagem correspondente: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (ou `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ no lançamento | Garanta que `/var/run/docker.sock` está montado (padrão no `docker-compose.yml`) |
 | Sem GPU / erro CUDA | Garanta que o NVIDIA Container Toolkit está instalado e que `docker run --gpus all` funciona no host |
-| Estatísticas GPU indisponíveis | NVIDIA: descomente o bloco `deploy.resources.reservations`. AMD/Intel: garanta que `/sys/class/drm:ro` está montado |
+| Estatísticas GPU indisponíveis | NVIDIA: descomente o bloco `deploy.resources.reservations`. AMD/Intel: garanta que `/sys/class/drm:ro` está montado. Intel Arc mostra a VRAM como n/a: passe também `/dev/dri` ao contêiner do llamaMan como dispositivo (`devices:`, não como volume) e adicione a capacidade `PERFMON` para placas da série A ou kernels anteriores ao 6.18 |
 | Modelo não aparece no OpenWebUI | Garanta `OLLAMA_BASE_URL=http://llamaman:42069`. Confira que `/api/tags` retorna modelos |
 | OpenWebUI recebe 401 | `require_auth` está ligado (padrão). Crie uma chave de API e defina `OPENAI_API_KEYS` no OpenWebUI |
 | Cliente OpenAI recebe 503 com modelos cheios | Teto **Max models loaded at once** (Settings → Node & limits) atingido e a API OpenAI não pode desalojar por padrão. Aumente o teto ou habilite os toggles de desalojo: [Desalojo de modelos](MODELS.md#model-eviction) |

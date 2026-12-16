@@ -13,7 +13,7 @@
 | GPU が認識されない / ROCm エラー | `/dev/kfd` と `/dev/dri` が存在し、ユーザーが `video`/`render` グループに所属していることを確認してください |
 | GPU が認識されない / Intel Arc エラー | `/dev/dri` にアクセス可能であり、ユーザーが `video`/`render` グループに所属していることを確認してください |
 | Vulkan イメージが _"Unable to find group render"_ で失敗する | **GPU type** `vulkan` (Settings → Node & limits) を設定し、llamaMan がホストの render/video GID を数値でアタッチするようにしてください（/etc/group に `render` エントリが含まれていないイメージでは名前ベースの group_add が失敗するため） |
-| GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除してください。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認してください |
+| GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除してください。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認してください。Intel Arc の VRAM が n/a と表示される場合: `/dev/dri` もデバイスとして llamaMan コンテナに渡し（ボリュームではなく `devices:` で）、A シリーズのカードまたはカーネル 6.18 より前では `PERFMON` ケーパビリティも追加してください |
 | 誤った GPU ベンダーが検出される | **GPU type** `cuda`/`rocm`/`intel` (Settings → Node & limits) を設定して上書きしてください |
 | ベアメタル実行時にインスタンスが **starting** のまま停止する | コンテナ自体は正常ですが、llamaman が接続できません。ランタイム環境に対する自動検出が誤っている場合は、明示的に `LLAMAMAN_IN_DOCKER=false`/`true` を設定してください |
 | Strata: _"Docker image 'strata:latest' not found"_ | Settings → Docker Images で Strata イメージをプルまたはビルドしてください（または Strata リポジトリのクローン内で `docker build -t strata .` を実行）。[Strata](STRATA.md) を参照 |

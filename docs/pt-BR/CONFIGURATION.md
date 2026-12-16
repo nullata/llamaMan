@@ -50,7 +50,7 @@ VRAM e utilização por GPU, consultadas nativamente - sem llama-server rodando 
 |---|---|---|
 | NVIDIA | `nvidia-ml-py` (NVML direto) | Descomente `deploy.resources.reservations` no `docker-compose.yml` para a capacidade `utility` do toolkit NVIDIA |
 | AMD | sysfs `/sys/class/drm` | Montagem de volume `/sys/class/drm:ro` (incluída por padrão) |
-| Intel Arc | sysfs `/sys/class/drm` | A mesma montagem do AMD |
+| Intel Arc | Carga e temperatura do sysfs `/sys/class/drm`; VRAM da consulta de memória do driver em `/dev/dri/renderD*` | A mesma montagem do AMD. Para a VRAM, passe também `/dev/dri` ao contêiner do llamaMan como dispositivo (`devices:`, não como volume). Placas da série A (driver i915), e placas da série B (driver xe) em kernels anteriores ao 6.18, também precisam da capacidade `PERFMON` (`cap_add: [PERFMON]`) para informar a VRAM. Sem isso, o dashboard mostra a VRAM como n/a, com uma nota dizendo o que adicionar |
 
 Sem acesso nativo, o llamaMan recorre a executar `nvidia-smi` / `rocm-smi` dentro de um container rodando. As estatísticas sempre refletem o estado completo da GPU do host.
 

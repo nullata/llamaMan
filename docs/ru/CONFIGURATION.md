@@ -50,7 +50,7 @@ VRAM и утилизация по каждому GPU, запрашиваются
 |---|---|---|
 | NVIDIA | `nvidia-ml-py` (напрямую NVML) | Раскомментируйте `deploy.resources.reservations` в `docker-compose.yml` ради capability `utility` тулкита NVIDIA |
 | AMD | sysfs `/sys/class/drm` | Монтирование тома `/sys/class/drm:ro` (включено по умолчанию) |
-| Intel Arc | sysfs `/sys/class/drm` | То же монтирование, что у AMD |
+| Intel Arc | Загрузка и температура из sysfs `/sys/class/drm`; VRAM из запроса памяти драйвера через `/dev/dri/renderD*` | То же монтирование, что у AMD. Для VRAM также передайте `/dev/dri` в контейнер llamaMan как устройство (`devices:`, а не как том). Картам серии A (драйвер i915) и картам серии B (драйвер xe) на ядрах до 6.18 также нужна capability `PERFMON` (`cap_add: [PERFMON]`), чтобы сообщать VRAM. Без этого дашборд показывает VRAM как n/a с подсказкой, что добавить |
 
 Без нативного доступа llamaMan откатывается к exec `nvidia-smi` / `rocm-smi` внутри работающего контейнера. Статистика всегда отражает полное состояние GPU хоста.
 

@@ -50,7 +50,7 @@ VRAM и натоварване по GPU, получени нативно - не 
 |---|---|---|
 | NVIDIA | `nvidia-ml-py` (директно през NVML) | Разкоментирайте `deploy.resources.reservations` в `docker-compose.yml` за възможността `utility` на NVIDIA toolkit |
 | AMD | sysfs `/sys/class/drm` | Монтиран том `/sys/class/drm:ro` (включен по подразбиране) |
-| Intel Arc | sysfs `/sys/class/drm` | Същото монтиране като при AMD |
+| Intel Arc | Натоварване и температура от sysfs `/sys/class/drm`; VRAM от заявката за памет на драйвера през `/dev/dri/renderD*` | Същото монтиране като при AMD. За VRAM подайте и `/dev/dri` на контейнера на llamaMan като устройство (`devices:`, не като том). Картите от серия A (драйвер i915) и картите от серия B (драйвер xe) с ядро преди 6.18 се нуждаят и от възможността `PERFMON` (`cap_add: [PERFMON]`), за да отчитат VRAM. Без тях таблото показва VRAM като n/a, с бележка какво да добавите |
 
 Без нативен достъп llamaMan прибягва до изпълнение на `nvidia-smi` / `rocm-smi` в работещ контейнер. Статистиката винаги отразява пълното състояние на GPU-тата на хоста.
 

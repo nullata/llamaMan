@@ -11,7 +11,7 @@ The full symptom → fix table. The [README](../../README.md#troubleshooting) ke
 | No GPU / ROCm error | Ensure `/dev/kfd` and `/dev/dri` exist and your user is in `video`/`render` |
 | No GPU / Intel Arc error | Ensure `/dev/dri` is accessible and your user is in `video`/`render` |
 | Vulkan image fails with _"Unable to find group render"_ | Set the GPU type to **Vulkan** (**Settings -> Node & limits**) so llamaMan attaches the host render/video GIDs numerically (name-based group_add fails on images whose /etc/group doesn't ship a `render` entry) |
-| GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted. Intel Arc shows 0 GB VRAM: also pass `/dev/dri` to the llamaMan container, and add the `PERFMON` capability for A-series cards or kernels before 6.18 |
+| GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted. Intel Arc VRAM shows n/a: also pass `/dev/dri` to the llamaMan container as a device (`devices:`, not a volume), and add the `PERFMON` capability for A-series cards or kernels before 6.18 |
 | Wrong GPU vendor detected | Set the GPU type in **Settings -> Node & limits** |
 | Instance stuck on **starting** running bare-metal | The container is healthy but llamaman can't reach it. Set `LLAMAMAN_IN_DOCKER=false`/`true` explicitly if auto-detection is wrong for your runtime |
 | Strata: _"Docker image 'strata:latest' not found"_ | Pull or build a Strata image in Settings → Docker Images (or `docker build -t strata .` in a clone of the Strata repo). See [Strata](STRATA.md) |

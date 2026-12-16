@@ -275,7 +275,7 @@ flowchart LR
 | _"Docker image not found"_ | 対応するイメージをプルしてください: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda`（または `server-rocm` / `server-sycl` / `server`） |
 | 起動時に _"Docker API error"_ | `/var/run/docker.sock` がマウントされていることを確認してください（`docker-compose.yml` のデフォルト） |
 | GPU が認識されない / CUDA エラー | NVIDIA Container Toolkit がインストールされており、ホスト上で `docker run --gpus all` が機能することを確認してください |
-| GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認 |
+| GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認。Intel Arc の VRAM が n/a: `/dev/dri` もデバイスとして llamaMan コンテナに渡す（ボリュームではなく `devices:`）。A シリーズまたはカーネル 6.18 より前では `PERFMON` ケーパビリティも追加 |
 | OpenWebUI にモデルが表示されない | `OLLAMA_BASE_URL=http://llamaman:42069` を確認。`/api/tags` がモデルを返すか確認 |
 | OpenWebUI で 401 が発生する | `require_auth` が有効（デフォルト）。API キーを作成し、OpenWebUI で `OPENAI_API_KEYS` を設定 |
 | モデル満杯時に OpenAI クライアントで 503 が発生する | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API はデフォルトでエビクションを実行できません。上限を引き上げるか、エビクショントグルを有効にしてください: [モデルのエビクション](MODELS.md#model-eviction) |

@@ -13,7 +13,7 @@
 | 无 GPU / ROCm 错误 | 确保 `/dev/kfd` 和 `/dev/dri` 存在，且你的用户属于 `video`/`render` 用户组 |
 | 无 GPU / Intel Arc 错误 | 确保 `/dev/dri` 可访问，且你的用户属于 `video`/`render` 用户组 |
 | Vulkan 镜像报错 _"Unable to find group render"_ | 设置 **GPU type** `vulkan` (Settings → Node & limits)，以便 llamaMan 按数字形式附加宿主机的 render/video GID（对于 /etc/group 中未提供 `render` 条目的镜像，基于名称的 group_add 会失败） |
-| GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro` |
+| GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro`。Intel Arc 显存显示为 n/a：还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷），并为 A 系列显卡或 6.18 之前的内核添加 `PERFMON` 权能 |
 | 检测到错误的 GPU 厂商 | 设置 **GPU type** `cuda`/`rocm`/`intel` (Settings → Node & limits) 进行强制覆盖 |
 | 裸机运行时实例卡在 **starting** 状态 | 容器本身健康，但 llamaman 无法连接到该容器。如果自动检测对你的运行环境有误，请显式设置 `LLAMAMAN_IN_DOCKER=false`/`true` |
 | Strata：_"Docker image 'strata:latest' not found"_ | 在 Settings → Docker Images 中拉取或构建 Strata 镜像（或在克隆的 Strata 仓库中执行 `docker build -t strata .`）。参见 [Strata](STRATA.md) |
