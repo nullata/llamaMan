@@ -1,3 +1,19 @@
+## [2.4.8] - 2026-12-16
+
+### Fixed
+- **Intel Arc GPUs show their VRAM, load and name.** On Intel Arc cards the dashboard showed 0% load and 0.0 / 0.0 GB VRAM, and every card was named "Intel GPU". This now works on both Intel drivers: xe (B-series) and i915 (A-series). VRAM comes from the driver through `/dev/dri`. Load comes from the GPU's idle counter, so it shows how much of the time the GPU was awake, not engine time. Cards are named from their PCI ID, e.g. "Intel Arc Pro B50". A sleeping card isn't woken to read its stats. #170, #168
+- **Eager wake works on Intel.** Eager wake saw 0 MB free on Intel cards, so it never woke anything. A card whose VRAM can't be read now counts as unknown, the same as when there are no GPU stats. #170
+
+### Added
+- **The dashboard says what's missing when an Intel card's VRAM can't be read.** Where VRAM would be, the tile shows `n/a` with an info icon. Hovering the icon says what to add: `/dev/dri` passed as a device, or the `PERFMON` capability. The log has the same message once per card. #170
+
+### Notes
+- No storage-format or migration changes.
+- For Intel VRAM, pass `/dev/dri` to the llamaMan container as a device, not a volume. A-series cards, and B-series cards on kernels before 6.18, also need `cap_add: [PERFMON]`. Both lines are in `docker-compose.yml`, commented out. Load and temperature need only the existing `/sys/class/drm` mount.
+- On an idle A-series card, load is read less often so the card can go to sleep. When work starts, load can take up to about 15 s to show.
+- AMD and NVIDIA stats are unchanged.
+
+
 ## [2.4.7.8] - 2026-12-13
 
 ### Fixed
