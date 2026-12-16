@@ -541,20 +541,62 @@ def _intel_card_name(device_dir: str) -> str | None:
     return name if name.lower().startswith("intel") else f"Intel {name}"
 
 
-def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
-    """Read GPU info from /sys/class/drm for AMD (0x1002) or Intel (0x8086)."""
-    cards = sorted(glob.glob(os.path.join(_DRM_CLASS_DIR, "card*", "device", "vendor")))
-    gpus = []
-    for vendor_file in cards:
+def _drm_card_dirs(vendor_filter: str) -> list[str]:
+    """The vendor's cards under /sys/class/drm (their PCI device dirs), in the
+    order that numbers them: GPU 0 is the first. GPU stats and GPU selection
+    both count from this list, so the numbers on the dashboard are the ones an
+    instance's GPU Devices picks."""
+    dirs = []
+    for vendor_file in sorted(glob.glob(os.path.join(_DRM_CLASS_DIR, "card*", "device", "vendor"))):
         try:
             with open(vendor_file) as f:
-                vid = f.read().strip().lower()
-            if vid != vendor_filter:
-                continue
-        except Exception:
+                if f.read().strip().lower() != vendor_filter:
+                    continue
+        except OSError:
             continue
+        dirs.append(os.path.dirname(vendor_file))
+    return dirs
 
-        device_dir = os.path.dirname(vendor_file)
+
+def dri_nodes(vendor: str | None, indices: list[int]) -> list[str] | None:
+    """The host's /dev/dri card and render nodes of the GPUs numbered `indices`,
+    for passing only those GPUs to a container (#171). Intel (SYCL) and Vulkan
+    have no visible-devices variable numbered like our GPUs, so the container
+    gets just these nodes instead of all of /dev/dri.
+
+    The numbering is query_gpus()'s for this vendor: Intel cards for "intel";
+    AMD cards for "vulkan", or Intel cards on a host without AMD ones. None if
+    there are no such cards to list (no /sys/class/drm mount). Raises
+    ValueError for a number that isn't one of the cards."""
+    if vendor == "intel":
+        cards = _drm_card_dirs("0x8086")
+    elif vendor == "vulkan":
+        cards = _drm_card_dirs("0x1002") or _drm_card_dirs("0x8086")
+    else:
+        return None
+    if not cards:
+        return None
+    missing = [i for i in indices if not 0 <= i < len(cards)]
+    if missing:
+        have = "GPU 0" if len(cards) == 1 else f"GPUs 0-{len(cards) - 1}"
+        raise ValueError(f"GPU {', '.join(map(str, missing))} isn't on this node (it has {have})")
+    nodes = []
+    for i in dict.fromkeys(indices):  # in order, without repeats
+        try:
+            names = sorted(n for n in os.listdir(os.path.join(cards[i], "drm"))
+                           if n.startswith(("card", "renderD")))
+        except OSError:
+            names = []
+        if not names:
+            raise ValueError(f"GPU {i} has no device node in /dev/dri")
+        nodes += [f"/dev/dri/{n}" for n in names]  # host paths, for Docker
+    return nodes
+
+
+def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
+    """Read GPU info from /sys/class/drm for AMD (0x1002) or Intel (0x8086)."""
+    gpus = []
+    for device_dir in _drm_card_dirs(vendor_filter):
         index = len(gpus)
 
         def _read(filename: str, default="") -> str:
@@ -580,7 +622,8 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
                 vram_used = int(_read("mem_info_vram_used", "0"))
                 vram_total = int(_read("mem_info_vram_total", "0"))
             except ValueError:
-                continue
+                # Still listed: skipping the card would renumber the ones after it.
+                vram_used = vram_total = 0
             try:
                 utilization_pct = int(_read("gpu_busy_percent", "0"))
             except ValueError:

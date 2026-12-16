@@ -734,12 +734,10 @@ function _visibleGpuIndicesForLaunch(allGpus) {
 }
 
 // Grey out (fade + block clicks on) exactly the fields that are no-ops for
-// the current launch target: Intel silently ignores per-instance GPU
-// selection, GPU Layers = 0 turns off GPU entirely, and Tensor Split
-// needs 2+ visible GPUs to mean anything. GPU Layers stays enabled on
-// Intel because -ngl IS honored there - only the device/split knobs
-// aren't. Fires on: preset load, form reset, target-node change, and
-// direct edits to GPU Layers / GPU Devices.
+// the current launch target: GPU Layers = 0 turns off GPU entirely, and
+// Tensor Split needs 2+ visible GPUs to mean anything. Fires on: preset
+// load, form reset, target-node change, and direct edits to GPU Layers /
+// GPU Devices.
 async function updateGpuSettingsState() {
   const section = document.getElementById('gpu-settings-section');
   if (!section) return;
@@ -747,7 +745,6 @@ async function updateGpuSettingsState() {
   const nodeId = (typeof _launchNode === 'function') ? _launchNode() : null;
   // Populate the vendor + gpu cache without blocking the first paint.
   const gpus = await fetchGpuInfoCached(nodeId);
-  const vendor = (typeof cachedGpuVendor === 'function') ? cachedGpuVendor(nodeId) : null;
 
   const layersRaw = document.getElementById('f-gpu-layers')?.value;
   const layers = parseInt(layersRaw, 10);
@@ -755,7 +752,6 @@ async function updateGpuSettingsState() {
   // GPU Layers is a hidden llama.cpp field for Strata; a 0 left over from
   // another model must not read as CPU-only.
   const cpuOnly = !strata && layers === 0;
-  const isIntel = vendor === 'intel';
 
   const devicesField  = document.getElementById('f-gpu-devices')?.closest('.form-group');
   const devicesInput  = document.getElementById('f-gpu-devices');
@@ -765,10 +761,9 @@ async function updateGpuSettingsState() {
   const smInput       = document.getElementById('f-split-mode');
   const tsInput       = document.getElementById('f-tensor-split');
 
-  // Device-visibility fields: greyed on Intel (silently ignored in-container)
-  // or CPU-only (no GPU at all). GPU Devices is only affected here - Split
-  // Mode / Tensor Split get an additional gate below.
-  const devicesDisabled = isIntel || cpuOnly;
+  // Device-visibility fields: greyed CPU-only (no GPU at all). GPU Devices is
+  // only affected here - Split Mode / Tensor Split get an additional gate below.
+  const devicesDisabled = cpuOnly;
   if (devicesField) devicesField.classList.toggle('gpu-field-disabled', devicesDisabled);
   // The .gpu-field-disabled class is visual only (opacity) - we don't kill
   // pointer-events on it because that would also block tooltip hover on the
@@ -806,8 +801,7 @@ async function updateGpuSettingsState() {
       ? 'No GPUs detected on the target node.'
       : visibleCount === 1 ? 'Strata places the model on this GPU and RAM itself.' : '';
   } else if (hint) {
-    if (isIntel) hint.textContent = 'Per-instance GPU selection is not supported on Intel.';
-    else if (cpuOnly) hint.textContent = 'CPU-only (GPU Layers = 0) — no GPU placement to configure.';
+    if (cpuOnly) hint.textContent = 'CPU-only (GPU Layers = 0) — no GPU placement to configure.';
     else if (visibleCount < 2) hint.textContent = visibleCount === 1
       ? 'Single visible GPU - split mode has no effect.'
       : 'No GPUs detected on the target node.';
