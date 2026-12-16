@@ -51,6 +51,8 @@ GPU ごとの VRAM と使用率をネイティブに照会します - llama-serv
 | AMD | `/sys/class/drm` sysfs | `/sys/class/drm:ro` ボリュームマウント（デフォルトで含まれています） |
 | Intel Arc | 負荷と温度は `/sys/class/drm` sysfs から、VRAM は `/dev/dri/renderD*` 上のドライバーのメモリクエリから取得 | AMD と同一のマウント。VRAM を表示するには、`/dev/dri` もデバイスとして llamaMan コンテナに渡してください（ボリュームではなく `devices:` で）。A シリーズ（i915 ドライバー）と、カーネル 6.18 より前の B シリーズ（xe ドライバー）では、VRAM を報告するために `PERFMON` ケーパビリティ（`cap_add: [PERFMON]`）も必要です。これらがない場合、ダッシュボードの VRAM は n/a と表示され、追加すべき設定が注記で示されます |
 
+GPU 名は、カードが持っている場合は sysfs から取得します。それ以外の AMD カードは、llamaMan に同梱されている libdrm の `amdgpu.ids` で名前を付けます。より新しいものを使うには、ホストの `/usr/share/libdrm` を読み取り専用でマウントしてください。Intel Arc カードは内蔵のリストで名前を付けます。どちらにもないカードは、システムの `pci.ids` がマウントされていればそこで調べ、なければ "AMD GPU" または "Intel GPU" と表示されます。`docker-compose.yml` のコメントアウトされた行を参照してください。
+
 ネイティブアクセスがない場合、llamaMan は実行中のコンテナ内で `nvidia-smi` / `rocm-smi` を実行することにフォールバックします。統計情報は常にホスト GPU 全体の状態を反映します。
 
 <a id="request-recording--stats"></a>

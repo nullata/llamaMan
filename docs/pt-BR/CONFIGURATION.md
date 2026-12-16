@@ -52,6 +52,8 @@ VRAM e utilização por GPU, consultadas nativamente - sem llama-server rodando 
 | AMD | sysfs `/sys/class/drm` | Montagem de volume `/sys/class/drm:ro` (incluída por padrão) |
 | Intel Arc | Carga e temperatura do sysfs `/sys/class/drm`; VRAM da consulta de memória do driver em `/dev/dri/renderD*` | A mesma montagem do AMD. Para a VRAM, passe também `/dev/dri` ao contêiner do llamaMan como dispositivo (`devices:`, não como volume). Placas da série A (driver i915), e placas da série B (driver xe) em kernels anteriores ao 6.18, também precisam da capacidade `PERFMON` (`cap_add: [PERFMON]`) para informar a VRAM. Sem isso, o dashboard mostra a VRAM como n/a, com uma nota dizendo o que adicionar |
 
+Os nomes das GPUs vêm do sysfs quando a placa tem um. As demais placas AMD são nomeadas pelo `amdgpu.ids` do libdrm, que o llamaMan inclui; monte o `/usr/share/libdrm` do host como somente leitura para usar uma cópia mais nova. Placas Intel Arc são nomeadas por uma lista embutida. Placas que não estão em nenhuma são procuradas no `pci.ids` do sistema, se houver um montado; caso contrário, aparecem como "AMD GPU" ou "Intel GPU". Veja as linhas comentadas no `docker-compose.yml`.
+
 Sem acesso nativo, o llamaMan recorre a executar `nvidia-smi` / `rocm-smi` dentro de um container rodando. As estatísticas sempre refletem o estado completo da GPU do host.
 
 <a id="request-recording--stats"></a>

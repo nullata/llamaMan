@@ -39,6 +39,11 @@ services:
       - /sys/class/drm:/sys/class/drm:ro
       # Intel Arc reads VRAM through the GPU device instead: see the devices
       # block above.
+      # GPU names: llamaMan ships libdrm's list of AMD card names. Mount the
+      # host's copy to use a newer one, and the host's pci.ids to name cards
+      # neither list has (on Fedora and Arch it is in /usr/share/hwdata).
+      # - /usr/share/libdrm:/usr/share/libdrm:ro
+      # - /usr/share/misc/pci.ids:/usr/share/misc/pci.ids:ro
       # Optional model archive (docs/en/MODELS.md, "Model Archive"): mounting
       # a volume at /archive enables Archive / Restore in the model list.
       # - /mnt/user/backup/llms:/archive

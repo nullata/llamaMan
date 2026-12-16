@@ -51,6 +51,8 @@ gunicorn 下的单个进程即可在 `:5000` 上提供 UI/API 服务，并在 `:
 | AMD | `/sys/class/drm` sysfs | 挂载 `/sys/class/drm:ro` 卷（默认已包含） |
 | Intel Arc | 负载和温度来自 `/sys/class/drm` sysfs；显存来自驱动在 `/dev/dri/renderD*` 上的内存查询 | 与 AMD 相同的挂载配置。若要显示显存，还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷）。A 系列显卡（i915 驱动），以及内核早于 6.18 的 B 系列显卡（xe 驱动），还需要 `PERFMON` 权能（`cap_add: [PERFMON]`）才能报告显存。缺少这些时，仪表盘会将显存显示为 n/a，并附注说明需要添加什么 |
 
+GPU 名称在显卡提供时取自 sysfs。其他 AMD 显卡按 llamaMan 自带的 libdrm `amdgpu.ids` 命名；如需更新的版本，可将宿主机的 `/usr/share/libdrm` 以只读方式挂载。Intel Arc 显卡按内置列表命名。两者都没有的显卡会在已挂载的系统 `pci.ids` 中查找，否则显示为 "AMD GPU" 或 "Intel GPU"。参见 `docker-compose.yml` 中被注释掉的行。
+
 若无原生访问权限，llamaMan 会回退到在运行中的容器内执行 `nvidia-smi` / `rocm-smi`。统计信息始终反映宿主机 GPU 的完整状态。
 
 <a id="request-recording--stats"></a>
