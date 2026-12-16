@@ -457,6 +457,38 @@ class VramHintTests(IntelTestCase):
             self.assertNotIn("memory_note", self.poll(5)[0])
 
 
+class UnknownVramTests(IntelTestCase):
+    """A card whose VRAM can't be read reports 0 MB like a card with no VRAM of
+    its own (an integrated GPU). memory_unknown tells them apart."""
+
+    def test_cards_whose_vram_cant_be_read_are_marked(self):
+        self.fake.add_card(0, render_node=False)                 # no /dev/dri
+        self.fake.add_card(1, driver="i915", vram=(4 * GIB, 0))  # no PERFMON
+        self.fake.add_card(2, vram=(16 * GIB, 4 * GIB))          # readable
+        self.fake.add_card(3, vram=(0, 0))                       # integrated
+        self.assertEqual([c.get("memory_unknown", False) for c in self.poll()],
+                         [True, True, False, False])
+
+    def test_a_query_that_starts_failing_marks_the_card(self):
+        self.fake.add_card(0)
+        self.assertNotIn("memory_unknown", self.poll()[0])
+        self.fake.fail = True
+        self.assertTrue(self.poll(5)[0]["memory_unknown"])
+
+    def test_a_card_asleep_since_startup_is_unknown_until_read(self):
+        device = self.fake.add_card(0)
+        self.fake.suspend(device)
+        self.assertTrue(self.poll()[0]["memory_unknown"])
+        self.fake.resume(device)
+        self.assertNotIn("memory_unknown", self.poll(5)[0])
+
+    def test_a_card_that_sleeps_after_a_read_keeps_its_figures(self):
+        device = self.fake.add_card(0)
+        self.poll()
+        self.fake.suspend(device)
+        self.assertNotIn("memory_unknown", self.poll(5)[0])
+
+
 class NameTests(IntelTestCase):
     def test_arc_cards_are_named(self):
         self.fake.add_card(0, pci_id="0xe212")
@@ -502,6 +534,31 @@ class EagerWakeUnknownVramTests(unittest.TestCase):
             full = dict(card, memory_total_mb=16384, memory_used_mb=16384)
             with patch("core.gpu.query_gpus", return_value=[full]):
                 self.assertFalse(monitoring._eager_wake_fits_vram(inst))
+
+    def fits(self, gpus):
+        from core import monitoring
+        with tempfile.NamedTemporaryFile(suffix=".gguf") as model:
+            model.truncate(64 * MIB)
+            inst = {"id": "x", "model_path": model.name, "config": {}}
+            with patch("core.gpu.query_gpus", return_value=gpus):
+                return monitoring._eager_wake_fits_vram(inst)
+
+    def test_one_unreadable_card_makes_the_free_vram_unknown(self):
+        # Counting it as 0 MB free would block a wake that may well fit.
+        full = {"index": 0, "name": "Intel Arc Pro B50", "memory_used_mb": 16384,
+                "memory_total_mb": 16384, "memory_free_mb": 0}
+        unreadable = {"index": 1, "name": "Intel Arc Pro B50", "memory_used_mb": 0,
+                      "memory_total_mb": 0, "memory_free_mb": 0, "memory_unknown": True}
+        self.assertTrue(self.fits([full, unreadable]))
+
+    def test_an_integrated_gpu_next_to_a_full_card_still_blocks_the_wake(self):
+        # No VRAM of its own isn't unknown VRAM: the full card decides.
+        full = {"index": 0, "name": "Intel Arc A310", "memory_used_mb": 4096,
+                "memory_total_mb": 4096, "memory_free_mb": 0}
+        integrated = {"index": 1, "name": "Intel Graphics", "memory_used_mb": 0,
+                      "memory_total_mb": 0, "memory_free_mb": 0}
+        self.assertFalse(self.fits([full, integrated]))
+        self.assertTrue(self.fits([dict(full, memory_used_mb=0, memory_free_mb=4096), integrated]))
 
 
 if __name__ == "__main__":

@@ -211,7 +211,7 @@ _PCI_IDS_PATHS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids")
 
 _intel_lock = threading.Lock()
 _intel_idle_samples: dict[str, tuple[float, int]] = {}  # counter file -> (monotonic s, idle ms)
-_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "note", "at", "load_at"}
+_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "why", "note", "at", "load_at"}
 _intel_hinted: set[tuple[str, str]] = set()               # (device dir, reason) already logged
 
 
@@ -426,12 +426,14 @@ def _intel_load_due(device_dir: str, driver: str, last: dict, now: float) -> boo
     return delay is None or now - last["load_at"] >= delay + _I915_SUSPEND_MARGIN_S
 
 
-def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str]:
-    """(vram_used, vram_total, utilization_pct, vram_note) for an Intel card;
-    0 where unknown, and a note when the user can do something about the VRAM."""
+def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str, bool]:
+    """(vram_used, vram_total, utilization_pct, vram_note, vram_unknown) for an
+    Intel card; 0 where unknown, and a note when the user can do something about
+    the VRAM. vram_unknown tells a card we can't read from one without VRAM of its
+    own (an integrated GPU), which also reports 0."""
     with _intel_lock:
-        last = _intel_last.setdefault(
-            device_dir, {"busy": 0, "vram": None, "note": "", "at": None, "load_at": None})
+        last = _intel_last.setdefault(device_dir, {
+            "busy": 0, "vram": None, "why": "unread", "note": "", "at": None, "load_at": None})
         if _runtime_suspended(device_dir):
             last["busy"] = 0
         else:
@@ -446,11 +448,11 @@ def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str]
                         last["load_at"] = now
                 node = _render_node(device_dir)
                 # A failed read clears the figure: better unknown than stale.
-                last["vram"], why = _intel_query_vram(driver, node) if node else (None, "no-device")
-                last["note"] = _intel_vram_note(device_dir, why)
+                last["vram"], last["why"] = _intel_query_vram(driver, node) if node else (None, "no-device")
+                last["note"] = _intel_vram_note(device_dir, last["why"])
                 last["at"] = now
         total, used = last["vram"] or (0, 0)
-        return used, total, last["busy"], last["note"]
+        return used, total, last["busy"], last["note"], last["vram"] is None and last["why"] != ""
 
 
 # Names for Intel's Arc GPUs, by PCI device ID. Intel's sysfs has no product_name
@@ -570,9 +572,10 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
 
         driver = _driver_name(device_dir) if vendor_filter == "0x8086" else ""
         if driver in ("xe", "i915"):
-            vram_used, vram_total, utilization_pct, vram_note = _read_intel_stats(device_dir, driver)
+            vram_used, vram_total, utilization_pct, vram_note, vram_unknown = \
+                _read_intel_stats(device_dir, driver)
         else:
-            vram_note = ""
+            vram_note, vram_unknown = "", False
             try:
                 vram_used = int(_read("mem_info_vram_used", "0"))
                 vram_total = int(_read("mem_info_vram_total", "0"))
@@ -597,6 +600,8 @@ def _read_drm_sysfs(vendor_filter: str) -> list[dict] | None:
         }
         if vram_note:
             gpu["memory_note"] = vram_note
+        if vram_unknown:
+            gpu["memory_unknown"] = True  # the 0s above mean "can't read", not "none"
         gpus.append(gpu)
 
     return gpus if gpus else None

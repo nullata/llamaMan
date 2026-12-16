@@ -766,9 +766,11 @@ def _eager_wake_fits_vram(inst: dict) -> bool:
 
     try:
         gpus = query_gpus()
-        # A GPU listed with 0 MB total is one whose VRAM we can't read (an Intel
-        # card without /dev/dri in this container): as unknown as no stats.
-        if not gpus or all(g.get("memory_total_mb") == 0 for g in gpus):
+        # VRAM we can't read (an Intel card without /dev/dri in this container)
+        # is as unknown as no stats. If one card is unreadable, the free VRAM
+        # summed over the others would undercount, so that's unknown too.
+        if (not gpus or all(g.get("memory_total_mb") == 0 for g in gpus)
+                or any(g.get("memory_unknown") for g in gpus)):
             logger.debug("Eager wake: no GPU stats, not checking VRAM for %s", inst["id"])
             return True
         path = inst.get("model_path", "")
