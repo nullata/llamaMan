@@ -181,6 +181,10 @@ def _read_hwmon_temp_c(device_dir: str) -> int | None:
 # Both reads take a runtime-PM reference, which would wake a suspended card on
 # every poll. A card whose runtime_status is "suspended" is idle by
 # definition, so we report 0% and the last VRAM figures instead of touching it.
+#
+# On i915 the load read also restarts the card's autosuspend countdown (10 s),
+# longer than llamaMan polls (5 s), so an idle card would never get to suspend.
+# After an idle reading we wait the countdown out before reading load again.
 
 # _IOWR('d', DRM_COMMAND_BASE + DRM_XE_DEVICE_QUERY, struct drm_xe_device_query)
 _XE_IOCTL_DEVICE_QUERY = 0xC0286440
@@ -199,13 +203,15 @@ _I915_REGIONS_HEADER = 16                       # num_regions, rsvd[3]
 _I915_MEM_REGION = struct.Struct("=HHIQQ64x")   # class, instance, rsvd0, probed, unallocated, rsvd1[8]
 
 _INTEL_MIN_SAMPLE_S = 1.0
+_I915_IDLE_PCT = 2                # a load reading at or below this counts as idle
+_I915_SUSPEND_MARGIN_S = 1.0      # on top of the card's autosuspend delay
 _DRM_CLASS_DIR = "/sys/class/drm"
 _DEV_DRI_DIR = "/dev/dri"
 _PCI_IDS_PATHS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids")
 
 _intel_lock = threading.Lock()
 _intel_idle_samples: dict[str, tuple[float, int]] = {}  # counter file -> (monotonic s, idle ms)
-_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "note", "at"}
+_intel_last: dict[str, dict] = {}                         # device dir -> {"busy", "vram", "note", "at", "load_at"}
 _intel_hinted: set[tuple[str, str]] = set()               # (device dir, reason) already logged
 
 
@@ -222,6 +228,21 @@ def _runtime_suspended(device_dir: str) -> bool:
             return f.read().strip() == "suspended"
     except OSError:
         return False
+
+
+def _autosuspend_delay_s(device_dir: str) -> float | None:
+    """How long the card stays awake after its last use before it runtime-suspends.
+    None if it doesn't runtime-suspend. Reading these files doesn't wake the card."""
+    power = os.path.join(device_dir, "power")
+    try:
+        with open(os.path.join(power, "control")) as f:
+            if f.read().strip() != "auto":
+                return None  # "on": runtime PM is off for this card
+        with open(os.path.join(power, "autosuspend_delay_ms")) as f:
+            delay_ms = int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+    return delay_ms / 1000 if delay_ms >= 0 else None  # negative: never suspends
 
 
 def _render_node(device_dir: str) -> str | None:
@@ -386,11 +407,23 @@ def _intel_busy_pct(counters: list[tuple[str, int]], now: float) -> int | None:
     return busiest
 
 
+def _intel_load_due(device_dir: str, driver: str, last: dict, now: float) -> bool:
+    """Whether to read the load counter on this poll. On i915, after an idle
+    reading, not until the card's autosuspend delay has passed: each read
+    restarts that countdown. The card then suspends and the runtime_status
+    check takes over until work wakes it. xe suspends after 1 s, between polls."""
+    if driver != "i915" or last["load_at"] is None or last["busy"] > _I915_IDLE_PCT:
+        return True
+    delay = _autosuspend_delay_s(device_dir)
+    return delay is None or now - last["load_at"] >= delay + _I915_SUSPEND_MARGIN_S
+
+
 def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str]:
     """(vram_used, vram_total, utilization_pct, vram_note) for an Intel card;
     0 where unknown, and a note when the user can do something about the VRAM."""
     with _intel_lock:
-        last = _intel_last.setdefault(device_dir, {"busy": 0, "vram": None, "note": "", "at": None})
+        last = _intel_last.setdefault(
+            device_dir, {"busy": 0, "vram": None, "note": "", "at": None, "load_at": None})
         if _runtime_suspended(device_dir):
             last["busy"] = 0
         else:
@@ -398,9 +431,11 @@ def _read_intel_stats(device_dir: str, driver: str) -> tuple[int, int, int, str]
             # Several callers poll query_gpus(); back-to-back calls reuse the
             # last figure rather than computing load over a few milliseconds.
             if last["at"] is None or now - last["at"] >= _INTEL_MIN_SAMPLE_S:
-                busy = _intel_busy_pct(_intel_idle_counters(device_dir, driver), now)
-                if busy is not None:
-                    last["busy"] = busy
+                if _intel_load_due(device_dir, driver, last, now):
+                    busy = _intel_busy_pct(_intel_idle_counters(device_dir, driver), now)
+                    if busy is not None:  # None: the first sample, no reading yet
+                        last["busy"] = busy
+                        last["load_at"] = now
                 node = _render_node(device_dir)
                 # A failed read clears the figure: better unknown than stale.
                 last["vram"], why = _intel_query_vram(driver, node) if node else (None, "no-device")

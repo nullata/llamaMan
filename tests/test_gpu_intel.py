@@ -86,6 +86,14 @@ class FakeIntel:
     def suspend(self, device):
         _write(os.path.join(device, "power", "runtime_status"), "suspended\n")
 
+    def resume(self, device):
+        _write(os.path.join(device, "power", "runtime_status"), "active\n")
+
+    def runtime_pm(self, device, control="auto", delay_ms=10000):
+        """The card's runtime-PM settings; i915 sets a 10 s delay, xe 1 s."""
+        _write(os.path.join(device, "power", "control"), control + "\n")
+        _write(os.path.join(device, "power", "autosuspend_delay_ms"), f"{delay_ms}\n")
+
     def _ioctl(self, fd, request, arg):
         self.ioctls += 1
         if self.fail:
@@ -286,6 +294,95 @@ class I915Tests(IntelTestCase):
         self.poll()
         _write(os.path.join(card_dir, "power", "rc6_residency_ms"), "6000\n")
         self.assertEqual(self.poll(10)[0]["utilization_pct"], 40)
+
+
+class I915SuspendTests(IntelTestCase):
+    """Reading i915's load counter restarts the card's 10 s autosuspend countdown,
+    and llamaMan polls every 5 s. Read it on every poll and an idle card never
+    suspends, so after an idle reading the read waits for the countdown to end."""
+
+    def setUp(self):
+        super().setUp()
+        reads = patch.object(gpu, "_intel_busy_pct", wraps=gpu._intel_busy_pct)
+        self.reads = reads.start()
+        self.addCleanup(reads.stop)
+        self.idle_ms = 0
+
+    def step(self, *devices, after_s=5, busy_s=0):
+        """Poll after_s later, the render GT having been busy for busy_s of it."""
+        self.idle_ms += round((after_s - busy_s) * 1000)
+        for device in devices:
+            self.fake.set_idle(device, self.idle_ms)
+        return self.poll(after_s)
+
+    def i915(self, n=0, **runtime_pm):
+        device = self.fake.add_card(n, driver="i915")
+        self.fake.runtime_pm(device, **runtime_pm)
+        return device
+
+    def test_an_idle_card_is_left_to_suspend(self):
+        device = self.i915()
+        self.poll()
+        self.assertEqual(self.step(device)[0]["utilization_pct"], 0)  # read at 105 s
+        self.step(device)
+        self.step(device)  # 10 s after the read: the countdown is just running out
+        self.assertEqual(self.reads.call_count, 2)
+        self.fake.suspend(device)
+        self.step(device)
+        self.assertEqual(self.reads.call_count, 2)
+
+    def test_vram_is_still_read_while_load_waits(self):
+        # i915's VRAM query doesn't wake the card, so its figure stays fresh.
+        device = self.i915()
+        self.poll()
+        self.step(device)
+        self.fake.vram[os.path.join(self.fake.dev, "renderD128")] = ("i915", (4 * GIB, 3 * GIB))
+        self.assertEqual(self.step(device)[0]["memory_used_mb"], 3 * 1024)
+        self.assertEqual(self.reads.call_count, 2)
+
+    def test_load_is_read_on_the_first_poll_after_work_wakes_the_card(self):
+        device = self.i915()
+        self.poll()
+        self.step(device)
+        self.fake.suspend(device)
+        self.step(device)
+        self.step(device)
+        self.fake.resume(device)
+        self.assertEqual(self.step(device, busy_s=3)[0]["utilization_pct"], 20)  # 3 s of 15
+        self.assertEqual(self.reads.call_count, 3)
+
+    def test_a_card_that_stays_awake_is_read_again_after_the_delay(self):
+        # Something else keeps it awake (a display, another process).
+        device = self.i915()
+        self.poll()
+        self.step(device)
+        self.step(device)
+        self.step(device)
+        self.assertEqual(self.step(device, busy_s=3)[0]["utilization_pct"], 20)
+        self.assertEqual(self.reads.call_count, 3)
+
+    def test_a_busy_card_is_read_every_poll(self):
+        device = self.i915()
+        self.poll()
+        for _ in range(3):
+            self.assertEqual(self.step(device, busy_s=4)[0]["utilization_pct"], 80)
+        self.assertEqual(self.reads.call_count, 4)
+
+    def test_a_card_that_never_runtime_suspends_is_read_every_poll(self):
+        devices = (self.i915(0, control="on"), self.i915(1, delay_ms=-1))
+        self.poll()
+        self.step(*devices)
+        self.step(*devices)
+        self.assertEqual(self.reads.call_count, 6)
+
+    def test_xe_is_read_every_poll(self):
+        # xe suspends 1 s after the read, well before the next poll.
+        device = self.fake.add_card(0)
+        self.fake.runtime_pm(device, delay_ms=1000)
+        self.poll()
+        self.step(device)
+        self.step(device)
+        self.assertEqual(self.reads.call_count, 3)
 
 
 class VramHintTests(IntelTestCase):
