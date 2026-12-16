@@ -841,6 +841,11 @@ DEFAULT_CONTEXT = 32768
 # STRATA_ROUTE_TAIL_SKIP: "" or "0" = off (Strata's default from 0.2.17), 1-9 = skip
 # experts every token routes at that rank or lower (7 = upstream's "On").
 ROUTE_TAIL_SKIP_CHOICES = ("", *(str(i) for i in range(10)))
+# The engine's conversation cache (#174): the RAM that holds conversations set
+# aside while another request runs (--conversation-cache-mib, 0 = off) and how
+# many it keeps (--conversation-cache-slots). Empty: Strata's own choice.
+CONV_CACHE_MIB_MAX = 1048576
+CONV_CACHE_SLOTS_MAX = 64
 
 CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288)
 # Qwen4-35B-A3B's draft layer (setup.py --mtp): auto lets the engine decide.
@@ -1201,6 +1206,83 @@ async def main():
 asyncio.run(main())
 """
 
+# The conversation cache settings (#174), run by ENTRY_SCRIPT at every start
+# with the run config's path: CONV_CACHE_MIB / CONV_CACHE_SLOTS become engine
+# options in the config's "user_args", which Strata's server lays over its own
+# arguments at every start and setup keeps (strata_control/user_args.py). An
+# option goes in only when the engine program has it, the check Strata makes
+# itself before passing one (serve/server.py conversation_cache_min_tokens_args):
+# an engine without it stops on the unknown option (strata-q4-lite has no
+# --conversation-cache-slots). The options written are listed under
+# "llamaman_user_args", so clearing a setting takes them out again and leaves
+# any a person added by hand.
+CONV_CACHE_SCRIPT = r"""
+import json, mmap, os, sys
+FLAGS = (("--conversation-cache-mib", "CONV_CACHE_MIB"), ("--conversation-cache-slots", "CONV_CACHE_SLOTS"))
+MARK = "llamaman_user_args"
+path = sys.argv[1]
+with open(path) as f:
+    cfg = json.load(f)
+want = [(flag, os.environ.get(var, "").strip()) for flag, var in FLAGS]
+want = [(flag, v) for flag, v in want if v.isascii() and v.isdigit()]
+before = [a for a in (cfg.get(MARK) or []) if isinstance(a, str)]
+user = cfg.get("user_args", [])
+if (not want and not before) or not isinstance(user, list):
+    sys.exit(0)
+
+
+def engine():
+    exe = str(cfg.get("exe") or "")
+    if exe.startswith("component:"):
+        from strata_control import engine_component as ec
+        try:
+            return ec.expand(exe, cfg, full=False)
+        except TypeError:
+            return ec.expand(exe, cfg)
+    return exe if os.path.isabs(exe) else os.path.join(cfg.get("cwd") or ".", exe)
+
+
+def has(program, flag):
+    with open(program, "rb") as h, mmap.mmap(h.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return data.find(flag.encode()) >= 0
+
+
+program = None
+if want:
+    try:
+        program = engine()
+    except (Exception, SystemExit) as e:
+        print(f"llamaman: conversation cache settings not applied: engine program not found ({e})")
+drop = set(before) | {flag for flag, _ in want}
+args, dropping = [], False
+for a in map(str, user):
+    if a.startswith("--"):
+        dropping = a in drop
+    if not dropping:
+        args.append(a)
+wrote = []
+for flag, v in want if program else ():
+    try:
+        known = has(program, flag)
+    except (OSError, ValueError) as e:
+        print(f"llamaman: {flag} not applied: cannot read the engine program ({e})")
+        continue
+    if known:
+        args += [flag, v]
+        wrote.append(flag)
+        print(f"llamaman: {flag} {v}")
+    else:
+        print(f"llamaman: {flag} not applied: this Strata engine does not have it")
+new = {k: v for k, v in cfg.items() if k not in ("user_args", MARK)}
+if args:
+    new["user_args"] = args
+if wrote:
+    new[MARK] = wrote
+if new != cfg:
+    with open(path, "w") as f:
+        json.dump(new, f, indent=1)
+"""
+
 ENTRY_SCRIPT = r"""
 set -eu
 T=/opt/strata/terminal
@@ -1277,6 +1359,10 @@ if [ -n "${ROUTE_TAIL_SKIP:-}" ]; then
 if e.get("STRATA_ROUTE_TAIL_SKIP") != v: e["STRATA_ROUTE_TAIL_SKIP"] = v; c["env"] = e; json.dump(c, open(p, "w"), indent=1)' \
     "$cfg" "$ROUTE_TAIL_SKIP"
 fi
+# The engine's conversation cache (CONV_CACHE_MIB / CONV_CACHE_SLOTS, see
+# CONV_CACHE_SCRIPT): read at every start, so changing it needs no setup, and
+# a failure here leaves the start as Strata would make it.
+"$PY" -c "${CONV_CACHE_SCRIPT:-}" "$cfg" || echo "llamaman: conversation cache settings not applied" >&2
 export STRATA_NO_ACQUIRE=1
 "$PY" -c "$RELAY_SCRIPT" &
 exec "$PY" serve/server.py --engine strata --config "$cfg" --host 127.0.0.1 --port "$SERVE_PORT"
@@ -1307,7 +1393,7 @@ class StrataEngine(Engine):
     option_keys = ("strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
                    "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
                    "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
-                   "strata_thinking", "strata_tier")
+                   "strata_thinking", "strata_tier", "strata_conv_cache_mib", "strata_conv_cache_slots")
     launch_fields = frozenset({
         "ctx_size", "memory_limit", "gpu_devices", "image",
         "idle_timeout_min", "max_concurrent", "max_queue_depth",
@@ -1325,7 +1411,7 @@ class StrataEngine(Engine):
         "strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
         "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
         "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
-        "strata_thinking", "strata_tier",
+        "strata_thinking", "strata_tier", "strata_conv_cache_mib", "strata_conv_cache_slots",
     })
 
     def max_concurrency_for(self, config: dict, model_path: str | None = None) -> int:
@@ -1526,17 +1612,33 @@ class StrataEngine(Engine):
         if split and not re.fullmatch(r"\d+(,\d+)*", split):
             return {}, ("strata_layer_split must be empty (auto) or the layer each later GPU "
                         "starts at, e.g. 18 or 16,32")
-        watchdog = {}
-        for key in ("strata_watchdog_s", "strata_watchdog_io_s"):
-            raw = str(body.get(key) if body.get(key) is not None else "").strip()
-            if raw and not raw.isdigit():
-                return {}, f"{key} must be empty (Strata's default) or whole seconds, 0 = off"
-            watchdog[key] = str(int(raw)) if raw else ""
+        runtime, err = self._parse_runtime_options(body)
+        if err:
+            return {}, err
         skip = str(body.get("strata_route_tail_skip") if body.get("strata_route_tail_skip") is not None else "").strip()
         if skip not in ROUTE_TAIL_SKIP_CHOICES:
             return {}, "strata_route_tail_skip must be 0 (off) or a rank from 1 to 9 (7 is Strata's suggestion)"
         return {"strata_vision": vision, "strata_kv": kv, "strata_low_ram": low_ram,
-                "strata_layer_split": split, "strata_route_tail_skip": skip or "0", **watchdog}, None
+                "strata_layer_split": split, "strata_route_tail_skip": skip or "0", **runtime}, None
+
+    @staticmethod
+    def _parse_runtime_options(body: dict) -> tuple[dict, str | None]:
+        """The settings ENTRY_SCRIPT applies at every start, for every family:
+        the engine's hang watchdog and its conversation cache. Each is a whole
+        number, or empty for Strata's own choice."""
+        out = {}
+        for key in ("strata_watchdog_s", "strata_watchdog_io_s"):
+            raw = str(body.get(key) if body.get(key) is not None else "").strip()
+            if raw and not raw.isdigit():
+                return {}, f"{key} must be empty (Strata's default) or whole seconds, 0 = off"
+            out[key] = str(int(raw)) if raw else ""
+        for key, low, high, unit in (("strata_conv_cache_mib", 0, CONV_CACHE_MIB_MAX, "MB, 0 = off"),
+                                     ("strata_conv_cache_slots", 1, CONV_CACHE_SLOTS_MAX, "conversations")):
+            raw = str(body.get(key) if body.get(key) is not None else "").strip()
+            if raw and not (raw.isascii() and raw.isdigit() and low <= int(raw) <= high):
+                return {}, f"{key} must be empty (Strata's own choice) or {low}-{high} {unit}"
+            out[key] = str(int(raw)) if raw else ""
+        return out, None
 
     def _parse_own_path_options(self, body: dict, family: str, size: str, vision: str,
                                 parallel_raw: str) -> tuple[dict, str | None]:
@@ -1556,14 +1658,11 @@ class StrataEngine(Engine):
         if context > ctx_max:
             return {}, (f"{title} takes up to {ctx_max} tokens of context" if is_inkling(family) else
                         f"{title} is trained for up to {ctx_max} tokens of context and has no rope scaling yet")
-        watchdog = {}
-        for key in ("strata_watchdog_s", "strata_watchdog_io_s"):
-            raw = str(body.get(key) if body.get(key) is not None else "").strip()
-            if raw and not raw.isdigit():
-                return {}, f"{key} must be empty (Strata's default) or whole seconds, 0 = off"
-            watchdog[key] = str(int(raw)) if raw else ""
+        runtime, err = self._parse_runtime_options(body)
+        if err:
+            return {}, err
         out = {"strata_vision": vision, "strata_kv": "", "strata_low_ram": "auto",
-               "strata_layer_split": "", "strata_parallel": int(parallel_raw), **watchdog}
+               "strata_layer_split": "", "strata_parallel": int(parallel_raw), **runtime}
         for key, spec in family_options(family, size).items():
             raw = str(body.get(key) or spec["default"]).strip()
             value = next((v for v in spec["values"] if v.lower() == raw.lower()), None)
@@ -1704,6 +1803,12 @@ class StrataEngine(Engine):
             v = str(config.get(key) if config.get(key) is not None else "").strip()
             if v.isdigit():
                 env[var] = v
+        # The engine's conversation cache: runtime only too (CONV_CACHE_SCRIPT).
+        for key, var in (("strata_conv_cache_mib", "CONV_CACHE_MIB"),
+                         ("strata_conv_cache_slots", "CONV_CACHE_SLOTS")):
+            v = str(config.get(key) if config.get(key) is not None else "").strip()
+            if v.isascii() and v.isdigit():
+                env[var] = v
         # Flash-Next families only (own-path families keep Strata's own setting).
         # Always sent, so going back to 0 undoes an earlier rank in the config.
         if not is_own_path(s["family"]):
@@ -1721,7 +1826,8 @@ class StrataEngine(Engine):
         # init reaps and forwards SIGTERM (0.1.x images have no tini).
         kwargs["entrypoint"] = ["sh", "-c", ENTRY_SCRIPT]
         kwargs["init"] = True
-        kwargs.setdefault("environment", {}).update(SERVE_PORT=str(SERVE_PORT), RELAY_SCRIPT=RELAY_SCRIPT)
+        kwargs.setdefault("environment", {}).update(SERVE_PORT=str(SERVE_PORT), RELAY_SCRIPT=RELAY_SCRIPT,
+                                                    CONV_CACHE_SCRIPT=CONV_CACHE_SCRIPT)
         kwargs["environment"]["STRATA_ALLOWED_HOSTS"] = ",".join(
             self.allowed_hosts(kw["container_name"], kw.get("config") or {}))
         return kwargs

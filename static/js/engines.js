@@ -333,7 +333,8 @@ function applyStrataPresetToLaunchForm(p) {
   }
   const rts = document.getElementById('f-strata-route-tail-skip');
   if (rts) rts.value = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(String(p.strata_route_tail_skip ?? '')) ? String(p.strata_route_tail_skip) : '0';
-  for (const [id, key] of [['f-strata-watchdog-s', 'strata_watchdog_s'], ['f-strata-watchdog-io-s', 'strata_watchdog_io_s']]) {
+  for (const [id, key] of [['f-strata-watchdog-s', 'strata_watchdog_s'], ['f-strata-watchdog-io-s', 'strata_watchdog_io_s'],
+                           ['f-strata-conv-cache-mib', 'strata_conv_cache_mib'], ['f-strata-conv-cache-slots', 'strata_conv_cache_slots']]) {
     const el = document.getElementById(id);
     if (el) el.value = p[key] ?? '';
   }
@@ -391,6 +392,8 @@ function readStrataLaunchForm() {
     strata_layer_split: val('f-strata-layer-split')?.value.trim() || '',
     strata_watchdog_s: val('f-strata-watchdog-s')?.value.trim() || '',
     strata_watchdog_io_s: val('f-strata-watchdog-io-s')?.value.trim() || '',
+    strata_conv_cache_mib: val('f-strata-conv-cache-mib')?.value.trim() || '',
+    strata_conv_cache_slots: val('f-strata-conv-cache-slots')?.value.trim() || '',
     strata_route_tail_skip: launchEngineModel?.own_path ? '' : (val('f-strata-route-tail-skip')?.value || '0'),
     strata_parallel: parallel,
     ...Object.fromEntries(Object.keys(launchEngineModel?.options || {})

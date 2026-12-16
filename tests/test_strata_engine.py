@@ -145,6 +145,7 @@ class StrataContainerSpecTests(_TmpDirs):
         # 127.0.0.1:SERVE_PORT behind the relay on PORT.
         self.assertEqual(kw["environment"]["SERVE_PORT"], str(S.SERVE_PORT))
         self.assertEqual(kw["environment"]["RELAY_SCRIPT"], S.RELAY_SCRIPT)
+        self.assertEqual(kw["environment"]["CONV_CACHE_SCRIPT"], S.CONV_CACHE_SCRIPT)
         self.assertNotEqual(S.SERVE_PORT, STRATA.internal_port)
         self.assertEqual(kw["ports"], {8080: 9001})
         self.assertEqual(kw["network"], "llamaman-net")
@@ -315,6 +316,17 @@ class ReinstallFingerprintTests(_TmpDirs):
         self.assertNotIn("STRATA_WATCHDOG_S", env)              # Strata's default
         self.assertNotIn("STRATA_WATCHDOG_IO_S", env)
 
+    def test_conv_cache_env_without_reinstall(self):
+        cfg = self._cfg()
+        STRATA.on_ready({"model_path": QWEN, "config": cfg})
+        env = STRATA.environment(QWEN, {**cfg, "strata_conv_cache_mib": "3072", "strata_conv_cache_slots": "8"})
+        self.assertNotIn("REINSTALL", env)
+        self.assertEqual((env["CONV_CACHE_MIB"], env["CONV_CACHE_SLOTS"]), ("3072", "8"))
+        self.assertEqual(STRATA.environment(QWEN, {**cfg, "strata_conv_cache_mib": "0"})["CONV_CACHE_MIB"], "0")
+        env = STRATA.environment(QWEN, {**cfg, "strata_conv_cache_mib": "", "strata_conv_cache_slots": None})
+        self.assertNotIn("CONV_CACHE_MIB", env)                  # Strata's own choice
+        self.assertNotIn("CONV_CACHE_SLOTS", env)
+
     def test_route_tail_skip_env_without_reinstall(self):
         cfg = self._cfg()
         STRATA.on_ready({"model_path": QWEN, "config": cfg})
@@ -383,7 +395,8 @@ class ValidateLaunchTests(unittest.TestCase):
         self.assertEqual(name, "strata")
         self.assertEqual(opts, {"strata_vision": "no", "strata_kv": "", "strata_low_ram": "auto",
                                 "strata_layer_split": "", "strata_route_tail_skip": "0",
-                                "strata_watchdog_s": "", "strata_watchdog_io_s": ""})
+                                "strata_watchdog_s": "", "strata_watchdog_io_s": "",
+                                "strata_conv_cache_mib": "", "strata_conv_cache_slots": ""})
 
     def test_route_tail_skip_validated(self):
         for raw, want in (("", "0"), (None, "0"), ("0", "0"), (" 7 ", "7"), (9, "9")):
@@ -402,6 +415,29 @@ class ValidateLaunchTests(unittest.TestCase):
         for raw in ("x", "-1", "1.5"):
             err = STRATA.parse_options({"strata_watchdog_io_s": raw}, QWEN)[1]
             self.assertIn("strata_watchdog_io_s", err, raw)
+
+    def test_conv_cache_validated(self):
+        for key, raw, want in (("strata_conv_cache_mib", "", ""), ("strata_conv_cache_mib", None, ""),
+                               ("strata_conv_cache_mib", " 3072 ", "3072"), ("strata_conv_cache_mib", 0, "0"),
+                               ("strata_conv_cache_mib", "1048576", "1048576"),
+                               ("strata_conv_cache_slots", "", ""), ("strata_conv_cache_slots", "1", "1"),
+                               ("strata_conv_cache_slots", 64, "64"), ("strata_conv_cache_slots", "08", "8")):
+            opts, err = STRATA.parse_options({key: raw}, QWEN)
+            self.assertIsNone(err, (key, raw))
+            self.assertEqual(opts[key], want, (key, raw))
+        for key, raw in (("strata_conv_cache_mib", "-1"), ("strata_conv_cache_mib", "1.5"),
+                         ("strata_conv_cache_mib", "1048577"), ("strata_conv_cache_mib", "\u00b2"),
+                         ("strata_conv_cache_slots", "0"), ("strata_conv_cache_slots", "65"),
+                         ("strata_conv_cache_slots", "x")):
+            err = STRATA.parse_options({key: raw}, QWEN)[1]
+            self.assertIn(key, err or "", (key, raw))
+
+    def test_conv_cache_kept_for_own_path_families(self):
+        # Own-path families (Qwen3.6, Qwen4-35B-A3B, ...) take them too.
+        opts, err = STRATA.parse_options({"strata_conv_cache_mib": "4096", "strata_conv_cache_slots": "6",
+                                          "ctx_size": 32768}, "/strata/qwen36-UD-Q4_K_XL")
+        self.assertIsNone(err)
+        self.assertEqual((opts["strata_conv_cache_mib"], opts["strata_conv_cache_slots"]), ("4096", "6"))
 
     def test_layer_split_validated(self):
         for raw, want in (("", ""), ("auto", ""), ("AUTO", ""), ("18", "18"), (" 16, 32 ", "16,32")):
