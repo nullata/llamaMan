@@ -1,3 +1,20 @@
+## [2.4.9.1] - 2026-12-17
+
+### Added
+- **Strata: KV Cache for Qwen4-35B-A3B.** The setting was hidden for this model. It now offers int8 (the default), k8v4 (about 23% smaller) and q4_0 (about 45% smaller). A smaller format also shrinks each conversation in the Conversation Cache, so longer ones fit, for slightly less exact answers. Changing it runs setup again. #176
+
+### Changed
+- **One Thinking setting for Qwen4-35B-A3B.** The model had both Thinking and Thinking Effort, which did the same job. Thinking Effort is gone, and Thinking now offers the model's own levels: Off, Low, High and X-High. A change applies from the next request, without a setup. #176
+- **Thinking also applies to the Responses API on Strata.** Requests to `/v1/responses` on a Strata instance's port that don't choose a level now get the one set in Thinking. #176
+
+### Notes
+- No storage-format or migration changes.
+- A saved Thinking Effort is kept as the Thinking level, unless Thinking was already set. A saved Medium becomes High, which is how Strata already ran it.
+- If a Thinking Effort was set, the model's next new launch or restart runs setup once. The model files are reused.
+- API clients can keep sending `strata_effort` for Qwen4-35B-A3B. It is read as `thinking_override`.
+- KV Cache is shown only when the Strata image's engine takes these formats for the model.
+
+
 ## [2.4.9] - 2026-12-17
 
 ### Added

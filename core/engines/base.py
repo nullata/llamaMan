@@ -104,6 +104,11 @@ class Engine:
         """Validate the option_keys fields of an API body: (options, error)."""
         return {}, None
 
+    def thinking_levels(self, model_path: str | None) -> tuple | None:
+        """The Thinking levels of a model that has its own, besides off; None
+        for the usual low, medium and high (core/thinking.py)."""
+        return None
+
     def reject_unsupported_fields(self, body: dict) -> str | None:
         """An error naming the llama.cpp-only fields a body sets that this
         engine would ignore, or None."""

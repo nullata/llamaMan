@@ -150,6 +150,11 @@ class LaunchFormMarkupTests(unittest.TestCase):
             self.assertEqual(self._section_of(marker), "model-settings-section", marker)
         self.assertIn("js/engines.js", self.html)
 
+    def test_one_thinking_setting_for_qwen4(self):
+        # #176: its levels are in the Thinking dropdown, not in a Strata option.
+        self.assertNotIn("f-strata-effort", self.html)
+        self.assertEqual(self.html.count('<select id="f-thinking-override">'), 1)
+
     def test_strata_warnings_under_their_fields(self):
         self.assertNotIn('id="strata-warnings"', self.html)
         for field, ul in (("f-memory-limit", "strata-memory-warning"), ("f-idle-timeout", "strata-idle-warning")):

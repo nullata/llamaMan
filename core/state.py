@@ -13,6 +13,7 @@ from core.helpers import (
     excluded_from_max_models, get_docker_client, is_container_running, resolve_llama_endpoint,
     start_container_log_relay, stop_container,
 )
+from core.thinking import carry_thinking
 from core.token_limits import token_limits_active
 
 
@@ -184,6 +185,7 @@ def adopt_orphans() -> int:
             "max_tokens_override": preset.get("max_tokens_override"),
             "token_limit_mode": preset.get("token_limit_mode", "fill"),
         }
+        carry_thinking(orphan_config, preset)    # drops an old Thinking Effort the preset no longer has
 
         container_name = container.name
         adopt_host, adopt_port = resolve_llama_endpoint(container_name, port)

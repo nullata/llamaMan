@@ -32,7 +32,7 @@ from core.helpers import (
 from core.dry_sampling import DRY_SAMPLER_KEYS, parse_dry_config
 from core.engines import DEFAULT_ENGINE, engine_name, get_engine, load_timeout_for, validate_launch
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
-from core.thinking import THINKING_KEYS, parse_thinking_config, thinking_override
+from core.thinking import carry_thinking, parse_thinking_config, thinking_override
 from core.token_limits import (
     TOKEN_LIMIT_KEYS, parse_token_limits_config, token_limits_active,
 )
@@ -197,8 +197,6 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             # TurnBuffer's snapshotted thresholds (safe: min_chunk / min_reps
             # captured at attach time).
             *LOOP_DETECT_KEYS,
-            # Thinking override: proxy-side, read per request like loop detection.
-            *THINKING_KEYS,
             # Token limit overrides: proxy-side like the thinking override.
             # parse_token_limits_config always emits all three keys (None =
             # off), so a preset re-save clears a removed override here.
@@ -206,6 +204,8 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
         ):
             if key in preset:
                 merged[key] = preset[key]
+        # Thinking override: proxy-side, read per request like loop detection.
+        carry_thinking(merged, preset)
         engine = get_engine(config, model_path)
         for key in engine.option_keys:
             if key in preset:
@@ -1594,7 +1594,8 @@ def api_instances_create():
     loop_detect_config, loop_detect_err = parse_loop_detect_config(body)
     if loop_detect_err:
         return jsonify({"error": loop_detect_err}), 400
-    thinking_config, thinking_err = parse_thinking_config(body)
+    thinking_config, thinking_err = parse_thinking_config(
+        body, get_engine(body, model_path).thinking_levels(model_path))
     if thinking_err:
         return jsonify({"error": thinking_err}), 400
     token_limits_config, token_limits_err = parse_token_limits_config(body)

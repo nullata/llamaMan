@@ -9,7 +9,7 @@ from core.helpers import (
     preset_path_for,
 )
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
-from core.thinking import THINKING_KEYS, parse_thinking_config
+from core.thinking import carry_thinking, parse_thinking_config
 from core.token_limits import TOKEN_LIMIT_KEYS, parse_token_limits_config
 from core.model_alias import PRETTY_NAME_KEY, existing_aliases
 from core.model_alias import invalidate as invalidate_alias_cache
@@ -168,7 +168,8 @@ def api_preset_save(model_path):
     loop_detect_config, loop_detect_err = parse_loop_detect_config(body)
     if loop_detect_err:
         return jsonify({"error": loop_detect_err}), 400
-    thinking_config, thinking_err = parse_thinking_config(body)
+    thinking_config, thinking_err = parse_thinking_config(
+        body, get_engine(body, model_path).thinking_levels(model_path))
     if thinking_err:
         return jsonify({"error": thinking_err}), 400
     token_limits_config, token_limits_err = parse_token_limits_config(body)
@@ -305,8 +306,6 @@ _LIVE_PROXY_SAMPLING_FIELDS = (
     # start; in-flight streams keep the thresholds captured at attach time).
     # So live-merging is safe: the next request sees the new thresholds.
     *LOOP_DETECT_KEYS,
-    # Thinking override: proxy-side and read per request, so live too.
-    *THINKING_KEYS,
     # Token limit overrides: same - proxy-side, read per request.
     *TOKEN_LIMIT_KEYS,
 )
@@ -354,6 +353,8 @@ def _apply_live_preset_changes(model_path: str, preset: dict) -> None:
             for f in _LIVE_PROXY_SAMPLING_FIELDS:
                 if f in preset:
                     config[f] = preset[f]
+            # Thinking override: proxy-side and read per request, so live too.
+            carry_thinking(config, preset)
             get_engine(config, inst["model_path"]).enforce_capabilities(config, inst["model_path"])
             touched.append(inst["id"])
 

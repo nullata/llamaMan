@@ -96,15 +96,16 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 
 各ビルドは 1 つの `.strata` ファイルで、setup はその隣のファイルも読みます: PLE テーブル（`Qwen4-35B-A3B-PLE-Q4.gguf`、11.5 GB）、MTP サイドカー、Loop ファイル、トークナイザーです。**Models** カタログからビルドをダウンロードすると、これらすべてが 1 つのダウンロードとして `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に取得され（上のサイズはそれらを含みます）、llamaMan はそのフォルダーをマウントします。PLE テーブルはモデルライブラリに表示されません。フォルダーにいずれかが欠けているビルドファイルは起動時に拒否されます。クライアントは `strata/qwen4-35b-a3b-<build>` または `qwen4-35b-a3b-<build>` で指定します。
 
-- **Thinking Effort**（`strata_effort`）: off / low / high / x-high、デフォルト high。リクエストで別のレベルを指定することもできます。
+- **KV Cache**（`strata_kv`）: int8（デフォルト）、k8v4（約 23% 小さい）、q4_0（約 45% 小さい）。小さい形式では Conversation Cache 内の各会話も小さくなりますが、回答の正確さがわずかに下がります。
 - **MTP Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
 - **Loop**（`strata_loop`）: デフォルトはオフ。モデルが各単語を 2 回処理します。遅くなりますが、思考をずっと減らしてより良い回答になります。Loop がオンの間は MTP がオフになります。
 - 3 つのいずれかを変更すると setup が再実行されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
+- **Thinking**（`thinking_override`、全モデル共通の llamaMan の設定）では、このモデルのレベル（off / low / high / x-high）を選べます。変更は setup なしで次のリクエストから適用されます。以前のバージョンで保存した Thinking Effort（`strata_effort`）は Thinking のレベルとして引き継がれます。
 - **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
 - **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
 - **Unsloth の GGUF ビルド**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB、いずれも 2 シャード）は、カタログからダウンロードするか、ライブラリーから起動できます。初回起動時に setup がエンジン用に準備し、約 20-27 GB（trunk ビュー、pack、Qwen のリポジトリーから取得する MTP ドラフター）を `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に書き込むので、以降の起動ではそれを再利用します。自分のファイルは検査されるだけで、変更されません。コンテキストは最大 1M トークン。Loop はありません（そのファイルが Unsloth のリポジトリーにないため）。
 - **まだ表示されないもの:** Q8_0 の PLE テーブル。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
-- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
+- Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash と Ling-3.2-Air
