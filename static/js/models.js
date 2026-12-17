@@ -680,11 +680,8 @@ function applyPresetToLaunchForm(p) {
     rfEl.value = rf;
   }
   // Thinking override (#142): '' passes the request's own choice through.
-  const thEl = document.getElementById('f-thinking-override');
-  if (thEl) {
-    const th = (typeof p.thinking_override === 'string') ? p.thinking_override.trim().toLowerCase() : '';
-    thEl.value = ['off', 'low', 'medium', 'high'].includes(th) ? th : '';
-  }
+  // A preset from before #176 may hold Qwen4-35B-A3B's level as strata_effort.
+  setThinkingLevel(p.thinking_override || p.strata_effort);
   // Token limit overrides: null/absent means inactive, so blank the input.
   const tbEl = document.getElementById('f-thinking-budget-override');
   if (tbEl) tbEl.value = (Number.isInteger(p.thinking_budget_tokens_override) && p.thinking_budget_tokens_override > 0) ? p.thinking_budget_tokens_override : '';

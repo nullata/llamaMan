@@ -4,7 +4,8 @@
 (QWEN4_FAMILIES, with its files in strata_control/qwen4_family.py). Each
 .strata build needs files beside it - the PLE table, the MTP sidecar, the Loop
 file and the tokenizer - which llamaman downloads with the build and mounts as
-one folder (--gguf-dir). Thinking effort, MTP and Loop are setup choices."""
+one folder (--gguf-dir). KV Cache, MTP and Loop are setup choices; the thinking
+effort is llamaman's Thinking override (#176)."""
 
 import copy
 import json
@@ -14,7 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
@@ -75,6 +76,8 @@ FAKE_FAMILY = textwrap.dedent('''
         return FILES[n][0]
     def loop_ready(b, backend=None):
         return True
+    def kv_choices(b, backend=None):
+        return ["int8", "fp16", "k8v4", "fp8", "q4_0"] if b != "Ultra" else ["fp16"]
     def sources():
         return [{"kind": "http", "base": "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/resolve/main"}]
     GGUF_BUILDS = ("UD-Q4_K_XL",)
@@ -110,7 +113,8 @@ class DumpTests(unittest.TestCase):
         q4 = dump["qwen4"][FAM]
         self.assertEqual(list(q4["models"]), ["Compact", "Ultra"])        # the GGUF builds stay out
         self.assertEqual(q4["models"]["Compact"], {"ram_gb": 24, "file": "Qwen4-35B-A3B-Compact.strata",
-                                                   "bytes": 11489329152, "max_context": 524288})
+                                                   "bytes": 11489329152, "max_context": 524288,
+                                                   "kv": ["int8", "fp16", "k8v4", "fp8", "q4_0"]})
         self.assertEqual(q4["ple"]["Q4"], ["Qwen4-35B-A3B-PLE-Q4.gguf", 11520226288])
         self.assertEqual(dump["unread"], ["HY4_FAMILIES"])
 
@@ -137,6 +141,17 @@ class DumpTests(unittest.TestCase):
         families, _, _ = S.catalogue_from_dump(run_dump(family=family))
         self.assertNotIn("Qwen4-35B-A3B-Loop.safetensors", families[FAM]["companions"])
         self.assertFalse(families[FAM]["loop"])
+
+    def test_kv_formats_per_build(self):
+        families, _, _ = S.catalogue_from_dump(run_dump())
+        models = families[FAM]["models"]
+        self.assertEqual({b: m["kv"] for b, m in models.items()},       # only what llamaman offers
+                         {"Compact": ["int8", "q4_0", "k8v4"], "Ultra": [], "UD-Q4_K_XL": ["int8", "q4_0", "k8v4"]})
+
+    def test_an_image_from_before_the_kv_formats_offers_none(self):
+        family = FAKE_FAMILY.replace("def kv_choices", "def other")
+        families, _, _ = S.catalogue_from_dump(run_dump(family=family))
+        self.assertTrue(all(m["kv"] == [] for m in families[FAM]["models"].values()))
 
     def test_a_bad_entry_keeps_the_rest(self):
         dump = run_dump()
@@ -210,10 +225,13 @@ class CatalogueTests(_WithQwen4):
         m = vm[f"strata/{FAM}-Compact"]
         self.assertEqual((m["max_context"], m["parallel_max"], m["vision"]), (524288, 1, False))
         self.assertEqual(m["options"], {
-            "strata_effort": {"values": ["", "off", "low", "high", "xhigh"], "default": ""},
             "strata_mtp": {"values": ["", "auto", "on", "off"], "default": ""},
             "strata_loop": {"values": ["", "off", "on"], "default": ""}})
-        self.assertEqual(vm["strata/qwen-IQ2_XS"]["options"], {})
+        self.assertEqual((m["thinking_levels"], m["kv_choices"]),
+                         (("low", "high", "xhigh"), ["int8", "q4_0", "k8v4"]))
+        flash = vm["strata/qwen-IQ2_XS"]
+        self.assertEqual((flash["options"], flash["thinking_levels"], flash["kv_choices"]),
+                         ({}, None, ["int8", "q4_0", "k8v4"]))
 
 
 class LaunchTests(_WithQwen4):
@@ -221,40 +239,50 @@ class LaunchTests(_WithQwen4):
     def test_options(self):
         opts, err = self.eng.parse_options({"ctx_size": 524288}, COMPACT)
         self.assertIsNone(err)
-        self.assertEqual((opts["strata_effort"], opts["strata_mtp"], opts["strata_loop"]), ("", "", ""))
-        opts, _ = self.eng.parse_options({"strata_effort": "XHigh", "strata_mtp": "off", "strata_loop": "on"}, COMPACT)
-        self.assertEqual((opts["strata_effort"], opts["strata_mtp"], opts["strata_loop"]), ("xhigh", "off", "on"))
-        for body, word in (({"strata_effort": "max"}, "strata_effort"), ({"strata_mtp": "yes"}, "strata_mtp"),
+        self.assertEqual((opts["strata_kv"], opts["strata_mtp"], opts["strata_loop"]), ("", "", ""))
+        opts, _ = self.eng.parse_options({"strata_kv": "K8V4", "strata_mtp": "Off", "strata_loop": "on"}, COMPACT)
+        self.assertEqual((opts["strata_kv"], opts["strata_mtp"], opts["strata_loop"]), ("k8v4", "off", "on"))
+        for body, word in (({"strata_kv": "fp8"}, "strata_kv"), ({"strata_mtp": "yes"}, "strata_mtp"),
                            ({"strata_loop": "2"}, "strata_loop"), ({"ctx_size": 1048576}, "524288")):
             _, err = self.eng.parse_options(body, COMPACT)
             self.assertIn(word, err)
-        # other families take no Qwen4 choices
-        opts, _ = self.eng.parse_options({"strata_effort": "low"}, "/strata/qwen36-Q8_0")
-        self.assertNotIn("strata_effort", opts)
+        # a build whose engine takes none of the formats: a value left in the form is dropped
+        opts, err = self.eng.parse_options({"strata_kv": "q4_0"}, f"/strata/{FAM}-Ultra")
+        self.assertEqual((opts["strata_kv"], err), ("", None))
+        # the effort is the Thinking override's, not a setup choice
+        self.assertNotIn("strata_effort", self.eng.option_keys)
+        self.assertNotIn("strata_effort", self.eng.parse_options({"strata_effort": "low"}, COMPACT)[0])
+
+    def test_thinking_levels(self):
+        for path in (COMPACT, GGUF):
+            self.assertEqual(self.eng.thinking_levels(path), ("low", "high", "xhigh"))
+        for path in ("/strata/qwen-IQ2_XS", "/strata/qwen36-Q8_0", "/models/a.gguf", None):
+            self.assertIsNone(self.eng.thinking_levels(path))
 
     def test_environment_and_mount(self):
         d = self.folder("Qwen4-35B-A3B-Compact.strata", *COMPANIONS)
-        config = {"ctx_size": 65536, "strata_effort": "low", "strata_mtp": "on", "strata_loop": "on",
+        config = {"ctx_size": 65536, "strata_kv": "k8v4", "strata_mtp": "on", "strata_loop": "on",
                   "engine_source_path": os.path.join(d, "Qwen4-35B-A3B-Compact.strata")}
         with patch.object(self.eng, "needs_reinstall", return_value=False), \
                 patch.object(S, "_host_path_for_models_subdir", side_effect=lambda p: p):
             env = self.eng.environment(COMPACT, config)
             vols = self.eng._shard_volumes(COMPACT, config)
-        self.assertEqual({k: env[k] for k in ("FAMILY", "MODEL", "EFFORT", "MTP", "LOOP", "PLE", "PARALLEL", "GGUF_DIR")},
-                         {"FAMILY": FAM, "MODEL": "Compact", "EFFORT": "low", "MTP": "on", "LOOP": "on",
+        self.assertEqual({k: env[k] for k in ("FAMILY", "MODEL", "KV", "MTP", "LOOP", "PLE", "PARALLEL", "GGUF_DIR")},
+                         {"FAMILY": FAM, "MODEL": "Compact", "KV": "k8v4", "MTP": "on", "LOOP": "on",
                           "PLE": "q4", "PARALLEL": "1", "GGUF_DIR": S.GGUF_MOUNT})
         # the whole folder, so setup finds the PLE table and tokenizer/ beside the build
         self.assertEqual(vols, {d: {"bind": S.GGUF_MOUNT, "mode": "rw"}})
-        self.assertIn('set -- "$@" --effort "$EFFORT"', S.ENTRY_SCRIPT)
+        self.assertNotIn("EFFORT", env)
+        self.assertIn('set -- "$@" --kv "$KV"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --loop "$LOOP"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --ple "$PLE"', S.ENTRY_SCRIPT)
         self.assertIn('set -- "$@" --mtp "$MTP"', S.ENTRY_SCRIPT)
 
     def test_choices_are_part_of_the_setup(self):
         with patch.object(S.StrataEngine, "_source_identity", return_value="f"):
-            a = self.eng.setup_settings(COMPACT, {"strata_effort": "high"})
-            b = self.eng.setup_settings(COMPACT, {"strata_effort": "off"})
-            c = self.eng.setup_settings(COMPACT, {"strata_effort": "high", "strata_loop": "on"})
+            a = self.eng.setup_settings(COMPACT, {"strata_kv": "int8"})
+            b = self.eng.setup_settings(COMPACT, {"strata_kv": "q4_0"})
+            c = self.eng.setup_settings(COMPACT, {"strata_kv": "int8", "strata_loop": "on"})
             d = self.eng.setup_settings(COMPACT, {})
         self.assertNotEqual(a, b)
         self.assertNotEqual(a, c)
@@ -316,6 +344,47 @@ class GgufTests(_WithQwen4):
         self.assertEqual(vols, {work: {"bind": S.GGUF_MOUNT, "mode": "rw"},
                                 **{os.path.join(d, n): {"bind": f"{S.GGUF_MOUNT}/{n}", "mode": "rw"} for n in GGUF_SHARDS}})
         self.assertTrue(os.path.isdir(work))
+
+
+class PresetTests(_WithQwen4):
+    """Thinking Effort presets from before #176, through the API."""
+
+    def test_saving_again_moves_the_effort_to_the_override(self):
+        from flask import Flask
+        import api.presets as P
+        from core.state import instances, instances_lock
+        from core.thinking import thinking_override
+        app = Flask(__name__)
+        app.register_blueprint(P.bp)
+        storage = Mock()
+        storage.get_preset.return_value = {"engine": "strata", "strata_effort": "low"}
+        inst = {"id": "q4", "model_path": COMPACT, "status": "healthy", "port": 8000,
+                "config": {"engine": "strata", "strata_effort": "low"}}
+        with instances_lock:
+            saved = dict(instances)
+            instances.clear()
+            instances["q4"] = inst
+
+        def restore():
+            with instances_lock:
+                instances.clear()
+                instances.update(saved)
+        self.addCleanup(restore)
+        with patch("api.presets.get_storage", return_value=storage), patch("api.presets.save_state"):
+            for body, level in (({"strata_effort": "low"}, "low"), ({"thinking_override": "xhigh"}, "xhigh"),
+                                ({"thinking_override": "medium"}, "high"), ({"thinking_override": ""}, "")):
+                with self.subTest(body=body):
+                    resp = app.test_client().put("/api/presets" + COMPACT, json={
+                        "engine": "strata", "ctx_size": 4096, "strata_kv": "q4_0", **body})
+                    self.assertEqual(resp.status_code, 200, resp.json)
+                    data = storage.save_preset.call_args.args[1]
+                    self.assertEqual((data["thinking_override"], data["strata_kv"]), (level, "q4_0"))
+                    self.assertNotIn("strata_effort", data)
+                    self.assertEqual(thinking_override(inst["config"]), level)      # live
+            bad = app.test_client().put("/api/presets" + COMPACT, json={
+                "engine": "strata", "ctx_size": 4096, "thinking_override": "max"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("xhigh", bad.json["error"])
 
 
 class DownloadTests(unittest.TestCase):

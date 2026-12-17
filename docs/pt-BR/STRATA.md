@@ -97,15 +97,16 @@ O Strata roda o Qwen4-35B-A3B da Qwen em um motor próprio (`strata-q4-lite`, St
 
 Cada build é um arquivo `.strata`, e o setup também lê os arquivos ao lado dele: a tabela PLE (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11,5 GB), o sidecar MTP, o arquivo Loop e o tokenizer. Baixar um build pelo catálogo **Models** traz todos para `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` em um único download (os tamanhos acima já os incluem), e o llamaMan monta essa pasta. A tabela PLE não aparece na biblioteca de modelos. Um arquivo de build cuja pasta não tenha algum deles é recusado no lançamento. Os clientes o chamam de `strata/qwen4-35b-a3b-<build>` ou `qwen4-35b-a3b-<build>`.
 
-- **Thinking Effort** (`strata_effort`): off / low / high / x-high, padrão high. Uma requisição ainda pode pedir outro nível.
+- **KV Cache** (`strata_kv`): int8 (padrão), k8v4 (cerca de 23% menor) ou q4_0 (cerca de 45% menor). Um formato menor também reduz cada conversa no Conversation Cache, com respostas um pouco menos exatas.
 - **MTP Drafting** (`strata_mtp`): auto (o motor decide pela placa), on ou off.
 - **Loop** (`strata_loop`): desligado por padrão. O modelo passa por cada palavra duas vezes: mais lento, mas respostas melhores com muito menos raciocínio. O MTP fica desligado enquanto o Loop estiver ligado.
 - Mudar qualquer um dos três roda o setup de novo. Cada um também tem **Image default**, o padrão do formulário: o llamaMan não passa flag e o setup da imagem escolhe (os padrões citados aqui).
+- **Thinking** (`thinking_override`, a configuração do llamaMan para qualquer modelo) oferece os níveis deste modelo: off / low / high / x-high. Uma mudança vale a partir da próxima requisição, sem setup. Um Thinking Effort (`strata_effort`) salvo por uma versão anterior é mantido como nível de Thinking.
 - **Uma requisição por vez.** **Contexto:** até 512K tokens.
 - **Imagens desligadas.** O motor ainda não lê imagens com os builds `.strata`.
 - **Os builds GGUF da Unsloth** (`UD-Q4_K_XL` 36,2 GB, `UD-IQ4_XS` 32,0 GB, `UD-IQ3_XXS` 28,7 GB, os dois shards de cada) são baixados pelo catálogo ou executados pela biblioteca. No primeiro launch o setup os prepara para a engine e grava cerca de 20-27 GB (uma visão trunk, um pack e o drafter MTP, que ele baixa do repo da Qwen) em `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, então os launches seguintes os reutilizam. Seus arquivos são só verificados, nunca alterados. Contexto de até 1M tokens; sem Loop (o arquivo dele não está no repo da Unsloth).
 - **Ainda não listados:** a tabela PLE Q8_0. O log do llamaMan nomeia as famílias que uma imagem lista e o llamaMan não suporta.
-- KV Cache, Low-RAM Mode, Layer Split e Skip Rarely Used Experts não se aplicam e ficam ocultos.
+- Low-RAM Mode, Layer Split e Skip Rarely Used Experts não se aplicam e ficam ocultos.
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash e Ling-3.2-Air

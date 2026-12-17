@@ -96,15 +96,16 @@ Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 
 
 每个构建是一个 `.strata` 文件，setup 还会读取它旁边的文件：PLE 表（`Qwen4-35B-A3B-PLE-Q4.gguf`，11.5 GB）、MTP sidecar、Loop 文件和分词器。从 **Models** 目录下载一个构建，会以一次下载把它们全部取到 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`（上面的大小已包含它们），llamaMan 会挂载该文件夹。PLE 表不会出现在模型库中。文件夹中缺少其中任何一个的构建文件在启动时会被拒绝。客户端通过 `strata/qwen4-35b-a3b-<build>` 或 `qwen4-35b-a3b-<build>` 访问它。
 
-- **Thinking Effort**（`strata_effort`）：off / low / high / x-high，默认 high。请求仍可要求其他级别。
+- **KV Cache**（`strata_kv`）：int8（默认）、k8v4（约小 23%）或 q4_0（约小 45%）。较小的格式也会缩小 Conversation Cache 中的每个对话，但回答的精确度略低。
 - **MTP Drafting**（`strata_mtp`）：auto（由引擎根据显卡决定）、on 或 off。
 - **Loop**（`strata_loop`）：默认关闭。模型对每个词处理两次：更慢，但回答更好且思考少得多。Loop 开启时 MTP 关闭。
 - 修改这三项中的任何一项都会重新运行 setup。每一项还有表单默认的 **Image default**：llamaMan 不传任何参数，由镜像的 setup 决定（即这里所写的默认值）。
+- **Thinking**（`thinking_override`，llamaMan 适用于所有模型的设置）提供该模型自己的级别：off / low / high / x-high。更改从下一个请求起生效，无需 setup。旧版本保存的 Thinking Effort（`strata_effort`）会保留为 Thinking 级别。
 - **一次处理一个请求。** **上下文：**最多 512K token。
 - **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
 - **Unsloth 的 GGUF 构建**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB，均含两个分片）可从目录下载，或从模型库直接启动。首次启动时 setup 会为引擎准备它们，向 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` 写入约 20-27 GB（trunk 视图、pack，以及从 Qwen 仓库获取的 MTP 草稿层），之后的启动会复用。你自己的文件只会被校验，不会被修改。上下文最多 1M token；不支持 Loop（其文件不在 Unsloth 的仓库中）。
 - **暂未列出：**Q8_0 PLE 表。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
-- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+- Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash 和 Ling-3.2-Air

@@ -172,6 +172,7 @@ function applyEngineToLaunchForm(engine, model) {
   } else {
     if (mc) { mc.disabled = false; mc.title = ''; }
     if (ctx) ctx.removeAttribute('list');
+    refreshThinkingLevels();
   }
   if (typeof populateLaunchImageSelect === 'function') populateLaunchImageSelect();
   // Sections shared by both engines whose state depends on which one it is.
@@ -179,6 +180,37 @@ function applyEngineToLaunchForm(engine, model) {
   if (typeof updateGpuSettingsState === 'function') updateGpuSettingsState();
   if (typeof updateModelSettingsState === 'function') updateModelSettingsState();
 }
+
+// The Thinking dropdown (core/thinking.py) offers the model's own levels when
+// its catalogue entry names them (Qwen4-35B-A3B: no Medium, an X-High), else
+// the usual three. A level the model doesn't have becomes High.
+const THINKING_LEVELS = ['low', 'medium', 'high'];
+const THINKING_LABELS = { '': 'Pass through (default)', off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-High' };
+
+function setThinkingLevel(value) {
+  const sel = document.getElementById('f-thinking-override');
+  if (!sel) return;
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  sel.dataset.want = v in THINKING_LABELS ? v : '';
+  refreshThinkingLevels();
+}
+
+function refreshThinkingLevels() {
+  const sel = document.getElementById('f-thinking-override');
+  if (!sel) return;
+  const want = sel.dataset.want !== undefined ? sel.dataset.want : sel.value;
+  const values = ['', 'off', ...((launchEngine === 'strata' && launchEngineModel?.thinking_levels) || THINKING_LEVELS)];
+  // A Strata model not read from the catalogue yet: keep the wanted level as it is.
+  const pending = launchEngine === 'strata' && !launchEngineModel;
+  if (pending && !values.includes(want)) values.push(want);
+  sel.innerHTML = values.map(v => `<option value="${escHtml(v)}">${escHtml(THINKING_LABELS[v] || v)}</option>`).join('');
+  sel.value = values.includes(want) ? want : 'high';
+  if (pending) sel.dataset.want = want;
+  else delete sel.dataset.want;
+}
+
+const thinkingSelect = document.getElementById('f-thinking-override');
+if (thinkingSelect) thinkingSelect.addEventListener('change', () => { delete thinkingSelect.dataset.want; });
 
 const strataVisionSelect = document.getElementById('f-strata-vision');
 if (strataVisionSelect) strataVisionSelect.addEventListener('change', () => {
@@ -246,7 +278,8 @@ async function refreshStrataSection() {
   }
 
   // An own-path family (Qwen3.6, Inkling-2-Mini): its own context limit and requests at once;
-  // KV, low-RAM and the layer split are Flash-Next settings it doesn't use.
+  // low-RAM and the layer split are Flash-Next settings it doesn't use, and so is KV
+  // but for Qwen4-35B-A3B.
   const own = !!m.own_path;
   const dl = document.getElementById('strata-context-options');
   if (dl) {
@@ -257,14 +290,23 @@ async function refreshStrataSection() {
       dl.appendChild(opt);
     });
   }
-  ['f-strata-kv', 'f-strata-low-ram', 'f-strata-layer-split', 'f-strata-route-tail-skip'].forEach(id => {
+  // An older peer's entry has no kv_choices.
+  const kvChoices = m.kv_choices || (own ? [] : ['int8', 'q4_0', 'k8v4']);
+  const kvSel = document.getElementById('f-strata-kv');
+  const kvGroup = kvSel?.closest('.form-group');
+  if (kvGroup) {
+    kvGroup.style.display = kvChoices.length ? '' : 'none';
+    [...kvSel.options].forEach(o => { o.hidden = o.disabled = !!o.value && !kvChoices.includes(o.value); });
+    if (kvSel.selectedOptions[0]?.disabled) kvSel.value = '';
+  }
+  ['f-strata-low-ram', 'f-strata-layer-split', 'f-strata-route-tail-skip'].forEach(id => {
     const group = document.getElementById(id)?.closest('.form-group');
     if (group) group.style.display = own ? 'none' : '';
   });
   const parallelInput = document.getElementById('f-strata-parallel');
   const parallelGroup = parallelInput?.closest('.form-group');
   if (parallelGroup) parallelGroup.style.display = own && (m.parallel_max || 8) > 1 ? '' : 'none';
-  // A family's setup choices (Qwen4-35B-A3B: effort, MTP, Loop; Ling-3.2-Air:
+  // A family's setup choices (Qwen4-35B-A3B: MTP, Loop; Ling-3.2-Air:
   // thinking, MTP, memory tier): one select each, filled from the model.
   const opts = m.options || {};
   document.querySelectorAll('[data-strata-opt]').forEach(g => {
@@ -273,13 +315,14 @@ async function refreshStrataSection() {
     const sel = g.querySelector('select');
     if (!spec || !sel) return;
     const keep = sel.dataset.want !== undefined ? sel.dataset.want : sel.value;
-    const words = { '': 'Image default', off: 'Off', on: 'On', auto: 'Auto', low: 'Low', high: 'High', xhigh: 'X-High' };
+    const words = { '': 'Image default', off: 'Off', on: 'On', auto: 'Auto' };
     sel.innerHTML = spec.values.map(v => `<option value="${escHtml(v)}">${escHtml(words[v] || v)}</option>`).join('');
     sel.value = spec.values.includes(keep) ? keep : spec.default;
     delete sel.dataset.want;
   });
   // Qwen3.6: up to 8 requests at once; Inkling-2-Mini: up to 64.
   if (parallelInput) parallelInput.max = String(m.parallel_max || 8);
+  refreshThinkingLevels();
   const ctx = document.getElementById('f-ctx-size');
   if (ctx && !ctx.value) ctx.value = 32768;
 
@@ -325,7 +368,7 @@ function applyStrataPresetToLaunchForm(p) {
   const par = document.getElementById('f-strata-parallel');
   if (par) par.value = p.strata_parallel || 1;
   // Setup choices: kept as wanted values, applied when the model's options fill the selects.
-  for (const key of ['strata_effort', 'strata_mtp', 'strata_loop', 'strata_thinking', 'strata_tier']) {
+  for (const key of ['strata_mtp', 'strata_loop', 'strata_thinking', 'strata_tier']) {
     const sel = document.getElementById('f-' + key.replace(/_/g, '-'));
     if (!sel) continue;
     sel.dataset.want = p[key] || '';

@@ -63,6 +63,7 @@ import threading
 from core import runtime_settings as rs
 
 from core.engines.base import Engine
+from core.thinking import KNOWN_LEVELS, LEGACY_EFFORT_KEY
 
 # Virtual model paths. The leading slash keeps them valid preset keys
 # (api/presets._normalize_model_path) - nothing is ever read at this path.
@@ -257,6 +258,15 @@ def family_options(family: str, size: str | None = None) -> dict:
     return {k: {"values": [""] + [v for v in spec["values"] if v], "default": ""} for k, spec in opts.items()}
 
 
+def kv_choices(family: str, size: str | None = None) -> list[str]:
+    """The KV Cache formats setup takes for a model: every one on Flash-Next,
+    what the image's engine takes for a Qwen4-35B-A3B build (#176), none for
+    the other own-path families."""
+    if not is_own_path(family):
+        return [k for k in KV_CHOICES if k]
+    return list(family_sizes(family).get(size, {}).get("kv") or ())
+
+
 def download_files(family: str, size: str | None = None) -> tuple[list[str], dict]:
     """(repo paths of the companions, {file: its parts} for files held in parts)."""
     joins = FAMILIES.get(family, {}).get("joins") or {}
@@ -373,6 +383,11 @@ q4 = {}
 if getattr(s, "QWEN4_FAMILIES", None):
     from strata_control import qwen4_family as QF, qwen4_fit as QFIT
     part = lambda n: [n, QF.size_of(n)]
+    def kvs(b):                                     # the K/V cache formats the engine takes for a build
+        try:
+            return list(QF.kv_choices(b))
+        except Exception:
+            return []
     for k, f in s.QWEN4_FAMILIES.items():
         try:
             srcs = [x.get("base") for x in QF.sources() if x.get("base")]
@@ -380,7 +395,7 @@ if getattr(s, "QWEN4_FAMILIES", None):
             srcs = []
         q4[k] = {"title": f.get("title"), "name": f.get("name"), "arch": f.get("arch"), "tag": f.get("tag"), "sources": srcs,
                  "models": {b: {"ram_gb": f["models"][b]["ram_gb"], "file": QF.build_file(b), "bytes": QF.size_of(QF.build_file(b)),
-                                "max_context": QFIT.max_context_for(b)} for b in QF.BUILDS if b in f["models"]},
+                                "max_context": QFIT.max_context_for(b), "kv": kvs(b)} for b in QF.BUILDS if b in f["models"]},
                  "ple": {p: part(QF.ple_file(p)) for p in QF.PLE_KINDS}, "default_ple": QF.DEFAULT_PLE,
                  "mtp": part(QF.MTP_FILE), "loop": part(QF.LOOP_FILE),
                  "tokenizer": {"dir": QF.TOKENIZER_DIR, "files": {n: v[0] for n, v in QF.TOKENIZER_FILES.items()}},
@@ -395,7 +410,7 @@ if getattr(s, "QWEN4_FAMILIES", None):
                 gg[b] = {"ram_gb": f["models"][b]["ram_gb"], "shard1": files["shard1"][0], "shard2": files["shard2"][0],
                          "bytes": files["shard1"][1] + files["shard2"][1], "remote": QF.gguf_remote(b)["shard1"],
                          "trunk": QF.gguf_trunk_view(b),
-                         "max_context": QFIT.max_context_for(b)}
+                         "max_context": QFIT.max_context_for(b), "kv": kvs(b)}
             q4[k].update(gguf=gg, gguf_repo=QF.GGUF_REPO, gguf_revision=QF.GGUF_REVISION or "main")
         except Exception:
             pass
@@ -613,7 +628,8 @@ def _qwen4_family(key: str, f: dict, revisions: dict) -> dict | None:
         extra = sum(b for _, b in companions)
         models = {str(b): {"download_gb": round((int(m["bytes"]) + extra) / 1e9, 1),
                            "ram_gb": int(m["ram_gb"]), "file": str(m["file"]),
-                           "max_context": int(m["max_context"])}
+                           "max_context": int(m["max_context"]),
+                           "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())]}
                   for b, m in f["models"].items()}
         efforts = [str(e) for e in f["efforts"]]
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -622,7 +638,7 @@ def _qwen4_family(key: str, f: dict, revisions: dict) -> dict | None:
         logger.warning("strata: leaving out the %s family: unexpected entry", key)
         return None
     revisions.setdefault(src[0], src[1])
-    gguf = _qwen4_gguf_builds(key, f, efforts, revisions)
+    gguf = _qwen4_gguf_builds(key, f, revisions)
     models.update(gguf)
     return {
         "title": str(f.get("title") or key), "served": str(f.get("name") or key),
@@ -635,13 +651,12 @@ def _qwen4_family(key: str, f: dict, revisions: dict) -> dict | None:
         "efforts": efforts, "default_effort": str(f.get("default_effort") or efforts[-1]),
         "loop": bool(f.get("loop_ready")),
         "gguf_builds": list(gguf),
-        "options": {"strata_effort": {"values": efforts, "default": str(f.get("default_effort") or efforts[-1])},
-                    "strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"},
+        "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"},
                     "strata_loop": {"values": ["off", "on"] if f.get("loop_ready") else ["off"], "default": "off"}},
     }
 
 
-def _qwen4_gguf_builds(key: str, f: dict, efforts: list, revisions: dict) -> dict:
+def _qwen4_gguf_builds(key: str, f: dict, revisions: dict) -> dict:
     """Unsloth's Qwen4-35B-A3B GGUF builds as model entries: two shards each
     (the second holds the PLE table), from Unsloth's repo in a folder named
     after the build. Setup prepares them at install (a trunk view, a pack and
@@ -662,10 +677,10 @@ def _qwen4_gguf_builds(key: str, f: dict, efforts: list, revisions: dict) -> dic
             out[b] = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
                       "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
                       "max_context": int(m["max_context"]), "companions": [], "prep": True,
+                      "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())],
                       # what setup writes beside the shards: kept out of the library
                       "prepared": [str(m["trunk"])] if m.get("trunk") else [],
-                      "options": {"strata_effort": {"values": efforts, "default": str(f.get("default_effort") or efforts[-1])},
-                                  "strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+                      "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
         except (KeyError, TypeError, ValueError, AttributeError):
             logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
     if out:
@@ -737,8 +752,8 @@ def catalogue_source() -> dict:
 # Bumped when _DUMP_SCRIPT prints more, so a cached dump of the same image is
 # read again (2: per-model vision / experimental / file / shards; 3: 0.2.x
 # images, packs and single-file families left out; 4: own-path families;
-# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables).
-_DUMP_VERSION = 8
+# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats).
+_DUMP_VERSION = 9
 
 
 def _cache_key(image_id: str) -> str:
@@ -851,9 +866,9 @@ CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288)
 # Qwen4-35B-A3B's draft layer (setup.py --mtp): auto lets the engine decide.
 QWEN4_MTP_CHOICES = ("auto", "on", "off")
 # A family's setup choices (family_options) and the ENTRY_SCRIPT variable each
-# is passed in: Qwen4-35B-A3B's effort, MTP and Loop; Ling-3.2-Air's thinking,
-# MTP and memory tier.
-OPTION_ENV = {"strata_effort": "EFFORT", "strata_mtp": "MTP", "strata_loop": "LOOP",
+# is passed in: Qwen4-35B-A3B's MTP and Loop; Ling-3.2-Air's thinking, MTP and
+# memory tier. Qwen4's thinking effort is the Thinking override's (#176).
+OPTION_ENV = {"strata_mtp": "MTP", "strata_loop": "LOOP",
               "strata_thinking": "THINKING", "strata_tier": "TIER"}
 VISION_CHOICES = ("no", "yes", "cpu")
 KV_CHOICES = ("", "int8", "q4_0", "k8v4")
@@ -1320,7 +1335,8 @@ if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
   # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
   if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
   # Each family choice is passed only when one is picked (unset: the image's default).
-  # Qwen4-35B-A3B: thinking effort, Loop, and the PLE table a .strata build reads
+  # Qwen4-35B-A3B: Loop, the PLE table a .strata build reads, and the effort of an
+  # instance from before it became llamaMan's Thinking override (_option_env)
   if [ -n "${EFFORT:-}" ]; then set -- "$@" --effort "$EFFORT"; fi
   if [ -n "${LOOP:-}" ]; then set -- "$@" --loop "$LOOP"; fi
   if [ -n "${PLE:-}" ]; then set -- "$@" --ple "$PLE"; fi
@@ -1392,7 +1408,7 @@ class StrataEngine(Engine):
     }
     option_keys = ("strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
                    "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
-                   "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
+                   "strata_route_tail_skip", "strata_mtp", "strata_loop",
                    "strata_thinking", "strata_tier", "strata_conv_cache_mib", "strata_conv_cache_slots")
     launch_fields = frozenset({
         "ctx_size", "memory_limit", "gpu_devices", "image",
@@ -1410,9 +1426,16 @@ class StrataEngine(Engine):
         "pdf_input_enabled", "pdf_extract_text_first", "pdf_dpi", "pdf_max_pages",
         "strata_vision", "strata_kv", "strata_low_ram", "strata_layer_split",
         "strata_watchdog_s", "strata_watchdog_io_s", "strata_parallel",
-        "strata_route_tail_skip", "strata_effort", "strata_mtp", "strata_loop",
+        "strata_route_tail_skip", "strata_mtp", "strata_loop",
         "strata_thinking", "strata_tier", "strata_conv_cache_mib", "strata_conv_cache_slots",
     })
+
+    def thinking_levels(self, model_path: str | None) -> tuple | None:
+        # Qwen4-35B-A3B has no medium and an xhigh (qwen4_family.EFFORTS).
+        parsed = parse_model_path(model_path)
+        if not parsed or not is_qwen4(parsed[0]):
+            return None
+        return tuple(e for e in FAMILIES[parsed[0]].get("efforts") or () if e in KNOWN_LEVELS) or None
 
     def max_concurrency_for(self, config: dict, model_path: str | None = None) -> int:
         # One request at a time, except an own-path family with strata_parallel
@@ -1472,6 +1495,9 @@ class StrataEngine(Engine):
                 "download": self._download_summary(m["family"], m["size"]),
                 # The setup choices the launch form shows for this family.
                 "options": family_options(m["family"], m["size"]),
+                "kv_choices": kv_choices(m["family"], m["size"]),
+                # The Thinking levels of a family with its own (None: the usual).
+                "thinking_levels": self.thinking_levels(m["path"]),
             })
         return out
 
@@ -1642,9 +1668,10 @@ class StrataEngine(Engine):
 
     def _parse_own_path_options(self, body: dict, family: str, size: str, vision: str,
                                 parallel_raw: str) -> tuple[dict, str | None]:
-        """An own-path family's options. KV, low-RAM and the layer split are
-        Flash-Next settings (setup warns and ignores them): kept at their defaults
-        so a value left in a form can't cost a pointless setup pass."""
+        """An own-path family's options. Low-RAM, the layer split and (but for
+        Qwen4-35B-A3B) KV are Flash-Next settings (setup warns and ignores them):
+        kept at their defaults so a value left in a form can't cost a pointless
+        setup pass."""
         title = FAMILIES[family]["title"]
         par_max, ctx_max = family_parallel_max(family), family_max_context(family, size)
         if not parallel_raw.isdigit() or not 1 <= int(parallel_raw or 0) <= par_max:
@@ -1661,7 +1688,12 @@ class StrataEngine(Engine):
         runtime, err = self._parse_runtime_options(body)
         if err:
             return {}, err
-        out = {"strata_vision": vision, "strata_kv": "", "strata_low_ram": "auto",
+        kv, formats = "", kv_choices(family, size)
+        if formats:
+            kv = str(body.get("strata_kv") or "").strip().lower()
+            if kv and kv not in formats:
+                return {}, f"strata_kv must be one of {', '.join(formats)} (or empty for Strata's default)"
+        out = {"strata_vision": vision, "strata_kv": kv, "strata_low_ram": "auto",
                "strata_layer_split": "", "strata_parallel": int(parallel_raw), **runtime}
         for key, spec in family_options(family, size).items():
             raw = str(body.get(key) or spec["default"]).strip()
@@ -1750,6 +1782,12 @@ class StrataEngine(Engine):
             value = next((v for v in spec["values"] if v.lower() == raw), spec["default"])
             if value:                               # "": the image's own default, no flag
                 env[OPTION_ENV[key]] = value
+        # An instance set up with a Thinking Effort, before #176: kept for as long
+        # as its config is, so a wake finds the setup it left and the record says
+        # what is on the volume. A new launch has no such key.
+        effort = str(config.get(LEGACY_EFFORT_KEY) or "").lower()
+        if is_qwen4(family) and effort in (FAMILIES[family].get("efforts") or ()):
+            env["EFFORT"] = effort
         # The PLE table a .strata build reads (a GGUF build's second shard holds it).
         if is_qwen4(family) and family_sizes(family).get(size, {}).get("format") != "gguf":
             env["PLE"] = FAMILIES[family]["ple"]

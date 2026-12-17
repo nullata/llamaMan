@@ -13,35 +13,66 @@ Request shapes, per API:
   `chat_template_kwargs.enable_thinking` (Qwen3 style templates, Strata).
 - Anthropic messages (Strata only): `thinking: {type: disabled}` and
   `output_config.effort`.
+- OpenAI responses (Strata only): `reasoning.effort`.
 - Ollama: the request's own `think` (false, true or a level), translated to
   the OpenAI fields before the override looks at them.
 """
 
 THINKING_OVERRIDE_KEY = "thinking_override"
-THINKING_KEYS = (THINKING_OVERRIDE_KEY,)
 THINKING_LEVELS = ("low", "medium", "high")
-THINKING_VALUES = ("", "off", *THINKING_LEVELS)   # "" = pass through
+# Every level some model has: one with its own (Engine.thinking_levels) may
+# take xhigh, or no medium.
+KNOWN_LEVELS = (*THINKING_LEVELS, "xhigh")
+THINKING_VALUES = ("", "off", *KNOWN_LEVELS)   # "" = pass through
+# Qwen4-35B-A3B's Thinking Effort, until #176 a Strata setup choice of its
+# own. Presets and instances saved with one keep their level through
+# thinking_override(); saving a preset again writes it as the override.
+LEGACY_EFFORT_KEY = "strata_effort"
 
 # Chat routes only: a raw-prompt completion has no chat template to read them.
 THINKING_OPENAI_PATHS = frozenset({"/v1/chat/completions", "/chat/completions"})
 THINKING_ANTHROPIC_PATHS = frozenset({"/v1/messages"})
-THINKING_PATHS = THINKING_OPENAI_PATHS | THINKING_ANTHROPIC_PATHS
+THINKING_RESPONSES_PATHS = frozenset({"/v1/responses"})
+THINKING_PATHS = THINKING_OPENAI_PATHS | THINKING_ANTHROPIC_PATHS | THINKING_RESPONSES_PATHS
 
 _OPENAI_CTK_CHOICES = ("enable_thinking", "reasoning_effort", "thinking")
 _OPENAI_BUDGET_KEYS = ("reasoning_budget_tokens", "thinking_budget_tokens")
 
 
-def parse_thinking_config(body: dict) -> tuple[dict, str | None]:
-    value = body.get(THINKING_OVERRIDE_KEY, "")
+def parse_thinking_config(body: dict, levels: tuple | None = None) -> tuple[dict, str | None]:
+    """`levels`: the model's own levels (Engine.thinking_levels), None for the
+    usual three. Only a model with its own had a Thinking Effort to carry over."""
+    key = THINKING_OVERRIDE_KEY
+    if levels and not body.get(key) and body.get(LEGACY_EFFORT_KEY):
+        key = LEGACY_EFFORT_KEY
+    value = body.get(key, "")
     value = (value or "").strip().lower() if isinstance(value, str) else value
-    if value not in THINKING_VALUES:
-        return {}, f"{THINKING_OVERRIDE_KEY} must be one of: off, low, medium, high (or empty to pass through)"
+    if value == "medium" and levels and "medium" not in levels:
+        value = "high"                      # what Strata runs it as
+    allowed = ("off", *(levels or THINKING_LEVELS))
+    if value not in ("", *allowed):
+        return {}, f"{key} must be one of: {', '.join(allowed)} (or empty to pass through)"
     return {THINKING_OVERRIDE_KEY: value}, None
 
 
 def thinking_override(config: dict | None) -> str:
-    value = (config or {}).get(THINKING_OVERRIDE_KEY) or ""
+    config = config or {}
+    value = config.get(THINKING_OVERRIDE_KEY) or config.get(LEGACY_EFFORT_KEY) or ""
     return value if value in THINKING_VALUES else ""
+
+
+def carry_thinking(config: dict, preset: dict) -> None:
+    """Put a preset's thinking level into an instance config, in place. Both
+    keys go together, so a level the preset no longer has can't come back
+    from the config's old Thinking Effort."""
+    keys = (THINKING_OVERRIDE_KEY, LEGACY_EFFORT_KEY)
+    if not any(k in preset for k in keys):
+        return
+    for k in keys:
+        if k in preset:
+            config[k] = preset[k]
+        else:
+            config.pop(k, None)
 
 
 def _ctk(body: dict) -> dict:
@@ -94,12 +125,23 @@ def apply_anthropic_thinking(body: dict, config: dict | None) -> dict:
     return updated
 
 
+def apply_responses_thinking(body: dict, config: dict | None) -> dict:
+    level = thinking_override(config)
+    reasoning = body.get("reasoning")
+    if not level or (reasoning is not None and not isinstance(reasoning, dict)) \
+            or (reasoning or {}).get("effort") is not None:
+        return body
+    return {**body, "reasoning": {**(reasoning or {}), "effort": "none" if level == "off" else level}}
+
+
 def apply_thinking_for_path(body: dict, path: str, config: dict | None) -> dict:
     """The override for a request to `path` on an instance's own port."""
     if path in THINKING_OPENAI_PATHS:
         return apply_openai_thinking(body, config)
     if path in THINKING_ANTHROPIC_PATHS:
         return apply_anthropic_thinking(body, config)
+    if path in THINKING_RESPONSES_PATHS and (config or {}).get("engine") == "strata":
+        return apply_responses_thinking(body, config)
     return body
 
 

@@ -103,6 +103,25 @@ class StrataBuildWakeTests(_WakeCase):
     def compact_folder(self):
         return self.folder("Qwen4-35B-A3B-Compact.strata", *Q.COMPANIONS)
 
+    def test_kv_changed_while_asleep_sets_up_again(self):
+        d = self.compact_folder()
+        self.sleeping(COMPACT, {"strata_kv": "",
+                                "engine_source_path": os.path.join(d, "Qwen4-35B-A3B-Compact.strata")})
+        self.preset = {"strata_kv": "q4_0"}
+        env = self.wake()["environment"]
+        self.assertEqual((env["KV"], env.get("REINSTALL")), ("q4_0", "1"))
+
+    def test_thinking_changed_while_asleep_needs_no_setup(self):
+        d = self.compact_folder()
+        self.sleeping(COMPACT, {"thinking_override": "low",
+                                "engine_source_path": os.path.join(d, "Qwen4-35B-A3B-Compact.strata")})
+        self.preset = {"thinking_override": "xhigh"}
+        env = self.wake()["environment"]
+        self.assertFalse({"REINSTALL", "EFFORT"} & set(env))
+        self.assertEqual(instances["w1"]["config"]["thinking_override"], "xhigh")
+
+    # strata_effort: instances and presets from before #176. The setup on the
+    # volume has that effort, so a wake with it unchanged must not set up again.
     def test_wake_starts_the_same_setup_without_reinstalling(self):
         d = self.compact_folder()
         self.sleeping(COMPACT, {"strata_effort": "low", "strata_mtp": "on", "strata_loop": "off",
