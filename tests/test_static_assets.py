@@ -28,8 +28,9 @@ class FontAwesomePurgeTests(unittest.TestCase):
                 "decision, not a silent commit")
 
     def test_all_css_url_refs_exist(self):
-        css = open(os.path.join(FA, "css", "all.min.css"),
-                   encoding="utf-8").read()
+        with open(os.path.join(FA, "css", "all.min.css"),
+             encoding="utf-8") as f:
+            css = f.read()
         refs = set(re.findall(r'url\((?:"|\'|)([^)"\']+)', css))
         self.assertTrue(refs, "all.min.css has no url() refs?")
         for ref in refs:
@@ -39,7 +40,8 @@ class FontAwesomePurgeTests(unittest.TestCase):
 
     def test_pages_still_load_the_one_css_they_need(self):
         for page in ("templates/index.html", "templates/login.html"):
-            html = open(os.path.join(ROOT, page), encoding="utf-8").read()
+            with open(os.path.join(ROOT, page), encoding="utf-8") as f:
+                html = f.read()
             self.assertIn("fontawesome-free-7.1.0-web/css/all.min.css", html)
             for d in DELETED_DIRS:
                 self.assertNotIn(f"fontawesome-free-7.1.0-web/{d}/", html)

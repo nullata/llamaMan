@@ -13,8 +13,11 @@
   2.1.9 → 2.1.10, idna 3.20 → 3.21, nvidia-ml-py 13.615.71 →
   13.620.70. All other packages are exactly the versions the previous
   image already ran. PDF handling and Docker control are covered by
-  the test suite (1733 green against the new pins).
+  the test suite (1736 green against the new pins).
+- The Docker image and checkout are much smaller: 5,536 unreferenced
+  vendored icon files were removed.
 - No storage-format or migration changes. No API or settings changes.
+
 
 
 ## [2.4.9.1] - 2026-12-17
