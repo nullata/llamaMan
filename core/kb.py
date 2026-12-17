@@ -13,7 +13,6 @@ in kb_meta on the first successful embed; a later instance with different
 dims refuses to search/ingest until an explicit re-embed.
 """
 
-import hashlib
 import threading
 import time
 
@@ -464,13 +463,8 @@ def _resolve_embed_target():
     if wanted_model:
         sticky_node_id, sticky_config = _read_sticky()
         if sticky_node_id and sticky_config:
-            try:
-                nodes  # noqa: reuse from above if defined
-            except NameError:
-                try:
-                    nodes = get_storage().list_nodes()
-                except Exception:
-                    nodes = []
+            # `nodes` is always defined here: the peer-search block above
+            # runs under the same `if wanted_model:` guard.
             target_node = _find_sticky_node(nodes, sticky_node_id)
             if target_node is not None and _check_autolaunch_budget(wanted_model):
                 try:

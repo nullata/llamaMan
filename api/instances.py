@@ -1,6 +1,5 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
-import json
 import os
 import threading
 import time
@@ -12,7 +11,6 @@ from flask import Blueprint, Response, jsonify, request
 from config import (
     INTERNAL_PORT_RANGE_END,
     INTERNAL_PORT_RANGE_START,
-    LLAMA_CONTAINER_PORT,
     LLAMA_CONTAINER_PREFIX,
     LOGS_DIR,
     PORT_RANGE_END,
@@ -23,8 +21,8 @@ from core import runtime_settings as rs
 from core.gpu import get_vendor
 from core.helpers import (
     build_llama_cmd, ensure_docker_network, find_available_port,
-    get_docker_client, is_container_running, is_port_available,
-    excluded_from_max_models, kill_instance_process, normalize_flash_attn,
+    get_docker_client, is_port_available,
+    excluded_from_max_models, normalize_flash_attn,
     normalize_kv_unified, normalize_load_mode, normalize_reasoning_format,
     public_dict, read_log_file, resolve_llama_endpoint, stop_container,
     stream_log_file,
@@ -51,10 +49,6 @@ from proxy import (
 from storage import get_storage
 
 bp = Blueprint("instances", __name__)
-
-# Fixed port llama-server listens on inside every container.
-LLAMA_CONTAINER_PORT = 8080
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1406,7 +1400,6 @@ def release_instance_reservations(inst_id: str) -> None:
 def api_container_stats():
     """Return CPU% and memory usage for all healthy/starting containers in parallel."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    import docker as docker_sdk
 
     with instances_lock:
         targets = {

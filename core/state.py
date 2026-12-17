@@ -3,14 +3,12 @@
 import json
 import threading
 import time
-import uuid
-from pathlib import Path
 
 import os
 
-from config import LLAMA_CONTAINER_PREFIX, LOGS_DIR, logger
+from config import LOGS_DIR, logger
 from core.helpers import (
-    excluded_from_max_models, get_docker_client, is_container_running, resolve_llama_endpoint,
+    excluded_from_max_models, is_container_running, resolve_llama_endpoint,
     start_container_log_relay, stop_container,
 )
 from core.thinking import carry_thinking

@@ -669,7 +669,8 @@ def _qwen4_gguf_builds(key: str, f: dict, revisions: dict) -> dict:
     for b, m in (f.get("gguf") or {}).items():
         try:
             b = str(b)
-            shard1, shard2 = str(m["shard1"]), str(m["shard2"])
+            shard1 = str(m["shard1"])
+            str(m["shard2"])  # presence check: a missing shard2 excludes the build (KeyError below)
             pattern = shard1.replace("-00001-of-00002.gguf", "-0000{i}-of-00002.gguf")
             ok = (repo and "{i}" in pattern and "/" not in shard1 and str(m["remote"]) == f"{b}/{shard1}")
             if not ok:

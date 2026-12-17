@@ -257,7 +257,6 @@ class ZeroTouch(unittest.TestCase):
             self.assertIn(r.status_code, (200, 503), f"{path} -> {r.status_code}")
 
     def test_mcp_endpoint_404_when_disabled(self):
-        import api.auth as auth_module
         funcs = self.app.before_request_funcs
         self.app.before_request_funcs = {}
         try:
