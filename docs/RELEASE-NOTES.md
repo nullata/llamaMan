@@ -1,3 +1,22 @@
+## [2.4.9.2] - 2026-12-17
+
+### Changed
+- **Reproducible builds.** Every Python dependency is now pinned to an
+  exact version with a checksum, so the image you get is exactly what
+  was tested. Until now the published image could carry different
+  dependency versions than the tests ran against. #180
+- **Dependency updates arrive by pull request** instead of silently on
+  rebuild. #180
+
+### Notes
+- This release's dependencies moved: pypdf 7.2.0 → 7.3.1, SQLAlchemy
+  2.1.9 → 2.1.10, idna 3.20 → 3.21, nvidia-ml-py 13.615.71 →
+  13.620.70. All other packages are exactly the versions the previous
+  image already ran. PDF handling and Docker control are covered by
+  the test suite (1733 green against the new pins).
+- No storage-format or migration changes. No API or settings changes.
+
+
 ## [2.4.9.1] - 2026-12-17
 
 ### Added

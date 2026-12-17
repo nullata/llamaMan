@@ -629,7 +629,6 @@ def _ensure_model_running(
     """
     from api.instances import (
         launch_instance, launch_kwargs_from_config, relaunch_inactive_instance,
-        wait_for_healthy,
     )
 
     # Alias shortcut: when a running instance opted into share_queue_group

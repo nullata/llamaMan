@@ -134,7 +134,7 @@ class CatalogueTests(unittest.TestCase):
 
     def test_ids_with_a_dashed_family(self):
         self.assertEqual(S.parse_model_path(SQ20), (FAM, "SQ-20"))
-        self.assertEqual(S.parse_model_path(f"strata/INKLING-2-MINI-ud-q4_k_xl"), (FAM, "UD-Q4_K_XL"))
+        self.assertEqual(S.parse_model_path("strata/INKLING-2-MINI-ud-q4_k_xl"), (FAM, "UD-Q4_K_XL"))
         for bad in (f"/strata/{FAM}", f"/strata/{FAM}-SQ-99", "/strata/inkling-SQ-20"):
             self.assertIsNone(S.parse_model_path(bad), bad)
         self.assertEqual(S.parse_model_path("/strata/qwen36-Q8_0"), ("qwen36", "Q8_0"))

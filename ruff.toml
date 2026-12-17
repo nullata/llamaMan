@@ -1,0 +1,9 @@
+# Minimal gate: correctness-flavoured pyflakes checks (F: unused imports/
+# names/locals, undefined names, f-string mistakes), bare excepts (E722),
+# and syntax (E9). E402 is deliberately off: tests legitimately set env
+# vars before importing app modules, and the codebase's function-local
+# imports are idiomatic here.
+target-version = "py312"
+
+[lint]
+select = ["F", "E722", "E9"]
