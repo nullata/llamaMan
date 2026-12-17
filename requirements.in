@@ -1,0 +1,20 @@
+# Direct dependencies. requirements.txt is the compiled, hash-pinned lock.
+# Regenerate it exactly as it stands with the command in requirements.txt's
+# own header (it pins --exclude-newer to keep this lock reproducible); drop
+# that flag for a fresh resolve.
+flask
+requests
+psutil
+gunicorn
+sqlalchemy
+pymysql
+docker
+# NVIDIA NVML bindings for the "cuda" GPU path (vendor auto-detect + VRAM /
+# util / temperature readouts). NVIDIA's official package is `nvidia-ml-py`;
+# the older `pynvml` PyPI project is a thin re-export that self-deprecates
+# at import time (issue #57). Both still expose `import pynvml`, so no code
+# change was needed on the swap - only the dependency name.
+nvidia-ml-py
+pdf2image
+pypdf
+Pillow
