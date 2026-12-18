@@ -5,6 +5,7 @@ import re
 import shutil
 import struct
 import threading
+import time
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request
@@ -60,6 +61,81 @@ def _dir_size(path: Path) -> int:
 
 PLE_TENSOR = "per_layer_token_embd.weight"
 _ple_cache: dict[str, tuple[float, int, bool]] = {}
+
+
+# ---------------------------------------------------------------------------
+# Library scan cache (#181)
+#
+# api/llamaman's _library() feeds every inference request's model lookup
+# (_find_model_by_name, local_has_model, /api/tags, /v1/models, /api/show,
+# /api/ps). discover_models walks the whole MODELS_DIR three times (config.json
+# / *.gguf / *.strata) plus a full stat walk per HF folder - a syscall storm
+# per chat request on a big library. The result is cached briefly and
+# invalidated explicitly whenever the app itself changes MODELS_DIR.
+#
+# Lives here, next to discover_models, so core/ (monitoring, archive) can
+# invalidate without importing api.llamaman.
+# ---------------------------------------------------------------------------
+
+LIBRARY_CACHE_TTL = 3.0
+
+# One tuple: (monotonic_at, key, gen, models). Single reference swap so a
+# reader can never pair a fresh timestamp with a stale list.
+_library_cache: tuple | None = None
+_library_cache_lock = threading.Lock()
+_library_cache_gen = 0
+
+
+def invalidate_library_cache() -> None:
+    """Drop the cached library scan. Called by the app right after it changes
+    MODELS_DIR itself (delete, download exit, archive move) so its own writes
+    are visible immediately; out-of-band changes (rsync, external rm, NFS
+    between nodes) age out with the TTL."""
+    global _library_cache, _library_cache_gen
+    with _library_cache_lock:
+        _library_cache_gen += 1
+        _library_cache = None
+
+
+def library_cache_reset_count() -> int:
+    """Invalidations so far - for tests asserting the generation guard."""
+    with _library_cache_lock:
+        return _library_cache_gen
+
+
+def cached_library(models_dir: str, scan, ttl: float | None = None) -> list[dict]:
+    """`scan(models_dir)` with a short-TTL cache. `ttl` defaults to
+    LIBRARY_CACHE_TTL, read at call time so tests can retune the constant.
+
+    The cache is keyed on `models_dir` AND the scan function itself
+    (compared by identity), so a caller that patches its own discover_models
+    - tests, and api.llamaman's module global - misses automatically instead
+    of getting another caller's list. Entries are copied on the way out:
+    discover_models has always returned fresh dicts, and nothing today mutates
+    them, but a shared cached dict would let one request's edit leak into
+    others for the rest of the TTL.
+
+    The scan runs outside the lock (it is the slow part; two concurrent
+    misses may both scan, which is harmless). A generation counter closes the
+    lost-invalidation race: if invalidate_library_cache() lands while this
+    scan is running, the result predates the change and is not stored.
+    """
+    global _library_cache
+    if ttl is None:
+        ttl = LIBRARY_CACHE_TTL
+    with _library_cache_lock:
+        hit = _library_cache
+        gen = _library_cache_gen
+    if (hit is not None and hit[1][0] == models_dir and hit[1][1] is scan
+            and time.monotonic() - hit[0] < ttl):
+        return [dict(m) for m in hit[3]]
+
+    models = scan(models_dir)
+
+    with _library_cache_lock:
+        if _library_cache_gen == gen:
+            _library_cache = (time.monotonic(), (models_dir, scan), gen, models)
+    return [dict(m) for m in models]
 
 
 def is_ple_table(path: str) -> bool:
@@ -655,6 +731,7 @@ def api_models_delete():
     from config import logger
     remove_model_sources_for_path(resolved)
     forget_pairings(resolved)
+    invalidate_library_cache()
     logger.info("Deleted model: %s", resolved)
     from core.strata_cleanup import cleanup_after_delete
     started = cleanup_after_delete(strata_tags)

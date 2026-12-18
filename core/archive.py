@@ -294,7 +294,15 @@ def _worker() -> None:
 
 def _publish_models() -> None:
     """Peers read this node's models from its cluster snapshot: republish now
-    so a finished move shows on them without waiting for the cache to expire."""
+    so a finished move shows on them without waiting for the cache to expire.
+    Locally, drop the request path's library cache too (#181): the job's
+    finally runs for moves out to archive and restores back, so one hook
+    covers both directions."""
+    try:
+        from api.models import invalidate_library_cache
+        invalidate_library_cache()
+    except Exception as e:
+        logger.warning("archive: library-cache invalidation failed: %s", e)
     try:
         from api.cluster import refresh_local_models_snapshot
         refresh_local_models_snapshot()

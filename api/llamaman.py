@@ -41,6 +41,7 @@ from core.token_limits import (
 )
 from core.request_log import record_request, finalize_async, SSEAccumulator
 from api.models import (
+    cached_library,
     detect_quant,
     discover_models,
     estimate_model_vram,
@@ -86,9 +87,14 @@ def _stamp_serving_node(resp):
 
 
 def _library() -> list[dict]:
-    """The model files on disk (see api.models.list_models). Goes through
-    this module's discover_models so tests patching it keep control."""
-    return discover_models(MODELS_DIR)
+    """The model files on disk (see api.models.list_models), briefly cached
+    (#181): this feeds every request path's model lookup, and a full
+    discover_models walk per chat request is a syscall storm on a big library.
+    Goes through this module's discover_models so tests patching it keep
+    control - the cache is keyed on that function's identity, so a patched
+    scan misses the cache automatically. See api.models.cached_library for
+    the TTL, invalidation and race story."""
+    return cached_library(MODELS_DIR, discover_models)
 
 
 def _advertised_library() -> list[dict]:
@@ -173,11 +179,12 @@ def _resolve_group_to_local_model(name: str) -> dict | None:
             return None  # peer-only group; no local file to read metadata from
         # Prefer the exact discover_models entry (carries `type`, `quant`, etc.)
         # so downstream helpers see the same shape they get from _find_model_by_name.
+        # Through _library() (#181): same list the request paths already paid for.
         try:
             real = os.path.realpath(path)
         except OSError:
             real = path
-        for m in discover_models(MODELS_DIR):
+        for m in _library():
             mp = m.get("path")
             if not mp:
                 continue
@@ -649,6 +656,20 @@ def _ensure_model_running(
     # 500s here: an alias usually names no file, and one that does by substring
     # would wake that unrelated file instead. Only a partial alias gives way, and
     # only to a file with exactly that name.
+    # The library scan is lazy and shared (#181): an aliased name that isn't
+    # healthy used to scan the whole MODELS_DIR twice in one request
+    # (alias branch, then again below). A healthy aliased match still skips it
+    # entirely, as before.
+    model: dict | None = None
+    model_resolved = False
+
+    def _model_once() -> dict | None:
+        nonlocal model, model_resolved
+        if not model_resolved:
+            model = _find_model_by_name(model_name)
+            model_resolved = True
+        return model
+
     from core.model_alias import resolve_to_path
     if not resolve_to_path(model_name):
         aliased = _find_running_instance_by_alias(model_name)
@@ -656,14 +677,14 @@ def _ensure_model_running(
             return aliased, None
         if aliased:
             if _alias_of(aliased) == _alias_request(model_name) \
-                    or not _names_file_exactly(_find_model_by_name(model_name), model_name):
+                    or not _names_file_exactly(_model_once(), model_name):
                 return _serve_alias_member(model_name)
         else:
-            stopped_err = _stopped_alias_error(model_name, _find_model_by_name(model_name))
+            stopped_err = _stopped_alias_error(model_name, _model_once())
             if stopped_err:
                 return None, stopped_err
 
-    model = _find_model_by_name(model_name)
+    model = _model_once()
     # A group other nodes serve, none of which took this: say so, rather than
     # "not found", or launching a local file the name merely substring-matches.
     if not _names_file_exactly(model, model_name):

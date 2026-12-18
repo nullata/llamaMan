@@ -282,6 +282,11 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
 
         if exit_code == 0:
             err = _finish_model_update(dl)
+            # The download (or update swap) landed files in MODELS_DIR: drop
+            # the request path's library cache so the new bytes are visible
+            # now, not after the TTL (#181).
+            from api.models import invalidate_library_cache
+            invalidate_library_cache()
             if err:
                 dl["status"] = "failed"
                 dl["error"] = err
