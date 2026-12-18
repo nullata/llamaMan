@@ -181,7 +181,6 @@ class NameResolutionTests(unittest.TestCase):
             with strata_on(), \
                  patch("api.llamaman.discover_models", return_value=[dict(SHARD)]), \
                  patch("api.llamaman.get_storage", return_value=storage), \
-                 patch("api.llamaman.find_available_port", return_value=8003), \
                  patch("api.instances.launch_instance", return_value=(launched, None)) as launch:
                 inst, err = llamaman._ensure_model_running(name)
         finally:

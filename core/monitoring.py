@@ -13,7 +13,7 @@ from core.helpers import is_container_running, kill_instance_process, stop_conta
 from core.state import (
     instances, instances_lock,
     downloads, downloads_lock,
-    save_state,
+    save_state, _claim_is_pending,
 )
 from proxy import idle_proxies, idle_proxies_lock, cleanup_orphan_idle_proxies, drain_gate, inflight_count
 
@@ -134,7 +134,14 @@ def _run_cleanup() -> None:
 
 
 def _is_container_dead(inst: dict) -> bool:
-    """Return True if the instance's backing container is no longer running."""
+    """Return True if the instance's backing container is no longer running.
+
+    A start-claim record (#179) has no container by design until its pull
+    finishes - that is not a crash, so it reads alive until the claim
+    deadline expires (the backstop for a claim stranded by a hard crash).
+    """
+    if _claim_is_pending(inst):
+        return False
     container_id = inst.get("container_id")
     if not container_id:
         return True
@@ -530,6 +537,11 @@ def _background_poller():
                 # detection so we don't race the worker or spuriously bump the
                 # crash counter.
                 if inst is None or inst["status"] in ("stopped", "sleeping", "stopping"):
+                    continue
+                # A start-claim in progress (#179): its missing container is
+                # expected, not a crash. Skip the whole pass (death check and
+                # health probe) until the claim's deadline expires.
+                if _claim_is_pending(inst):
                     continue
                 container_id = inst.get("container_id")
                 server_host = inst.get("_server_host", "localhost")

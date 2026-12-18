@@ -21,7 +21,6 @@ from core import runtime_settings as rs
 from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
-    find_available_port,
     is_container_running, is_later_split_part,
     model_name_from_path,
     request_local_worker,
@@ -50,7 +49,7 @@ from api.models import (
     model_decision_type,
 )
 from storage import get_storage
-from core.state import instances, instances_lock, update_instance_stats
+from core.state import instances, instances_lock, update_instance_stats, _claim_is_pending
 from proxy import get_gate, track_inflight
 
 bp = Blueprint("llamaman", __name__)
@@ -513,6 +512,7 @@ def _get_llamaman_managed_instances() -> list[dict]:
             if inst.get("_llamaman_managed")
             and inst["status"] not in ("stopped",)
             and not excluded_from_max_models(inst.get("config"))
+            and not _claim_is_pending(inst)   # a pending claim is never a victim (#179)
         ]
     managed.sort(key=lambda i: i.get("_last_request_at", i["started_at"]))
     return managed
@@ -525,6 +525,7 @@ def _get_all_evictable_instances() -> list[dict]:
             inst for inst in instances.values()
             if inst["status"] not in ("stopped",)
             and not excluded_from_max_models(inst.get("config"))
+            and not _claim_is_pending(inst)   # a pending claim is never a victim (#179)
         ]
     all_insts.sort(key=lambda i: i.get("_last_request_at", i["started_at"]))
     return all_insts
@@ -748,15 +749,13 @@ def _ensure_model_running(
             from api.instances import wake_failed_message
             return None, ModelUnavailable("wake_failed", wake_failed_message(existing["id"]))
 
-        port = find_available_port()
-        if port is None:
-            return None, "no ports available"
-
         from core.engines import get_engine
         engine = get_engine(preset, model["path"])
         inst, err = launch_instance(
             model_path=model["path"],
-            port=port,
+            # port=None: pick it under the claim lock inside launch_instance,
+            # so concurrent auto-launches can't choose the same one (#179).
+            port=None,
             engine=engine.name,
             # The whole preset, not a hand-picked subset: image input
             # (mmproj), PDF, sampler and GPU-split settings all apply to
@@ -771,7 +770,7 @@ def _ensure_model_running(
                 instances[inst["id"]]["_llamaman_managed"] = True
                 instances[inst["id"]]["_last_request_at"] = time.time()
 
-        logger.info("llamaman: auto-launched %s on port %d", model_name, port)
+        logger.info("llamaman: auto-launched %s on port %s", model_name, inst.get("port"))
 
     # Return immediately - the model is launched but may still be loading.
     # The caller will poll for readiness before forwarding the request.
