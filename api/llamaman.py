@@ -1116,7 +1116,10 @@ def _translate_message(msg: dict, pdf_config: dict | None = None) -> dict:
         return msg
     images = msg.get("images")
     if not images or not isinstance(images, list):
-        return msg
+        # Copy, not alias: later in-place edits (PDF expansion writes
+        # m["content"]) must not mutate the client body that record_request
+        # serializes (#178).
+        return dict(msg) if isinstance(msg, dict) else msg
 
     from core.pdf_input import expand_ollama_images
     images, pdf_blocks = expand_ollama_images(images, pdf_config or {})
@@ -1143,8 +1146,9 @@ def _translate_to_openai(body: dict, pdf_config: dict | None = None) -> dict:
         "stream": body.get("stream", True),
     }
 
-    if "messages" in body:
-        openai_body["messages"] = [_translate_message(m, pdf_config) for m in body["messages"]]
+    msgs_in = body.get("messages")
+    if isinstance(msgs_in, list):
+        openai_body["messages"] = [_translate_message(m, pdf_config) for m in msgs_in]
 
     if "prompt" in body and "messages" not in body:
         msgs = []
@@ -1157,7 +1161,12 @@ def _translate_to_openai(body: dict, pdf_config: dict | None = None) -> dict:
         msgs.append(_translate_message(user_msg, pdf_config))
         openai_body["messages"] = msgs
 
-    opts = body.get("options", {})
+    # Bad input ("options": null, a string, ...) is a client mistake, not a
+    # server error: translate it as "no options" instead of TypeError'ing
+    # into a 500 (#178).
+    opts = body.get("options")
+    if not isinstance(opts, dict):
+        opts = {}
     if "temperature" in opts:
         openai_body["temperature"] = opts["temperature"]
     if "top_k" in opts:
@@ -1485,34 +1494,23 @@ def _handle_request(mode: str = "chat"):
                     stats = instances[inst["id"]].setdefault("stats", {})
                     stats["model_load_time_s"] = round(time.time() - started, 1)
 
-    # Acquire a local slot, or migrate to a peer with free capacity (work-
-    # stealing). Done before recording so a migrated request isn't logged here.
-    gate = get_gate(inst["id"])
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": msg}), status
-    gate = track_inflight(inst["id"], gate)
-
-    handle = record_request(
-        body,
-        endpoint=f"ollama_{mode}",
-        path=request.path,
-        inst_id=inst["id"],
-        model=model_name,
-    )
-
+    # Body translation happens BEFORE admission (#178, mirroring
+    # llamaman_v1_chat): the old order acquired the gate slot first and then
+    # translated outside any try/finally, so a translator or PDF error
+    # returned without gate.release() - a permanently lost slot on the
+    # instance's gate (on max_concurrent=1, one bad request wedged the model
+    # until stop/restart). Tradeoff: PDF rasterization now runs even for
+    # requests that get rejected or migrated, and a migrated one rasterizes
+    # again on the peer - same as v1_chat already does.
+    #
     # Ollama path: hand the instance's config to the translator so any PDF
     # payloads inside images[] are rewritten (to text or image_url blocks)
     # before llama-server sees the request. llama-server has no PDF support.
-    openai_body = _translate_to_openai(body, pdf_config=inst.get("config", {}))
+    from core.pdf_input import PDFError
     try:
+        openai_body = _translate_to_openai(body, pdf_config=inst.get("config", {}))
         openai_body = _expand_pdf_in_openai_body(openai_body, inst.get("config", {}))
-    except _PDFExpansionError as e:
+    except (_PDFExpansionError, PDFError) as e:
         return jsonify({"error": str(e)}), 400
     openai_body = ollama_think_to_openai(body, openai_body)
     inference_config = effective_inference_config(inst)
@@ -1529,8 +1527,31 @@ def _handle_request(mode: str = "chat"):
     else:
         stream = body.get("stream", True)
 
+    # Acquire a local slot, or migrate to a peer with free capacity (work-
+    # stealing). Admission sits immediately before the try whose finally
+    # releases: nothing unguarded may sit between acquire and release.
+    # Recording stays after acquire so a migrated request isn't logged here.
+    gate = get_gate(inst["id"])
+    if gate:
+        from api.cluster import acquire_or_overflow, rejection_status
+        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
+        if overflow is not None:
+            return overflow
+        if not acquired:
+            status, msg = rejection_status(reason)
+            return jsonify({"error": msg}), status
+    gate = track_inflight(inst["id"], gate)
+
     stream_returned = False
+    handle = None
     try:
+        handle = record_request(
+            body,
+            endpoint=f"ollama_{mode}",
+            path=request.path,
+            inst_id=inst["id"],
+            model=model_name,
+        )
         if stream:
             def _gated_stream():
                 try:
@@ -2250,15 +2271,35 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
             if inst_id in instances:
                 instances[inst_id]["status"] = "healthy"
 
-    handle = record_request(
-        body,
-        endpoint=endpoint,
-        path=request.path,
-        inst_id=inst_id,
-        model=model_name,
-    )
+    # Admission control (#178): these routes used to skip the instance gate
+    # entirely, while proxy/__init__.py's sidecar gated them - the two entry
+    # points disagreed. max_concurrent was unenforced on the direct path, and
+    # an embedding request didn't count as in-flight, so the idle reaper
+    # could sleep its worker mid-request and a saturated embedding node
+    # advertised its full capacity as free to the cluster. Same gate as the
+    # chat paths (an embedding instance's gate only ever sees embeddings -
+    # the chat routes 422 embedding models anyway).
+    gate = get_gate(inst_id)
+    if gate:
+        from api.cluster import acquire_or_overflow, rejection_status
+        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
+        if overflow is not None:
+            return overflow
+        if not acquired:
+            status, msg = rejection_status(reason)
+            return jsonify({"error": {"message": msg}}), status
+    gate = track_inflight(inst_id, gate)
 
+    handle = None
     try:
+        handle = record_request(
+            body,
+            endpoint=endpoint,
+            path=request.path,
+            inst_id=inst_id,
+            model=model_name,
+        )
+
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
@@ -2286,6 +2327,8 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
                                 status_code=resp.status_code)
         return jsonify(data), resp.status_code
     finally:
+        if gate:
+            gate.release()
         if handle:
             finalize_async(handle, streamed=False)
 
