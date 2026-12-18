@@ -1,11 +1,11 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
-import hashlib
 import os
 
 from flask import Flask, jsonify, make_response, redirect, render_template
 
-from config import LLAMAMAN_NODE_NAME, SECRET_KEY, SESSION_COOKIE_NAME, VERSION, logger
+from config import DATA_DIR, LLAMAMAN_NODE_NAME, SESSION_COOKIE_NAME, VERSION, logger
+from core.secret import get_secret_key
 from core.migrations import run_pending_migrations
 from core.state import load_state
 from proxy import start_idle_proxy
@@ -41,18 +41,13 @@ def create_app() -> Flask:
     # name overwrite each other's login.
     application.config["SESSION_COOKIE_NAME"] = SESSION_COOKIE_NAME
 
-    # Secret key for session cookies - derived from SECRET_KEY env var,
-    # or auto-generated from machine-id for zero-config single-user setups.
-    if SECRET_KEY:
-        application.secret_key = SECRET_KEY
-    else:
-        seed = "llamaman"
-        try:
-            with open("/etc/machine-id", "r") as f:
-                seed = f.read().strip()
-        except FileNotFoundError:
-            pass
-        application.secret_key = hashlib.sha256(seed.encode()).hexdigest()
+    # Session signing key (#183): SECRET_KEY env var wins; otherwise a random
+    # token is generated once and persisted in DATA_DIR/secret_key (0600).
+    # The old fallback hashed /etc/machine-id, which is constant inside a
+    # container image - every stock Docker install shared a key, making
+    # forged admin cookies possible. Existing sessions log out once on
+    # upgrade; that is intended.
+    application.secret_key = get_secret_key(DATA_DIR)
 
     application.register_blueprint(auth.bp)
     application.register_blueprint(models.bp)

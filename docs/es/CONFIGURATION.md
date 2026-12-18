@@ -161,7 +161,7 @@ Ahora se configuran en la app. Cada variable sigue aplicándose **hasta que el v
 | `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Pool de puertos públicos de instancias. Las instancias detrás del proxy de llamaMan escuchan **dentro del contenedor de llamaMan** en estos puertos, así que publíquelos con este rango como lado del contenedor (p. ej. `18000-18020:8000-8020`); el log de arranque avisa si no están publicados |
 | `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Puertos del host que publican los contenedores de llama-server cuando corren detrás del proxy. Cámbielos solo si chocan con algo en el host |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Puerto para el proxy compatible con Ollama |
-| `SECRET_KEY` | *(auto)* | Secreto de sesión Flask. Auto-derivado del machine-id si no se define. Defínelo para despliegues multi-réplica |
+| `SECRET_KEY` | *(auto)* | Secreto de sesión Flask. Si no se define, se genera una clave aleatoria una vez y se guarda en `DATA_DIR/secret_key`. Defínelo para despliegues multi-réplica | Para rotar la clave, elimine `DATA_DIR/secret_key` y reinicie: todas las sesiones se cierran.
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Nombre de la cookie de sesión. Con espacio de nombres para que llamaman coexista con otras apps Flask en el mismo host - las cookies se delimitan por host+ruta, no por puerto |
 | `DATABASE_URL` | *(sin definir)* | Cadena de conexión MariaDB/MySQL. Sin definir = archivos JSON |
 | `LLAMAMAN_DB_MIRROR` | *(sin definir)* | Fuerza el espejo de DB local activado (`1`) / desactivado (`0`), anulando el ajuste por node. Solo tiene sentido con `DATABASE_URL` |

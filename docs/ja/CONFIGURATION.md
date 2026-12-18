@@ -160,7 +160,7 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 | `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | インスタンスの公開ポートプール。llamaMan のプロキシ配下のインスタンスは **llamaMan コンテナ内** のこれらのポートで待ち受けるため、この範囲をコンテナ側として公開してください（例: `18000-18020:8000-8020`）。公開されていない場合は起動ログで警告します |
 | `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | プロキシ配下で動く llama-server コンテナが公開するホストポート。ホスト上の何かと衝突する場合のみ変更 |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Ollama 互換プロキシのポート |
-| `SECRET_KEY` | *(自動)* | Flask セッションシークレット。未設定の場合は machine-id から自動生成。マルチレプリカデプロイの場合は明示的に設定してください |
+| `SECRET_KEY` | *(自動)* | Flask セッションシークレット。未設定の場合はランダムなキーが一度だけ生成され、`DATA_DIR/secret_key` に保存されます。マルチレプリカデプロイの場合は明示的に設定してください | キーをローテーションするには `DATA_DIR/secret_key` を削除して再起動してください。全セッションがログアウトします。
 | `SESSION_COOKIE_NAME` | `llamaman_session` | セッション cookie 名。同一ホスト上の他の Flask アプリと共存できるよう名前空間化されています - cookie はポートではなく host+path でスコープされます |
 | `DATABASE_URL` | *(未設定)* | MariaDB/MySQL 接続文字列。未設定 = JSON ファイル |
 | `LLAMAMAN_DB_MIRROR` | *(未設定)* | ローカル DB ミラーの有効化 (`1`) / 無効化 (`0`) を強制し、ノードごとの設定を上書きします。`DATABASE_URL` が設定されている場合のみ意味を持ちます |
