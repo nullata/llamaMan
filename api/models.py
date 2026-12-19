@@ -97,6 +97,22 @@ def invalidate_library_cache() -> None:
         _library_cache = None
 
 
+def models_changed() -> None:
+    """The app itself just changed MODELS_DIR (a delete, a finished download):
+    drop the request path's library cache, and republish the model list other
+    nodes read from this node's cluster snapshot now - it is rebuilt at most
+    every 30 s, so peers kept listing a deleted model, or missed a new one,
+    for up to that long (#195). Archive moves do the same in
+    core.archive._publish_models. Never raises: the change already happened."""
+    invalidate_library_cache()
+    try:
+        from api.cluster import refresh_local_models_snapshot
+        refresh_local_models_snapshot()
+    except Exception as e:
+        from config import logger
+        logger.warning("Could not republish the model list to the cluster: %s", e)
+
+
 def library_cache_reset_count() -> int:
     """Invalidations so far - for tests asserting the generation guard."""
     with _library_cache_lock:
@@ -726,12 +742,14 @@ def api_models_delete():
             if parent != models_real and os.path.isdir(parent) and not os.listdir(parent):
                 os.rmdir(parent)
     except Exception as e:
+        # Some of it may be gone already: the list must show what is left.
+        models_changed()
         return jsonify({"error": str(e)}), 500
 
     from config import logger
     remove_model_sources_for_path(resolved)
     forget_pairings(resolved)
-    invalidate_library_cache()
+    models_changed()
     logger.info("Deleted model: %s", resolved)
     from core.strata_cleanup import cleanup_after_delete
     started = cleanup_after_delete(strata_tags)

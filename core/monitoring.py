@@ -271,6 +271,7 @@ def _finish_model_update(dl: dict) -> str | None:
 def _handle_download_exit(dl_id: str, exit_code: int) -> None:
     retry_enabled, retry_limit = _get_failed_download_retry_settings()
     should_save = False
+    landed = False
 
     with downloads_lock:
         dl = downloads.get(dl_id)
@@ -287,6 +288,7 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
             # now, not after the TTL (#181).
             from api.models import invalidate_library_cache
             invalidate_library_cache()
+            landed = True
             if err:
                 dl["status"] = "failed"
                 dl["error"] = err
@@ -321,6 +323,12 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
 
     if should_save:
         save_state()
+    if landed:
+        # Other nodes read this node's models from its cluster snapshot:
+        # republish it now (#195). After downloads_lock - building the
+        # snapshot takes it.
+        from api.models import models_changed
+        models_changed()
 
 
 def auto_scan_settings():
