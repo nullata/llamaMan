@@ -62,6 +62,7 @@ import re
 import threading
 from core import runtime_settings as rs
 
+from core.engines import strata_scripts
 from core.engines.base import Engine
 from core.thinking import KNOWN_LEVELS, LEGACY_EFFORT_KEY
 
@@ -343,123 +344,7 @@ _catalogue_state = {"image": None, "image_id": None, "source": "built-in", "erro
 # builds (AngelSlim's) stay out like Qwen4's.
 # Any other *_FAMILIES table is named in "unread", so a new family is logged
 # instead of missing without a word.
-_DUMP_SCRIPT = r"""
-import json, os, sys
-sys.path.insert(0, os.getcwd())
-sys.argv = ["setup.py"]
-import setup as s
-def usable(f):
-    return not f.get("ready") and f.get("hf") and "{i}" in (f.get("file") or "")
-fam = {k: {"title": f.get("title"), "name": f.get("name"), "hf": f.get("hf"), "file": f.get("file"),
-           "shards": f.get("shards", 2), "vision": f.get("vision", True),
-           "experimental": f.get("experimental", False)} for k, f in s.FAMILIES.items() if usable(f)}
-mod = {}
-for k, m in s.MODELS.items():
-    fams = [f for f in m.get("families", ("qwen", "swift")) if f in fam]
-    if fams and "{i}" in m.get("file", "{i}"):
-        mod[k] = {"download_gb": m.get("download_gb"), "ram_gb": m.get("ram_gb"), "families": fams,
-                  **{o: m[o] for o in ("vision", "experimental", "file", "shards") if o in m}}
-own = {}
-for k, f in (getattr(s, "OWN_PATH_FAMILIES", None) or getattr(s, "PREVIEW_FAMILIES", {})).items():
-    file = f.get("file") or ""
-    if f.get("hf") and "{q}" in file and "{i}" not in file:
-        own[k] = {"title": f.get("title"), "name": f.get("name"), "hf": f.get("hf"), "file": file,
-                  "arch": f.get("arch"),
-                  "models": {q: {"ram_gb": m.get("ram_gb"), "bytes": f["sha256"][file.format(q=q)][0]}
-                             for q, m in f["models"].items()}}
-ink = {}
-if getattr(s, "INKLING_FAMILIES", None):
-    from strata_control import inkling_family as IF, inkling_fit as IFIT
-    bases = lambda srcs: [x.get("base") for x in srcs if x.get("base")]
-    for k, f in s.INKLING_FAMILIES.items():
-        ink[k] = {"title": f.get("title"), "name": f.get("name"), "arch": f.get("arch"), "tag": f.get("tag"),
-                  "vision": bool(f.get("vision", True)), "max_context": getattr(IFIT, "MAX_CONTEXT", None),
-                  "parallel_max": getattr(IF, "MAX_PARALLEL", None),
-                  "sources": bases(IF.sources()), "gguf_sources": bases(IF.gguf_sources()),
-                  "models": {b: {"ram_gb": m.get("ram_gb"), "file": IF.build_file(b), "bytes": IF.size_of(IF.build_file(b)),
-                                 "format": m.get("format") or ("gguf" if IF.is_gguf_build(b) else "strata")}
-                             for b, m in f["models"].items()}}
-q4 = {}
-if getattr(s, "QWEN4_FAMILIES", None):
-    from strata_control import qwen4_family as QF, qwen4_fit as QFIT
-    part = lambda n: [n, QF.size_of(n)]
-    def kvs(b):                                     # the K/V cache formats the engine takes for a build
-        try:
-            return list(QF.kv_choices(b))
-        except Exception:
-            return []
-    for k, f in s.QWEN4_FAMILIES.items():
-        try:
-            srcs = [x.get("base") for x in QF.sources() if x.get("base")]
-        except Exception:
-            srcs = []
-        q4[k] = {"title": f.get("title"), "name": f.get("name"), "arch": f.get("arch"), "tag": f.get("tag"), "sources": srcs,
-                 "models": {b: {"ram_gb": f["models"][b]["ram_gb"], "file": QF.build_file(b), "bytes": QF.size_of(QF.build_file(b)),
-                                "max_context": QFIT.max_context_for(b), "kv": kvs(b)} for b in QF.BUILDS if b in f["models"]},
-                 "ple": {p: part(QF.ple_file(p)) for p in QF.PLE_KINDS}, "default_ple": QF.DEFAULT_PLE,
-                 "mtp": part(QF.MTP_FILE), "loop": part(QF.LOOP_FILE),
-                 "tokenizer": {"dir": QF.TOKENIZER_DIR, "files": {n: v[0] for n, v in QF.TOKENIZER_FILES.items()}},
-                 "efforts": list(QF.EFFORTS), "default_effort": QF.DEFAULT_EFFORT,
-                 "loop_ready": all(QF.loop_ready(b, "cuda") for b in QF.BUILDS)}
-        try:                                        # Unsloth's GGUF builds (setup prepares them at install)
-            gg = {}
-            for b in getattr(QF, "GGUF_BUILDS", ()):
-                if b not in f["models"]:
-                    continue
-                files = QF.gguf_files(b)
-                gg[b] = {"ram_gb": f["models"][b]["ram_gb"], "shard1": files["shard1"][0], "shard2": files["shard2"][0],
-                         "bytes": files["shard1"][1] + files["shard2"][1], "remote": QF.gguf_remote(b)["shard1"],
-                         "trunk": QF.gguf_trunk_view(b),
-                         "max_context": QFIT.max_context_for(b), "kv": kvs(b)}
-            q4[k].update(gguf=gg, gguf_repo=QF.GGUF_REPO, gguf_revision=QF.GGUF_REVISION or "main")
-        except Exception:
-            pass
-files, bad = {}, []
-import importlib
-def read_files(tname, tab, F):
-    try:
-        src = next((x for x in F.sources() if x.get("base")), None)
-    except Exception:
-        src = None
-    def paths(name):
-        base = src["base"].rstrip("/") + "/"
-        return [u[len(base):] if u.startswith(base) else None for u in F.urls_for(name, src)]
-    hy4 = tname == "HY4_FAMILIES"
-    for k, f in tab.items():
-        models = {}
-        for b, m in f["models"].items():
-            try:                                    # Hy4-Flash's GGUF builds have no .strata file
-                fn = F.build_file(b) if hasattr(F, "build_file") else F.MODEL_FILE
-            except (KeyError, ValueError):
-                continue
-            if fn in F.FILES and fn.endswith(".strata"):
-                models[b] = {"ram_gb": m.get("ram_gb"), "file": fn}
-        comps = [F.ENGRAM_FILE] if hy4 else [F.MTP_FILE, F.VISION_FILE]
-        names = [m["file"] for m in models.values()] + comps
-        opts = {} if hy4 else {
-            "strata_thinking": {"values": list(F.THINKING), "default": F.DEFAULT_THINKING},
-            "strata_mtp": {"values": list(F.MTP_MODES), "default": F.DEFAULT_MTP_MODE},
-            "strata_tier": {"values": list(F.TIERS), "default": F.TIERS[0]}}
-        files[k] = {"kind": "hy4" if hy4 else "ling32", "title": f.get("title"), "name": f.get("name"),
-                    "arch": f.get("arch"), "tag": f.get("tag"), "base": src and src.get("base"),
-                    "files": {n: {"bytes": F.FILES[n][0], "paths": paths(n) if src else []} for n in names},
-                    "models": models, "companions": comps,
-                    "max_context": max(F.CONTEXTS) if hy4 else F.MAX_CONTEXT,
-                    # Hy4-Flash's engine doesn't read pictures yet; Ling's does.
-                    "vision": not hy4, "options": opts}
-for tname, mname in (("HY4_FAMILIES", "hy4_family"), ("LING32_FAMILIES", "ling32_family")):
-    tab = getattr(s, tname, None)
-    if tab:
-        try:
-            read_files(tname, tab, importlib.import_module("strata_control." + mname))
-        except Exception:                           # a table of another shape: named as unread
-            bad.append(tname)
-known = {"FAMILIES", "OWN_PATH_FAMILIES", "PREVIEW_FAMILIES", "INKLING_FAMILIES", "QWEN4_FAMILIES",
-         "HY4_FAMILIES", "LING32_FAMILIES"}
-unread = sorted(bad + [n for n in dir(s) if n.endswith("_FAMILIES") and n not in known and isinstance(getattr(s, n), dict) and getattr(s, n)])
-print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "qwen4": q4, "files": files, "unread": unread,
-                  "revisions": s.HF_REVISIONS}))
-"""
+_DUMP_SCRIPT = strata_scripts.script("dump.py")
 
 
 def catalogue_from_dump(dump: dict) -> tuple[dict, dict, dict]:
@@ -1224,31 +1109,7 @@ SERVE_PORT = 8081
 # Plain TCP relay 0.0.0.0:PORT -> 127.0.0.1:SERVE_PORT. A connection made
 # before the server listens is closed, which the health poller reads as
 # "starting", as it read the refused port before.
-RELAY_SCRIPT = r"""
-import asyncio, os
-async def pipe(r, w):
-    try:
-        while data := await r.read(65536):
-            w.write(data)
-            await w.drain()
-    except OSError:
-        pass
-    finally:
-        w.close()
-async def handle(cr, cw):
-    try:
-        sr, sw = await asyncio.wait_for(
-            asyncio.open_connection("127.0.0.1", int(os.environ["SERVE_PORT"])), 2)
-    except (OSError, asyncio.TimeoutError):
-        cw.close()
-        return
-    await asyncio.gather(pipe(cr, sw), pipe(sr, cw))
-async def main():
-    server = await asyncio.start_server(handle, os.environ["HOST"], int(os.environ["PORT"]))
-    async with server:
-        await server.serve_forever()
-asyncio.run(main())
-"""
+RELAY_SCRIPT = strata_scripts.script("relay.py")
 
 # The conversation cache settings (#174), run by ENTRY_SCRIPT at every start
 # with the run config's path: CONV_CACHE_MIB / CONV_CACHE_SLOTS become engine
@@ -1260,158 +1121,9 @@ asyncio.run(main())
 # --conversation-cache-slots). The options written are listed under
 # "llamaman_user_args", so clearing a setting takes them out again and leaves
 # any a person added by hand.
-CONV_CACHE_SCRIPT = r"""
-import json, mmap, os, sys
-FLAGS = (("--conversation-cache-mib", "CONV_CACHE_MIB"), ("--conversation-cache-slots", "CONV_CACHE_SLOTS"))
-MARK = "llamaman_user_args"
-path = sys.argv[1]
-with open(path) as f:
-    cfg = json.load(f)
-want = [(flag, os.environ.get(var, "").strip()) for flag, var in FLAGS]
-want = [(flag, v) for flag, v in want if v.isascii() and v.isdigit()]
-before = [a for a in (cfg.get(MARK) or []) if isinstance(a, str)]
-user = cfg.get("user_args", [])
-if (not want and not before) or not isinstance(user, list):
-    sys.exit(0)
+CONV_CACHE_SCRIPT = strata_scripts.script("conv_cache.py")
 
-
-def engine():
-    exe = str(cfg.get("exe") or "")
-    if exe.startswith("component:"):
-        from strata_control import engine_component as ec
-        try:
-            return ec.expand(exe, cfg, full=False)
-        except TypeError:
-            return ec.expand(exe, cfg)
-    return exe if os.path.isabs(exe) else os.path.join(cfg.get("cwd") or ".", exe)
-
-
-def has(program, flag):
-    with open(program, "rb") as h, mmap.mmap(h.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        return data.find(flag.encode()) >= 0
-
-
-program = None
-if want:
-    try:
-        program = engine()
-    except (Exception, SystemExit) as e:
-        print(f"llamaman: conversation cache settings not applied: engine program not found ({e})")
-drop = set(before) | {flag for flag, _ in want}
-args, dropping = [], False
-for a in map(str, user):
-    if a.startswith("--"):
-        dropping = a in drop
-    if not dropping:
-        args.append(a)
-wrote = []
-for flag, v in want if program else ():
-    try:
-        known = has(program, flag)
-    except (OSError, ValueError) as e:
-        print(f"llamaman: {flag} not applied: cannot read the engine program ({e})")
-        continue
-    if known:
-        args += [flag, v]
-        wrote.append(flag)
-        print(f"llamaman: {flag} {v}")
-    else:
-        print(f"llamaman: {flag} not applied: this Strata engine does not have it")
-new = {k: v for k, v in cfg.items() if k not in ("user_args", MARK)}
-if args:
-    new["user_args"] = args
-if wrote:
-    new[MARK] = wrote
-if new != cfg:
-    with open(path, "w") as f:
-        json.dump(new, f, indent=1)
-"""
-
-ENTRY_SCRIPT = r"""
-set -eu
-T=/opt/strata/terminal
-if [ ! -x "$T/python/bin/python3" ]; then
-  echo "llamaman: 0.1.x image, starting its own entrypoint"
-  cd /opt/strata && exec ./docker-entrypoint.sh
-fi
-PY="$T/python/bin/python3"
-INSTALL=/data/install
-mkdir -p "$INSTALL" /data/Strata-data /data/home /data/state
-# llama.cpp at setup.py's pinned commit ships in the image (as docker/entrypoint.sh links it)
-if [ -d /opt/strata/seed/third_party/llama.cpp ] && [ ! -e "$INSTALL/third_party/llama.cpp" ]; then
-  mkdir -p "$INSTALL/third_party" && ln -s /opt/strata/seed/third_party/llama.cpp "$INSTALL/third_party/llama.cpp"
-fi
-case "$FAMILY" in qwen) prefix="" ;; *) prefix="$FAMILY-" ;; esac
-tag=$(printf '%s%s' "$prefix" "$MODEL" | tr 'A-Z' 'a-z')
-cfg="$INSTALL/strata-$tag.json"
-export STRATA_CONTROL_INSTALL=1 STRATA_INSTALL_DIR="$INSTALL" PYTHONNOUSERSITE=1 PYTHONPATH="$T"
-cd "$T"
-# 0.2.17 moves the RAM budget setup wrote under the 0.2.16 rule (RAM less 24 GB)
-# to its new one (RAM less 17 GB) once per folder, from Control's first command
-# (strata_cli/ram_budget_move.py), which this entrypoint never runs. Same call
-# here; it leaves a mark so it looks only once, and older images lack the module.
-"$PY" -c 'import sys; from strata_cli import ram_budget_move; ram_budget_move.run([sys.argv[1]])' "$INSTALL" 2>&1 || true
-if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
-  # An own-path family's pack is only the tokenizer read from its GGUF, and setup
-  # keeps one that exists: without this a different fine-tune of that size would
-  # be served with the last one's.
-  if [ -n "${PARALLEL:-}" ]; then rm -rf "/data/Strata-data/packs/$tag"; fi
-  set -- --setup --yes --no-start --family "$FAMILY" --model "$MODEL" --context "$CONTEXT" \
-    --vision "$VISION" --data-dir /data/Strata-data --host 127.0.0.1 --port "$SERVE_PORT" --low-ram "${LOW_RAM:-auto}"
-  if [ -n "${KV:-}" ]; then set -- "$@" --kv "$KV"; fi
-  if [ -n "${GPUS:-}" ]; then set -- "$@" --gpus "$GPUS"; fi
-  if [ -n "${GPU:-}" ]; then set -- "$@" --gpu "$GPU"; fi
-  # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
-  if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
-  # Each family choice is passed only when one is picked (unset: the image's default).
-  # Qwen4-35B-A3B: Loop, the PLE table a .strata build reads, and the effort of an
-  # instance from before it became llamaMan's Thinking override (_option_env)
-  if [ -n "${EFFORT:-}" ]; then set -- "$@" --effort "$EFFORT"; fi
-  if [ -n "${LOOP:-}" ]; then set -- "$@" --loop "$LOOP"; fi
-  if [ -n "${PLE:-}" ]; then set -- "$@" --ple "$PLE"; fi
-  # Qwen4-35B-A3B and Ling-3.2-Air: MTP; Ling-3.2-Air: thinking, memory tier
-  if [ -n "${MTP:-}" ]; then set -- "$@" --mtp "$MTP"; fi
-  if [ -n "${THINKING:-}" ]; then set -- "$@" --thinking "$THINKING"; fi
-  if [ -n "${TIER:-}" ]; then set -- "$@" --tier "$TIER"; fi
-  if [ -n "${GGUF_DIR:-}" ]; then
-    set -- "$@" --gguf-dir "$GGUF_DIR"
-    echo "Setting up $tag from the GGUF files in $GGUF_DIR"
-  else
-    echo "Setting up $tag: no GGUF files mounted, setup downloads the model"
-  fi
-  "$PY" setup.py "$@"
-fi
-[ -f "$cfg" ] || { echo "[X] setup wrote no run config at $cfg" >&2; exit 1; }
-# Where each later card's layers start: read by the server from the config at
-# every start (serve/server.py layer_split_value), so not part of the setup;
-# with several cards and none given, back to the engine's own split.
-if [ -n "${GPUS:-}" ]; then
-  "$PY" -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["layer_split"] = sys.argv[2]; json.dump(c, open(p, "w"), indent=1)' \
-    "$cfg" "${LAYER_SPLIT:-auto}"
-fi
-# Requests at once (own-path families): also read from the config at every start,
-# so changing it needs no setup. 1 clears the key rather than leaving an old N.
-if [ -n "${PARALLEL:-}" ]; then
-  "$PY" -c 'import json, sys; p = sys.argv[1]; n = int(sys.argv[2]); c = json.load(open(p)); c.pop("parallel", None); c.update({"parallel": n} if n > 1 else {}); json.dump(c, open(p, "w"), indent=1)' \
-    "$cfg" "$PARALLEL"
-fi
-# Skipping rarely used experts (STRATA_ROUTE_TAIL_SKIP: 0 = off, 1-9 = the rank).
-# Written into the config's "env", because that wins over the container's own
-# environment (serve/server.py child_env) and setup writes 0 there for Unsloth's
-# files. Read at every start, so changing it needs no setup.
-if [ -n "${ROUTE_TAIL_SKIP:-}" ]; then
-  "$PY" -c 'import json, sys; p, v = sys.argv[1], sys.argv[2]; c = json.load(open(p)); e = c.get("env") if isinstance(c.get("env"), dict) else {}
-if e.get("STRATA_ROUTE_TAIL_SKIP") != v: e["STRATA_ROUTE_TAIL_SKIP"] = v; c["env"] = e; json.dump(c, open(p, "w"), indent=1)' \
-    "$cfg" "$ROUTE_TAIL_SKIP"
-fi
-# The engine's conversation cache (CONV_CACHE_MIB / CONV_CACHE_SLOTS, see
-# CONV_CACHE_SCRIPT): read at every start, so changing it needs no setup, and
-# a failure here leaves the start as Strata would make it.
-"$PY" -c "${CONV_CACHE_SCRIPT:-}" "$cfg" || echo "llamaman: conversation cache settings not applied" >&2
-export STRATA_NO_ACQUIRE=1
-"$PY" -c "$RELAY_SCRIPT" &
-exec "$PY" serve/server.py --engine strata --config "$cfg" --host 127.0.0.1 --port "$SERVE_PORT"
-"""
+ENTRY_SCRIPT = strata_scripts.script("entry.sh")
 
 
 # ---------------------------------------------------------------------------
