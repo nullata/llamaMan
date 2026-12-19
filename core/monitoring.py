@@ -137,8 +137,8 @@ def _is_container_dead(inst: dict) -> bool:
     """Return True if the instance's backing container is no longer running.
 
     A start-claim record (#179) has no container by design until its pull
-    finishes - that is not a crash, so it reads alive until the claim
-    deadline expires (the backstop for a claim stranded by a hard crash).
+    finishes - that is not a crash, so it reads alive while its starting
+    thread is still working (core.state._claim_is_pending).
     """
     if _claim_is_pending(inst):
         return False
@@ -545,7 +545,7 @@ def _background_poller():
                     continue
                 # A start-claim in progress (#179): its missing container is
                 # expected, not a crash. Skip the whole pass (death check and
-                # health probe) until the claim's deadline expires.
+                # health probe) while its starting thread is still working.
                 if _claim_is_pending(inst):
                     continue
                 container_id = inst.get("container_id")

@@ -18,7 +18,7 @@ was CPU, not disk):
 import copy
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
@@ -136,6 +136,40 @@ class PublishedIndexParityTests(unittest.TestCase):
         target = next(f for f, d in fam.items() if d.get("models"))
         fam[target]["models"]["QQ99"] = {"file": "custom-QQ99.gguf", "shards": 1}
         S._apply_catalogue(fam, sizes, dict(S.HF_REVISIONS))
+        self.assertEqual(S.model_for_file(path), (target, "QQ99"))
+
+    def test_index_built_during_a_swap_is_not_kept(self):
+        # A refresh landing while a lookup builds the index from the old
+        # tables must not leave that old index behind: the new catalogue's
+        # files would go unrecognised until the next refresh.
+        import threading
+        path = "/models/custom-QQ99.gguf"
+        fam = copy.deepcopy(S.FAMILIES)
+        sizes = copy.deepcopy(S.SIZES)
+        target = next(f for f, d in fam.items() if d.get("models"))
+        fam[target]["models"]["QQ99"] = {"file": "custom-QQ99.gguf", "shards": 1}
+        S._apply_catalogue(copy.deepcopy(S.FAMILIES), copy.deepcopy(S.SIZES),
+                           dict(S.HF_REVISIONS))  # index empty, old tables
+        last = [(f, sz) for f in S.FAMILIES for sz in S.family_sizes(f)][-1]
+        real_shards = S.shard_files
+        refresh = threading.Thread(
+            target=S._apply_catalogue, args=(fam, sizes, dict(S.HF_REVISIONS)))
+
+        def shards_then_refresh(family, size):
+            out = real_shards(family, size)
+            if (family, size) == last and not refresh.is_alive() and refresh.ident is None:
+                # The build has read every old table: the refresh lands now.
+                refresh.start()
+                refresh.join(0.2)  # blocks on the lock while the build holds it
+            return out
+
+        with patch.object(S, "shard_files", side_effect=shards_then_refresh):
+            try:
+                S.model_for_file(path)
+            except RuntimeError:
+                pass  # unlocked builds can trip over the swap mid-iteration
+        refresh.join(5)
+        self.assertFalse(refresh.is_alive())
         self.assertEqual(S.model_for_file(path), (target, "QQ99"))
 
 

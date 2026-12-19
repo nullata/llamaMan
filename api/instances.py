@@ -1340,6 +1340,14 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
             _release_fresh_claim(inst_id, token)
 
 
+def _is_conflict(err: str) -> bool:
+    """A launch refused because of the node's current state (a port taken,
+    the model limit reached by a concurrent start, one instance per model,
+    a start already in flight): 409, not a server error (#179)."""
+    return any(s in err for s in ("already in use", "already starting",
+                                  "the model limit is reached", "already has an instance"))
+
+
 def _release_fresh_claim(inst_id: str, token: str) -> None:
     """Undo a fresh-launch claim whose start did not complete: drop the
     placeholder (only if it is still ours) and free the listener and gate."""
@@ -1862,7 +1870,7 @@ def api_instances_create():
         **token_limits_config,
     )
     if err:
-        code = 409 if "already in use" in err else 500
+        code = 409 if _is_conflict(err) else 500
         return jsonify({"error": err}), code
     return jsonify(_public_instance(inst)), 201
 
@@ -1980,7 +1988,7 @@ def api_instances_restart(inst_id):
     if err:
         _restore_restarted_instance(old)
         save_state()
-        code = 409 if "already in use" in err or "already starting" in err else 500
+        code = 409 if _is_conflict(err) else 500
         return jsonify({"error": err}), code
 
     return jsonify(_public_instance(inst)), 201

@@ -901,12 +901,19 @@ def _published_name_index() -> dict[str, tuple[str, str]]:
     global _published_index
     idx = _published_index
     if idx is None:
-        idx = {}
-        for family in FAMILIES:
-            for size in family_sizes(family):
-                for fname in shard_files(family, size):
-                    idx.setdefault(fname, (family, size))
-        _published_index = idx
+        # Built under the lock _apply_catalogue swaps the tables under: a
+        # build can then neither read half-swapped tables nor store an index
+        # of the old catalogue after a refresh dropped it. Building is a walk
+        # over the catalogue (well under a millisecond), once per refresh.
+        with _CATALOGUE_LOCK:
+            idx = _published_index
+            if idx is None:
+                idx = {}
+                for family in FAMILIES:
+                    for size in family_sizes(family):
+                        for fname in shard_files(family, size):
+                            idx.setdefault(fname, (family, size))
+                _published_index = idx
     return idx
 
 

@@ -22,8 +22,10 @@ from config import logger
 SECRET_KEY_FILE = "secret_key"
 _FILE_MODE = 0o600
 
-# The placeholder shipped in docker-compose.yml. Booting with it is the same
-# hole #183 closes, so refuse rather than pretend it is a secret.
+# The example value docker-compose.yml used to ship. It is public, so it is
+# no secret: it is ignored (with an error in the log) and the generated key
+# is used instead. Refusing to boot would leave a stack that only uncommented
+# the example crash-looping after an update.
 _PLACEHOLDER = "change-me-to-something-random"
 
 
@@ -98,13 +100,15 @@ def get_secret_key(data_dir: str) -> str:
     """Return the session signing key: SECRET_KEY env var wins; otherwise a
     random token is generated once and persisted under data_dir."""
     env = os.environ.get("SECRET_KEY", "").strip()
+    if env == _PLACEHOLDER:
+        logger.error(
+            "SECRET_KEY is set to the docker-compose example value, which is "
+            "public - ignoring it and using the generated key in %s instead. "
+            "Set a random value (e.g. the output of "
+            "\"python3 -c 'import secrets; print(secrets.token_hex(32))'\") "
+            "or remove the line.", os.path.join(data_dir, SECRET_KEY_FILE))
+        env = ""
     if env:
-        if env == _PLACEHOLDER:
-            logger.error(
-                "SECRET_KEY is set to the docker-compose placeholder. "
-                "Replace it with a real random value (e.g. the output of "
-                "\"python3 -c 'import secrets; print(secrets.token_hex(32)')\").")
-            sys.exit(78)  # EX_CONFIG
         if len(env) < 32:
             logger.warning("SECRET_KEY is shorter than 32 characters - "
                            "use a longer random value.")

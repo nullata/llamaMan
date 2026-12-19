@@ -13,7 +13,6 @@
 """
 
 import base64
-import json
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -84,7 +83,7 @@ class _Case(unittest.TestCase):
     def _post(self, path, body, inst, upstream=None, ensure=True):
         upstream = upstream if upstream is not None else _upstream()
         with patch.object(llamaman, "_ensure_model_running",
-                          return_value=(inst, None)) as ensure_mock, \
+                          return_value=(inst, None)), \
              patch.object(llamaman, "request_local_worker", return_value=upstream) as worker:
             r = self.app.test_client().post(path, json=body)
         return r, worker

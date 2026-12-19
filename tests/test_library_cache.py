@@ -203,7 +203,7 @@ class DeleteInvalidationTests(unittest.TestCase):
                  patch.object(models_api, "remove_model_sources_for_path"), \
                  patch("core.mmproj_pairing.forget_pairings"), \
                  patch("core.strata_cleanup.cleanup_after_delete", return_value=[]), \
-                 patch.object(models_api, "discover_models", wraps=models_api.discover_models) as dm, \
+                 patch.object(models_api, "discover_models", wraps=models_api.discover_models), \
                  patch.object(llamaman, "discover_models", wraps=models_api.discover_models) as dm_l:
                 models_api.invalidate_library_cache()
                 first = llamaman._library()

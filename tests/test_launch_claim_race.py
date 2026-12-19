@@ -404,7 +404,6 @@ class PlaceholderProxyReadTests(_Case):
         inst["stats"] = {"crash_count": 0}
         os.makedirs(os.path.join(REPO_ROOT, "test-logs"), exist_ok=True)
         open(inst["log_file"], "w").close()
-        resp = self_client = None
         from flask import Flask
         app = Flask(__name__)
         app.register_blueprint(instances_api.bp)

@@ -43,11 +43,17 @@ class GetSecretKeyTests(unittest.TestCase):
         os.environ["SECRET_KEY"] = "   "
         self.assertEqual(len(get_secret_key(self.data)), 64)
 
-    def test_env_var_placeholder_is_refused(self):
+    def test_env_var_placeholder_is_ignored_for_the_generated_key(self):
+        # The old docker-compose example value is public: it must not become
+        # the key, and it must not stop the app from starting either.
         os.environ["SECRET_KEY"] = "change-me-to-something-random"
-        with self.assertRaises(SystemExit) as cm:
-            get_secret_key(self.data)
-        self.assertEqual(cm.exception.code, 78)
+        with self.assertLogs("llamaman", level="ERROR") as logs:
+            key = get_secret_key(self.data)
+        self.assertNotEqual(key, "change-me-to-something-random")
+        self.assertEqual(len(key), 64)
+        with open(os.path.join(self.data, SECRET_KEY_FILE)) as f:
+            self.assertEqual(f.read(), key)
+        self.assertIn("example value", "\n".join(logs.output))
 
     def test_two_fresh_installs_get_different_keys(self):
         with tempfile.TemporaryDirectory() as other:
