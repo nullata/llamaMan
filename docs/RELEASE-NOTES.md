@@ -1,23 +1,36 @@
-## [2.4.9.2] - 2026-12-17
+## [2.5.0.1] - 2026-12-19
+
+### Security
+- **Login sessions are signed with a key unique to each install.** Without `SECRET_KEY`, every install signed its session cookies with the same key, so anyone could forge a cookie that logs in as admin. llamaMan now generates a random key on first start and keeps it in `DATA_DIR/secret_key`. A `SECRET_KEY` you set still wins. #183
+
+### Fixed
+- **Two starts at once can't take the same port or go over the model limit.** An instance claimed its port, its model-limit slot and its record only after its container started, which can take minutes while the image downloads. Two launches, or a launch and a wake, in that window could pick the same port, start the same model twice, or both fit under the limit. A start now claims all three before any Docker work. #179
+- **A launch is listed as starting right away.** The instance shows up while its image downloads, and **Stop** cancels the launch. A port that's already taken fails the launch at once, not after the download. #179
+- **One bad request no longer locks up an instance.** An Ollama request with `"options": null`, or with a broken PDF in `images`, failed after taking a Max Concurrent slot and never gave it back. With Max Concurrent at 1 the model stopped answering until it was restarted. `"options": null` now counts as no options, a broken PDF returns 400, and the slot is freed either way. #178
+- **Other nodes see a deleted or downloaded model right away.** Deleting a model or finishing a download now republishes the node's model list to the cluster, as archiving already did. Before, other nodes listed a deleted model, or missed a new one, for up to 30 s, and a request routed to the deleted model failed. #195
+- **The Ryzen 9000 desktop iGPU is named "AMD Radeon 610M"**, not "AMD GPU". An AMD chip whose revision isn't in `amdgpu.ids` now takes its device's name when every listed revision has the same one. Devices whose revisions are different cards, such as the RX 9070 family, aren't guessed. #196
+- **Eager wake and the launch form count only the GPUs instances may use.** With **GPUs instances may use** set, eager wake counted free VRAM on every GPU, and the launch form's GPU layers suggestion counted the left-out GPUs too. Both now count only the GPUs the instance gets: its own **GPU Devices**, otherwise the node setting. #196
+
+### Added
+- **The dashboard shows which GPUs instances don't use.** GPUs left out of **GPUs instances may use** (Settings → Node & limits) are greyed out and labelled *not used by instances*. A **Hide unused GPUs** button appears when any GPU is left out, and each browser remembers it. #196
+- **Each node's llamaMan version in the cluster views.** The node list in Settings → Cluster, the header node menu and the Dashboard's system cards show each node's version, with a warning icon when it differs from the node you're viewing. #193, #194
 
 ### Changed
-- **Reproducible builds.** Every Python dependency is now pinned to an
-  exact version with a checksum, so the image you get is exactly what
-  was tested. Until now the published image could carry different
-  dependency versions than the tests ran against. #180
-- **Dependency updates arrive by pull request** instead of silently on
-  rebuild. #180
+- **Embedding and rerank requests follow Max Concurrent.** `/v1/embeddings` and `/v1/rerank` skipped the instance's gate, so Max Concurrent didn't apply to them, the instance could go to sleep mid-request, and other nodes saw it as idle. They now queue like chat requests. #178
+- **Launch and restart refusals return 409.** A start refused because of the node's state (model limit reached, the model already has an instance, a start already in progress) returned 500. A port in use already returned 409. #179
+- **Faster requests on big model libraries.** Every request scanned the models folder: about 55 ms on a library of 400 models. The scan is now cached for 3 s and refreshed when llamaMan deletes, downloads, archives or restores a model, and the Strata check per file is much cheaper. A lookup now takes about 0.2 ms. #181, #185
+- **Reproducible builds.** Every Python dependency is pinned to an exact version with a checksum, so the image carries exactly the versions the tests ran against. Dependency updates arrive by pull request. #180
+- **Smaller image.** 5,536 unused icon files were removed, and dev folders and logs are kept out of the image. #180
 
 ### Notes
-- This release's dependencies moved: pypdf 7.2.0 → 7.3.1, SQLAlchemy
-  2.1.9 → 2.1.10, idna 3.20 → 3.21, nvidia-ml-py 13.615.71 →
-  13.620.70. All other packages are exactly the versions the previous
-  image already ran. PDF handling and Docker control are covered by
-  the test suite (1736 green against the new pins).
-- The Docker image and checkout are much smaller: 5,536 unreferenced
-  vendored icon files were removed.
-- No storage-format or migration changes. No API or settings changes.
-
+- **Everyone is logged out once after upgrading,** because the session key changes. Set `SECRET_KEY` to choose the key yourself.
+- **Clusters with a separate `DATA_DIR` per node:** each node makes its own key, so a login on one node doesn't carry over to another. Set the same `SECRET_KEY` on every node for one login across the cluster. Nodes that share a `DATA_DIR` share the key.
+- `SECRET_KEY` set to the old docker-compose example value (`change-me-to-something-random`) is ignored: llamaMan logs an error and uses the generated key. The example in `docker-compose.yml` is now an empty line with a command that makes a key.
+- If `DATA_DIR/secret_key` exists but can't be read, llamaMan stops at startup and says why (exit code 78). Check its permissions, and that a bind mount didn't create it as a folder. If `DATA_DIR` can't be written, the key lasts only until the next restart, and the log warns.
+- Embedding and rerank instances with Max Concurrent above 0 can get 429 or 504 under bursts. Raise Max Concurrent or Max Queue Depth, or set Max Concurrent to 0 for no limit.
+- Model files copied into the models folder outside llamaMan can take up to 3 s to be routable.
+- Dependencies moved: pypdf 7.2.0 → 7.3.1, SQLAlchemy 2.1.9 → 2.1.10, idna 3.20 → 3.21, nvidia-ml-py 13.615.71 → 13.620.70. Everything else is the version 2.4.9.1 ran.
+- No storage-format or migration changes.
 
 
 ## [2.4.9.1] - 2026-12-17
