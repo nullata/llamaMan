@@ -81,6 +81,23 @@ function _dashNodes() {
   }];
 }
 
+// GPUs left out of "GPUs instances may use" (Settings -> Node & limits) are
+// greyed out and labelled; a toggle in the GPU section's heading hides them.
+// Remembered per browser. The toggle shows only when some GPU is excluded.
+const HIDE_UNUSED_GPUS_KEY = 'llamaman-hide-unused-gpus';
+
+function hideUnusedGpus() {
+  try { return localStorage.getItem(HIDE_UNUSED_GPUS_KEY) === '1'; } catch (e) { return false; }
+}
+
+function setHideUnusedGpus(hide) {
+  try { localStorage.setItem(HIDE_UNUSED_GPUS_KEY, hide ? '1' : '0'); } catch (e) { /* ignore */ }
+  renderDashNodes();
+}
+
+const UNUSED_GPU_TIP = 'Not in GPUs instances may use (Settings → Node & limits), so instances '
+  + 'don\'t get this GPU unless their own GPU Devices picks it.';
+
 function _gpuTile(g, node, cluster) {
   const vramPct = g.memory_total_mb ? (g.memory_used_mb / g.memory_total_mb) * 100 : 0;
   const core = g.utilization_pct ?? 0;
@@ -91,10 +108,14 @@ function _gpuTile(g, node, cluster) {
   const vramText = g.memory_note
     ? `n/a <span class="info-tip" tabindex="0" role="button" aria-label="Why VRAM isn't shown" data-tip="${escHtml(g.memory_note)}"><i class="fa-solid fa-circle-info"></i></span>`
     : `${_gb(g.memory_used_mb)} / ${_gb(g.memory_total_mb)} GB`;
-  return `<article class="gpu-tile${node.online ? '' : ' is-offline'}">
+  const unused = g.excluded
+    ? `<span class="node-card-tag gpu-tile-unused" title="${escHtml(UNUSED_GPU_TIP)}">not used by instances</span>`
+    : '';
+  return `<article class="gpu-tile${node.online ? '' : ' is-offline'}${g.excluded ? ' is-unused' : ''}">
     <div class="gpu-tile-head">
       ${cluster ? `<span class="gpu-tile-node">${escHtml(node.name || '')}</span><span class="gpu-tile-sep">/</span>` : ''}
       <span class="gpu-tile-idx">GPU ${escHtml(String(g.index ?? ''))}</span>
+      ${unused}
       <span class="gpu-tile-temp${tempCls}">${temp == null ? '-' : `${temp}&deg;C`}</span>
     </div>
     <div class="gpu-tile-name" title="${escHtml(g.name || '')}">${escHtml(g.name || 'Unknown GPU')}</div>
@@ -181,9 +202,22 @@ function renderDashNodes() {
   // GPUs: one equal tile each, grouped by node (in node order), then index.
   const gpuHost = document.getElementById('dash-gpus');
   if (!gpuHost) return;
+  const anyUnused = gpuNodes.some(n => n.gpus.some(g => g.excluded));
+  const hideUnused = anyUnused && hideUnusedGpus();
+  const shownGpus = n => [...n.gpus].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    .filter(g => !(hideUnused && g.excluded));
+  const unusedBtn = document.getElementById('dash-gpus-unused');
+  if (unusedBtn) {
+    unusedBtn.hidden = !anyUnused;
+    unusedBtn.setAttribute('aria-pressed', String(hideUnused));
+    const count = gpuNodes.reduce((s, n) => s + n.gpus.filter(g => g.excluded).length, 0);
+    unusedBtn.innerHTML = hideUnused
+      ? `<i class="fa-solid fa-eye"></i> Show unused GPUs (${count})`
+      : '<i class="fa-solid fa-eye-slash"></i> Hide unused GPUs';
+  }
   const tiles = [];
   gpuNodes.forEach(n => {
-    [...n.gpus].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    shownGpus(n)
       .filter(g => dashMatches(`${n.name} gpu ${g.index} gpu${g.index} ${g.name || ''}`))
       .forEach(g => tiles.push(_gpuTile(g, n, cluster)));
   });
@@ -191,8 +225,11 @@ function renderDashNodes() {
   // Hide the section only when no system has a GPU; a filtered node without
   // one gets a note instead, so the filter chip stays reachable.
   if (section) section.hidden = !nodes.some(n => n.gpus.length);
-  if (!tiles.length && (window.dashNodeFilter || searching)) {
-    tiles.push(`<div class="dash-empty">${searching ? 'No GPUs match.' : 'No GPUs on this system.'}</div>`);
+  if (!tiles.length && (window.dashNodeFilter || searching || hideUnused)) {
+    const why = searching ? 'No GPUs match.'
+      : (hideUnused && gpuNodes.some(n => n.gpus.length)) ? 'Only unused GPUs here, and they are hidden.'
+      : 'No GPUs on this system.';
+    tiles.push(`<div class="dash-empty">${why}</div>`);
   }
   // Few GPUs: tiles as wide as the system cards. Many: a denser grid.
   gpuHost.classList.toggle('is-dense', tiles.length > 8);
@@ -201,12 +238,13 @@ function renderDashNodes() {
   // Collapsed summary: one mini VRAM bar per GPU, grouped by node.
   const gpuSum = document.getElementById('dash-gpus-summary');
   if (gpuSum) {
-    gpuSum.innerHTML = gpuNodes.filter(n => n.gpus.length).map(n => {
-      const bars = [...n.gpus].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(g => {
+    gpuSum.innerHTML = gpuNodes.filter(n => shownGpus(n).length).map(n => {
+      const bars = shownGpus(n).map(g => {
         const pct = g.memory_total_mb ? clampPercent((g.memory_used_mb / g.memory_total_mb) * 100) : 0;
         const temp = Number.isFinite(g.temperature_c) ? `, ${g.temperature_c}°C` : '';
-        const title = `${n.name} / GPU ${g.index}: ${g.name || ''} - VRAM ${Math.round(pct)}%, core ${g.utilization_pct ?? 0}%${temp}`;
-        return `<span class="sum-gpu" title="${escHtml(title)}"><span style="height:${Math.max(pct, 4)}%;background:${_pctColor(pct)};"></span></span>`;
+        const unused = g.excluded ? ' (not used by instances)' : '';
+        const title = `${n.name} / GPU ${g.index}: ${g.name || ''}${unused} - VRAM ${Math.round(pct)}%, core ${g.utilization_pct ?? 0}%${temp}`;
+        return `<span class="sum-gpu${g.excluded ? ' is-unused' : ''}" title="${escHtml(title)}"><span style="height:${Math.max(pct, 4)}%;background:${_pctColor(pct)};"></span></span>`;
       }).join('');
       return `<span class="sum-chip${n.online ? '' : ' is-offline'}">
         ${cluster ? `<span class="sum-name">${escHtml(n.name || '')}</span>` : ''}<span class="sum-gpus">${bars}</span></span>`;
@@ -214,7 +252,7 @@ function renderDashNodes() {
   }
   const gMeta = document.getElementById('dash-gpus-meta');
   if (gMeta) {
-    const all = gpuNodes.flatMap(n => n.gpus);
+    const all = gpuNodes.flatMap(n => shownGpus(n));
     const used = all.reduce((s, g) => s + (g.memory_used_mb || 0), 0);
     const total = all.reduce((s, g) => s + (g.memory_total_mb || 0), 0);
     gMeta.textContent = `${all.length} GPU${all.length !== 1 ? 's' : ''}`
@@ -266,6 +304,11 @@ async function stopAllOnNode(nodeId, nodeName) {
   if (typeof refreshAfterPeerAction === 'function') refreshAfterPeerAction(nodeId);
   if (typeof pollInstances === 'function') await pollInstances();
 }
+document.getElementById('dash-gpus-unused')?.addEventListener('click', (e) => {
+  // Inside a collapsible heading: don't toggle the section.
+  e.stopPropagation();
+  setHideUnusedGpus(!hideUnusedGpus());
+});
 document.querySelectorAll('.dash-filter').forEach(el => el.addEventListener('click', (e) => {
   // Inside a collapsible heading: don't toggle the section.
   e.stopPropagation();

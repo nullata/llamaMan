@@ -59,7 +59,7 @@
 |---|---|---|---|
 | **GPU Layers** | `-1` | `--n-gpu-layers` / `--gpu-layers` / `-ngl`（别名） | `-1` = **auto**（llama.cpp 自动估算 VRAM 并选择；可能将部分层留在 CPU）。`-2` = **all**（强制卸载所有层；装不下则失败）。`0` = 仅 CPU，容器不附加 GPU。任何正整数 N 表示从底部起精确卸载 N 层 |
 | **MoE CPU Layers** | `0` | `--cpu-moe` / `--n-cpu-moe` | 仅对混合专家（MoE）模型有意义。`0` = 不生成任何标志。`-1` = `--cpu-moe`（所有层的路由专家权重常驻 CPU）。正整数 N = `--n-cpu-moe N`（前 N 层的专家置于 CPU）。在大型 MoE 上可将 VRAM 缩减约 4-10 倍，因为专家占了权重的大部分但每个 token 仅激活少数几个。在稠密模型上无效：llama.cpp 的正则（`\.ffn_(up\|down\|gate\|gate_up)_(ch\|)exps`）匹配不到任何内容，覆盖设置会被静默忽略。**不涵盖共享专家**（DeepSeek-MoE / Qwen2-MoE / Hunyuan-MoE 中的 `_shexp`）—— 如需覆盖请在 Extra Args 中添加 `-ot` 选项 |
-| **GPU Devices** | *(all)* | *(容器级别)* | 逗号分隔的附加宿主机 GPU 索引（例如 `0,1`）。容器内部会从 0 重新编号。编号与仪表盘上的 GPU 卡片一致 |
+| **GPU Devices** | *(all)* | *(容器级别)* | 逗号分隔的附加宿主机 GPU 索引（例如 `0,1`）。容器内部会从 0 重新编号。编号与仪表盘上的 GPU 卡片一致。留空时使用 **GPUs instances may use**（Settings → Node & limits），该项也为空时使用全部 GPU。在那里被排除的 GPU 会在仪表盘上变灰并标注 *not used by instances*，卡片上方的 **Hide unused GPUs** 可将其隐藏 |
 | **Split Mode** | `layer` | `--split-mode` | `none`（单 GPU，忽略 Tensor Split）/ `layer`（llama.cpp 默认值；按整层切分）/ `row`（切分张量行；通常仅在具备 NVLink 等高速互联时才有优势） |
 | **Tensor Split** | *(auto)* | `--tensor-split` | 容器可见的每个 GPU 逗号分隔的相对权重（例如 `24,16`）。留空会在启动时根据每个 GPU 的总显存自动填充。当 Split Mode = `none` 或仅单张 GPU 可见时被忽略 |
 

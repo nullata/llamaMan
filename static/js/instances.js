@@ -722,12 +722,13 @@ function updateMmprojState() {
 // GPU Settings section
 // -------------------------------------------------------------------------
 // Which host GPU indices this launch will make visible to llama.cpp inside
-// the container. Empty gpu_devices means "all", so we default to every
-// index the target node reports. Filters non-numeric junk so a stray typo
-// (e.g. "0, a, 1") doesn't blow up the Auto calc.
+// the container. Empty gpu_devices means the node's "GPUs instances may use",
+// so we default to every index the target node reports that it doesn't
+// exclude (#196). Filters non-numeric junk so a stray typo (e.g. "0, a, 1")
+// doesn't blow up the Auto calc.
 function _visibleGpuIndicesForLaunch(allGpus) {
   const raw = (document.getElementById('f-gpu-devices')?.value || '').trim();
-  if (!raw) return allGpus.map(g => g.index);
+  if (!raw) return allGpus.filter(g => !g.excluded).map(g => g.index);
   return raw.split(',')
     .map(s => parseInt(s.trim(), 10))
     .filter(n => Number.isInteger(n) && allGpus.some(g => g.index === n));
@@ -770,6 +771,14 @@ async function updateGpuSettingsState() {
   // field's info-tip. So we have to disable the input explicitly to actually
   // block interaction.
   if (devicesInput) devicesInput.disabled = devicesDisabled;
+  // Blank GPU Devices means the node's "GPUs instances may use": say which
+  // GPUs that is when the node leaves some out (#196).
+  if (devicesInput) {
+    const allowed = gpus.filter(g => !g.excluded).map(g => g.index);
+    devicesInput.placeholder = allowed.length && allowed.length < gpus.length
+      ? `(node default: ${allowed.join(',')})  e.g. 0  or 0,1`
+      : '(all)  e.g. 0  or 0,1';
+  }
 
   // Split Mode + Tensor Split need 2+ visible GPUs to matter. With one
   // visible GPU llama.cpp runs on that single device regardless of the
