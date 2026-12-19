@@ -71,6 +71,7 @@ function _dashNodes() {
     return nodes.map(n => ({
       id: n.node_id, name: n.node_name, self: n.is_self, online: n.online,
       system: (n.snapshot || {}).system || {}, gpus: (n.snapshot || {}).gpus || [],
+      versionTag: nodeVersionTag(n),
     }));
   }
   const host = document.getElementById('dash-nodes');
@@ -110,6 +111,7 @@ function _nodeCard(n, cluster) {
     sys.cpu_cores != null ? `${sys.cpu_cores} cores` : '',
     `${n.gpus.length} GPU${n.gpus.length !== 1 ? 's' : ''}`,
     `${running} running`,
+    n.versionTag || '',
   ].filter(Boolean).join(' · ');
   const dot = `<span class="cluster-dot ${n.online ? 'cluster-dot-online' : 'cluster-dot-offline'}"
     title="${n.online ? 'online' : 'offline'}"></span>`;

@@ -97,7 +97,7 @@ function renderNodeMenu() {
     return `<div class="node-menu-item">
       ${nodeOnlineDot(n)}
       <div class="node-menu-main">
-        <div class="node-menu-name">${escHtml(n.node_name || '')}${n.is_self ? ' <span class="node-card-tag">this node</span>' : ''} ${reach}</div>
+        <div class="node-menu-name">${escHtml(n.node_name || '')}${n.is_self ? ' <span class="node-card-tag">this node</span>' : ''} ${reach} ${nodeVersionTag(n)}</div>
         <div class="node-menu-sub">${escHtml(n.vendor || 'cpu')} · ${gpus} GPU${gpus !== 1 ? 's' : ''} · ${running} running${hb ? ` · ${n.online ? 'seen' : 'last seen'} ${hb}` : ''}</div>
       </div>
     </div>`;
@@ -264,7 +264,7 @@ function renderClusterTab(data) {
       <code class="tbl-mono" title="${escHtml(n.advertise_url || '')}">${escHtml(n.advertise_url || '(no url)')}</code>
       <span class="tbl-muted">${escHtml(n.vendor || 'cpu')}</span>
       <span class="tbl-muted">${instCount}</span>
-      <span class="tbl-muted">${n.online ? '' : 'last seen '}${escHtml(hb)} ${nodeReachBadge(n)}</span>
+      <span class="tbl-muted">${n.online ? '' : 'last seen '}${escHtml(hb)} ${nodeReachBadge(n)} ${nodeVersionTag(n)}</span>
     </div>`;
   }).join('');
 }
@@ -273,6 +273,22 @@ function nodeOnlineDot(n) {
   const cls = n.online ? 'cluster-dot-online' : 'cluster-dot-offline';
   const title = n.online ? 'online' : 'offline';
   return `<span class="cluster-dot ${cls}" title="${title}"></span>`;
+}
+
+// The llamaMan version a node runs (snapshot.system.version), flagged when it
+// differs from this node's own: a peer left on another release behaves
+// differently and nothing else shows it. A peer on a release that predates the
+// field sends none, and then nothing is shown.
+function nodeVersionTag(n) {
+  const versionOf = (x) => escHtml(String(((x && x.snapshot || {}).system || {}).version || ''));
+  const ver = versionOf(n);
+  if (!ver) return '';
+  const own = versionOf(((window.clusterState || {}).nodes || []).find(x => x.is_self));
+  if (n.is_self || !own || ver === own) {
+    return `<span class="text-meta">v${ver}</span>`;
+  }
+  // text-meta keeps the icon and the version on one line.
+  return `<span class="text-meta node-menu-warn" title="Runs ${ver}; this node runs ${own}"><i class="fa-solid fa-triangle-exclamation"></i> v${ver}</span>`;
 }
 
 // HTTP reachability of a peer FROM this node - the path dispatch/work-stealing

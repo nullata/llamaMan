@@ -24,7 +24,7 @@ environment:
   - CLUSTER_ADVERTISE_URL=http://srv1:5000  # this node's address, routable from peers
 ```
 
-Chaque node envoie un heartbeat toutes les ~5 s ; un node silencieux au-delà de `CLUSTER_NODE_ONLINE_WINDOW_S` (45 s par défaut) s'affiche hors ligne. Consultez et gérez sous **Settings → Cluster**.
+Chaque node envoie un heartbeat toutes les ~5 s ; un node silencieux au-delà de `CLUSTER_NODE_ONLINE_WINDOW_S` (45 s par défaut) s'affiche hors ligne. Consultez et gérez sous **Settings → Cluster**. La liste des nodes qui s'y trouve, le menu des nodes de l'en-tête et les cartes système du dashboard affichent la version de llamaMan de chaque node, avec une icône d'avertissement lorsqu'elle diffère de celle du node que vous consultez (survolez-la pour voir les deux versions) ; un node dont la version est antérieure à cette fonctionnalité n'en affiche aucune.
 
 Quelques réglages sont par node car ils sont spécifiques à l'hôte : les **Docker images** suivies, les interrupteurs d'éviction du plafond de modèles et les [réglages de réveil sous charge](#waking-under-load). Tout le reste est partagé à l'échelle du cluster. Les alias de groupes en file partagée actifs sont annoncés comme des modèles sélectionnables dans `/api/tags` et `/v1/models` (dédupliqués à l'échelle du cluster), donc un client peut envoyer l'alias et le voir routé vers le node le moins chargé qui le sert.
 

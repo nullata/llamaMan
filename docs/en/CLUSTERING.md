@@ -22,7 +22,7 @@ environment:
   - CLUSTER_ADVERTISE_URL=http://srv1:5000  # this node's address, routable from peers
 ```
 
-Each node heartbeats every ~5s; a node silent past `CLUSTER_NODE_ONLINE_WINDOW_S` (default 45s) shows offline. Inspect and manage under **Settings → Cluster**.
+Each node heartbeats every ~5s; a node silent past `CLUSTER_NODE_ONLINE_WINDOW_S` (default 45s) shows offline. Inspect and manage under **Settings → Cluster**. The node list there, the header node menu and the Dashboard's system cards show each node's llamaMan version, with a warning icon when it differs from the node you are viewing (hover for both versions); a peer on a release older than this feature shows none.
 
 A few settings are scoped per node because they're host-specific: tracked **Docker images**, the model-cap eviction toggles, and the [eager wake settings](#waking-under-load). Everything else is shared cluster-wide. Live shared-queue group aliases are advertised as selectable models in `/api/tags` and `/v1/models` (deduped cluster-wide), so a client can send the alias and have it routed to the least-loaded node serving it.
 
