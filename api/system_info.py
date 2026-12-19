@@ -269,22 +269,44 @@ def _query_via_container_exec() -> list[dict] | None:
     return None
 
 
+def _mark_excluded(gpus: list[dict]) -> list[dict]:
+    """Flag the GPUs left out of "GPUs instances may use" (Settings -> Node &
+    limits) with excluded=True, so the dashboard can grey them out and the
+    launch form can leave them out of its VRAM math (#196). Instances already
+    get only the chosen GPUs; nothing showed it. Only a list of GPU numbers
+    marks anything - empty, "all" or device UUIDs leave every GPU as is."""
+    try:
+        from core import runtime_settings as rs
+        raw = (rs.gpu_devices() or "").strip()
+    except Exception:
+        return gpus
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if not parts or not all(p.isdigit() for p in parts):
+        return gpus
+    allowed = {int(p) for p in parts}
+    for g in gpus:
+        if isinstance(g.get("index"), int) and g["index"] not in allowed:
+            g["excluded"] = True
+    return gpus
+
+
 def collect_gpu_info() -> dict:
     """Return {"gpus": [...], "vendor": "cuda"|"rocm"|"intel"|None}
     (with an optional "error" when no gpus found). Shared by the /api/gpu-info
     route and the cluster snapshot builder. The vendor field lets the UI grey
     out per-instance GPU-selection controls on Intel, where they're silently
-    ignored inside the container (see api/instances.py::_run_container)."""
+    ignored inside the container (see api/instances.py::_run_container).
+    A GPU outside "GPUs instances may use" carries excluded=True."""
     from core.gpu import get_vendor, query_gpus
     vendor = get_vendor()
     gpus = query_gpus()
     if gpus is not None:
-        return {"gpus": gpus, "vendor": vendor}
+        return {"gpus": _mark_excluded(gpus), "vendor": vendor}
 
     # Fallback: exec into a running llama-server container
     gpus = _query_via_container_exec()
     if gpus is not None:
-        return {"gpus": gpus, "vendor": vendor}
+        return {"gpus": _mark_excluded(gpus), "vendor": vendor}
 
     return {
         "gpus": [],

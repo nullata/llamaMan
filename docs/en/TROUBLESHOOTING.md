@@ -5,6 +5,8 @@ The full symptom → fix table. The [README](../../README.md#troubleshooting) ke
 | Symptom | Fix |
 |---|---|
 | Instance stuck on **starting** | Check logs via the Logs button. Common: OOM, model path typo, corrupt GGUF, image not pulled |
+| **starting** with an empty log right after a launch | The model's Docker image is still downloading; the log fills once the container starts. **Stop** cancels the launch |
+| Embedding or rerank requests get 429 or 504 | The instance's **Max Concurrent** gates them like chat requests. Raise it or **Max Queue Depth**, or set it to `0` |
 | _"Docker image not found"_ | Pull the matching image: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (or `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ on launch | Ensure `/var/run/docker.sock` is mounted (default in `docker-compose.yml`) |
 | No GPU / CUDA error | Ensure NVIDIA Container Toolkit is installed and `docker run --gpus all` works on the host |

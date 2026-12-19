@@ -26,6 +26,14 @@ jobs:
       - name: Compile
         run: python -m compileall -q app.py config.py gunicorn.conf.py api core proxy storage scripts tests
 
+      # Dead imports/names, undefined names, bare excepts. Version pinned
+      # explicitly (not in requirements.txt - that file is the runtime
+      # hash-lock and this install must stay a separate command).
+      - name: Lint
+        run: |
+          pip install ruff==0.13.3
+          ruff check app.py config.py gunicorn.conf.py api core proxy storage scripts tests
+
       # Each test file sets its own required env vars (LLAMAMAN_NODE_NAME etc.)
       # via os.environ.setdefault, so no env setup is needed here.
       - name: Test

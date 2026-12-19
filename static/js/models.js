@@ -124,13 +124,15 @@ async function updateGpuLayersSuggestion() {
     return;
   }
 
-  // Determine which GPUs are active
+  // Determine which GPUs are active: the instance's own GPU Devices, else
+  // the node's "GPUs instances may use" (excluded GPUs never reach the
+  // container, so their VRAM can't hold layers - #196).
   let activeGpus;
   if (gpuDevicesRaw) {
     const indices = gpuDevicesRaw.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n));
     activeGpus = gpus.filter(g => indices.includes(g.index));
   } else {
-    activeGpus = gpus;
+    activeGpus = gpus.filter(g => !g.excluded);
   }
   if (!activeGpus.length) {
     el.textContent = '';

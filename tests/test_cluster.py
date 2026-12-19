@@ -370,7 +370,6 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         ctx (32768) rather than the trained max (131072) or a 404. Regression
         for the bug where an Ollama client couldn't detect the llamaman-declared
         context size for a share_queue_group alias."""
-        import api.llamaman as llamaman
         self._add_local("i1", "chat-14b", path="/models/qwen2.5-14b.gguf")
         with self._instances_lock:
             self._instances["i1"]["config"] = {
@@ -382,7 +381,15 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         fake_model = {"name": "qwen2.5-14b", "path": "/models/qwen2.5-14b.gguf",
                       "type": "gguf", "quant": "", "size_bytes": 42, "size_display": ""}
 
-        app_module = __import__("app").app
+        # Import app WITHOUT boot side effects - the first import in a
+        # full-suite run used to run load_state() against shared test storage
+        # and bind a real idle proxy on 8001, leaking into later modules
+        # (issue #186). See tests/app_boot.py.
+        try:
+            import app_boot
+        except ImportError:  # run as a tests.* package
+            from tests import app_boot
+        app_module = app_boot.import_app().app
         # Bypass the before_request auth hook; we're only exercising the handler.
         saved_before = app_module.before_request_funcs
         app_module.before_request_funcs = {}
@@ -497,7 +504,15 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         """Common /api/show POST harness: bypass the before_request auth hook
         (we're only exercising the handler), apply storage patches, return the
         Flask test response."""
-        app_module = __import__("app").app
+        # Import app WITHOUT boot side effects - the first import in a
+        # full-suite run used to run load_state() against shared test storage
+        # and bind a real idle proxy on 8001, leaking into later modules
+        # (issue #186). See tests/app_boot.py.
+        try:
+            import app_boot
+        except ImportError:  # run as a tests.* package
+            from tests import app_boot
+        app_module = app_boot.import_app().app
         saved_before = app_module.before_request_funcs
         app_module.before_request_funcs = {}
         try:
@@ -564,7 +579,6 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         /api/show for the group name resolves to the local rep (via
         _resolve_group_to_local_model) but the reported ctx must be the peer's
         smaller value so a prompt sized to it fits any dispatch target."""
-        import api.llamaman as llamaman
         self._add_local("i1", "g", ctx=32768, path="/models/qwen.gguf")
         self._add_peer("n2", "g", ctx=8192, path="/peer/small.gguf")
         fake_model = {"name": "qwen", "path": "/models/qwen.gguf",
@@ -583,7 +597,6 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         name. Guards the 'both address routes agree' invariant: file-name and
         group-name /api/show must return the same ctx or clients would see a
         ceiling that depends on which id they happened to send."""
-        import api.llamaman as llamaman
         self._add_local("i1", "g", ctx=32768, path="/models/qwen.gguf")
         self._add_peer("n2", "g", ctx=8192, path="/peer/small.gguf")
         fake_model = {"name": "qwen", "path": "/models/qwen.gguf",
@@ -1269,7 +1282,6 @@ class GateOverflowTests(unittest.TestCase):
         g = RequestGate(max_concurrent=1, max_queue_depth=10)
         self.assertTrue(g.acquire(timeout=1))  # hold the slot
 
-        stop = threading.Event()
 
         def waiter():
             g.acquire_or_overflow(

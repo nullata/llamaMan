@@ -11,7 +11,6 @@ All endpoints are inert (return enabled=false / empty) when clustering is not
 configured, so the dashboard behaves exactly as before on single-node installs.
 """
 
-import os
 import threading
 
 from flask import Blueprint, Response, g, has_request_context, jsonify, request
@@ -103,7 +102,6 @@ def build_local_snapshot() -> dict:
     single-node dashboard endpoints use, so remote rendering matches local."""
     from api.system_info import collect_system_info, collect_gpu_info
     from api.instances import _public_instance
-    from core.helpers import public_dict
     from core.state import instances, instances_lock, downloads, downloads_lock
 
     # Phase-timed (LLAMAMAN_PERF_LOG=1): runs on the 5s heartbeat thread.

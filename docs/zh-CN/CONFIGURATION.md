@@ -51,7 +51,7 @@ gunicorn 下的单个进程即可在 `:5000` 上提供 UI/API 服务，并在 `:
 | AMD | `/sys/class/drm` sysfs | 挂载 `/sys/class/drm:ro` 卷（默认已包含） |
 | Intel Arc | 负载和温度来自 `/sys/class/drm` sysfs；显存来自驱动在 `/dev/dri/renderD*` 上的内存查询 | 与 AMD 相同的挂载配置。若要显示显存，还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷）。A 系列显卡（i915 驱动），以及内核早于 6.18 的 B 系列显卡（xe 驱动），还需要 `PERFMON` 权能（`cap_add: [PERFMON]`）才能报告显存。缺少这些时，仪表盘会将显存显示为 n/a，并附注说明需要添加什么 |
 
-GPU 名称在显卡提供时取自 sysfs。其他 AMD 显卡按 llamaMan 自带的 libdrm `amdgpu.ids` 命名；如需更新的版本，可将宿主机的 `/usr/share/libdrm` 以只读方式挂载。Intel Arc 显卡按内置列表命名。两者都没有的显卡会在已挂载的系统 `pci.ids` 中查找，否则显示为 "AMD GPU" 或 "Intel GPU"。参见 `docker-compose.yml` 中被注释掉的行。
+GPU 名称在显卡提供时取自 sysfs。其他 AMD 显卡按 llamaMan 自带的 libdrm `amdgpu.ids` 命名；如需更新的版本，可将宿主机的 `/usr/share/libdrm` 以只读方式挂载。列表中没有的修订版本，如果该芯片已列出的所有修订版本名称相同，则使用该名称。Intel Arc 显卡以及 `amdgpu.ids` 中没有的桌面版 Ryzen 9000 集成显卡按内置列表命名。两者都没有的显卡会在已挂载的系统 `pci.ids` 中查找，否则显示为 "AMD GPU" 或 "Intel GPU"。参见 `docker-compose.yml` 中被注释掉的行。
 
 若无原生访问权限，llamaMan 会回退到在运行中的容器内执行 `nvidia-smi` / `rocm-smi`。统计信息始终反映宿主机 GPU 的完整状态。
 
@@ -160,7 +160,7 @@ MariaDB 同样是启用[集群](CLUSTERING.md)和[知识库](KNOWLEDGE-BASE.md)�
 | `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | 实例的公共端口池。llamaMan 代理后面的实例在 **llamaMan 容器内** 监听这些端口，因此发布时容器一侧必须是该范围（例如 `18000-18020:8000-8020`）；未发布时启动日志会发出警告 |
 | `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | 在代理后运行的 llama-server 容器所发布的主机端口。仅在与主机上的其他服务冲突时修改 |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Ollama 兼容 proxy 的端口 |
-| `SECRET_KEY` | *(自动)* | Flask session 密钥。未设置时自动从 machine-id 派生。多副本部署时请显式设置 |
+| `SECRET_KEY` | *(自动)* | Flask session 密钥。未设置时自动生成一次随机密钥并保存在 `DATA_DIR/secret_key`；要更换密钥，请删除该文件并重启（所有会话都会退出登录）。多副本部署时请显式设置。docker-compose 旧的示例值 `change-me-to-something-random` 会被忽略 |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Session cookie 名称。使用命名空间以确保 llamaman 能与同一主机上的其他 Flask 应用共存 —— cookie 的作用域取决于 host+path，而非端口 |
 | `DATABASE_URL` | *(未设置)* | MariaDB/MySQL 连接字符串。未设置 = 使用 JSON 文件 |
 | `LLAMAMAN_DB_MIRROR` | *(未设置)* | 强制开启（`1`）/ 关闭（`0`）本地 DB 镜像，覆盖按节点的设置。仅在设置了 `DATABASE_URL` 时有意义 |

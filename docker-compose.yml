@@ -63,8 +63,11 @@ services:
       # still work until a value is saved there, but are deprecated.)
       #
       # Optional:
-      # Fixed session secret (otherwise derived from the machine id)
-      # - SECRET_KEY=change-me-to-something-random
+      # Session secret. If unset, a random key is generated once and kept in
+      # ./data/secret_key (existing logins reset once on upgrade). Set it
+      # explicitly for multi-replica deployments or to control it yourself.
+      # Make one with: python3 -c 'import secrets; print(secrets.token_hex(32))'
+      # - SECRET_KEY=
       # MariaDB/MySQL instead of JSON files in ./data (required for clustering)
       # - DATABASE_URL=mysql+pymysql://llama:password@mariadb:3306/llamaman
       # Instance port range, if you change the mapping under ports: (container side)

@@ -32,7 +32,7 @@ Todos os endpoints retornam / aceitam JSON. Os endpoints de gestão precisam de 
 | `GET` | `/api/next-port` | Obter a próxima porta disponível do pool |
 | `POST` | `/api/preview-command` | Renderizar o comando `llama-server ...` equivalente para um corpo de lançamento (usado pela ferramenta "Copy llama.cpp command" da UI; não lança nada) |
 
-**Corpo de lançamento** (`POST /api/instances`): os campos do formulário de lançamento, serializados como JSON. Veja a [Referência das configurações de lançamento](LAUNCH-SETTINGS.md#launch-settings-reference) para cada campo e seu padrão; campos com valor enum (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) aceitam apenas os valores listados lá e usam por padrão o padrão da referência. Campos numéricos deixados como `null` ou omitidos usam o padrão da referência; campos desconhecidos são ignorados.
+**Corpo de lançamento** (`POST /api/instances`): os campos do formulário de lançamento, serializados como JSON. Veja a [Referência das configurações de lançamento](LAUNCH-SETTINGS.md#launch-settings-reference) para cada campo e seu padrão; campos com valor enum (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) aceitam apenas os valores listados lá e usam por padrão o padrão da referência. Campos numéricos deixados como `null` ou omitidos usam o padrão da referência; campos desconhecidos são ignorados. Uma inicialização ou reinício recusado pelo estado atual do node (porta em uso, limite de modelos atingido, uma instância por modelo, uma inicialização já em andamento) retorna `409`.
 
 Casos-limite que vale a pena registrar:
 
@@ -94,7 +94,7 @@ Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `50
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | Obter / salvar configurações globais. As chaves por node incluem `eager_wake_enabled` e `eager_wake_polls`; veja [Acordar sob carga](CLUSTERING.md#waking-under-load) |
 | `GET` | `/api/system-info` | Uso de CPU, contagem de núcleos, uso de RAM |
-| `GET` | `/api/gpu-info` | VRAM e utilização por GPU (nativo; recorre a exec no container) |
+| `GET` | `/api/gpu-info` | VRAM e utilização por GPU (nativo; recorre a exec no container). Uma GPU fora de **GPUs instances may use** vem com `excluded: true` |
 | `GET` | `/health` | `{"status": "ok"}` - sempre aberto, sem auth necessária |
 | `GET` | `/api/request-log/conversations` | Conversas recentes com metadados agregados (`limit` na query, padrão 100, máx. 500) |
 | `GET` | `/api/request-log/conversations/<id>` | Todos os turnos registrados de uma conversa, mais antigos primeiro |

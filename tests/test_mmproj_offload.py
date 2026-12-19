@@ -166,7 +166,6 @@ class RestartRouteOffloadTests(unittest.TestCase):
             instances["inst-1"] = inst
         with patch("api.instances._merge_preset_into_config",
                    side_effect=lambda p, c: c), \
-             patch("api.instances.kill_instance_process"), \
              patch("api.instances.stop_container"), \
              patch("api.instances.launch_instance") as launch:
             launch.return_value = ({"id": "inst-2"}, None)

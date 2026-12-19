@@ -28,7 +28,7 @@ All endpoints return / accept JSON. Management endpoints need a session cookie (
 | `GET` | `/api/next-port` | Get next available port from the pool |
 | `POST` | `/api/preview-command` | Render the equivalent `llama-server ...` command for a launch body (used by the UI's "Copy llama.cpp command" tool; does not launch anything) |
 
-**Launch body** (`POST /api/instances`): the launch form's fields, serialized as JSON. See the [Launch settings reference](LAUNCH-SETTINGS.md#launch-settings-reference) for every field and its default; enum-valued fields (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) accept only the values listed there and default to the reference's default. Numeric fields left as `null` or omitted use the reference default; unknown fields are ignored.
+**Launch body** (`POST /api/instances`): the launch form's fields, serialized as JSON. See the [Launch settings reference](LAUNCH-SETTINGS.md#launch-settings-reference) for every field and its default; enum-valued fields (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) accept only the values listed there and default to the reference's default. Numeric fields left as `null` or omitted use the reference default; unknown fields are ignored. A launch or restart refused because of the node's current state (a port in use, the model limit reached, one instance per model, a start already in progress) returns `409`.
 
 Boundary quirks worth pinning:
 
@@ -87,7 +87,7 @@ A model that simply isn't known returns `model '<name>' not found`, as `500` on 
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | Get / save global settings. Per-node keys include `eager_wake_enabled` and `eager_wake_polls`; see [Waking under load](CLUSTERING.md#waking-under-load) |
 | `GET` | `/api/system-info` | CPU usage, core count, RAM usage |
-| `GET` | `/api/gpu-info` | Per-GPU VRAM and utilization (native; falls back to container exec) |
+| `GET` | `/api/gpu-info` | Per-GPU VRAM and utilization (native; falls back to container exec). A GPU left out of **GPUs instances may use** has `excluded: true` |
 | `GET` | `/health` | `{"status": "ok"}` - always open, no auth required |
 | `GET` | `/api/request-log/conversations` | Recent conversations with rolled-up metadata (`limit` query, default 100, max 500) |
 | `GET` | `/api/request-log/conversations/<id>` | All recorded turns for one conversation, oldest first |

@@ -7,6 +7,8 @@ La tabla completa síntoma → corrección. El [README](../../README.md#troubles
 | Síntoma | Corrección |
 |---|---|
 | Instancia atascada en **starting** | Revisa los registros con el botón Logs. Comunes: OOM, errata en la ruta del modelo, GGUF corrupto, imagen no descargada |
+| **starting** con el log vacío justo después de lanzar | La imagen Docker del modelo aún se está descargando; el log se llena cuando arranca el contenedor. **Stop** cancela el lanzamiento |
+| Las peticiones de embeddings o rerank reciben 429 o 504 | **Max Concurrent** de la instancia las limita igual que a las de chat. Súbelo o sube **Max Queue Depth**, o ponlo en `0` |
 | _"Docker image not found"_ | Descarga la imagen correspondiente: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (o `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ al lanzar | Asegúrate de que `/var/run/docker.sock` está montado (por defecto en `docker-compose.yml`) |
 | Sin GPU / error CUDA | Asegúrate de que NVIDIA Container Toolkit está instalado y que `docker run --gpus all` funciona en el host |

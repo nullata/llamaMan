@@ -1,6 +1,5 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
-import json
 import os
 import threading
 import time
@@ -12,7 +11,6 @@ from flask import Blueprint, Response, jsonify, request
 from config import (
     INTERNAL_PORT_RANGE_END,
     INTERNAL_PORT_RANGE_START,
-    LLAMA_CONTAINER_PORT,
     LLAMA_CONTAINER_PREFIX,
     LOGS_DIR,
     PORT_RANGE_END,
@@ -23,8 +21,8 @@ from core import runtime_settings as rs
 from core.gpu import get_vendor
 from core.helpers import (
     build_llama_cmd, ensure_docker_network, find_available_port,
-    get_docker_client, is_container_running, is_port_available,
-    excluded_from_max_models, kill_instance_process, normalize_flash_attn,
+    get_docker_client, is_port_available,
+    excluded_from_max_models, normalize_flash_attn,
     normalize_kv_unified, normalize_load_mode, normalize_reasoning_format,
     public_dict, read_log_file, resolve_llama_endpoint, stop_container,
     stream_log_file,
@@ -43,6 +41,8 @@ from core.loop_count import parse_loop_count
 from core.multimodal import parse_mmproj_config
 from core.state import (
     instances, instances_lock, save_state,
+    _claim_is_live_for, _claim_is_pending, _end_claim, _finalize_claim, _new_claim,
+    _stamp_claim,
 )
 from proxy import (
     create_gate, get_gate, remove_gate, refresh_gate,
@@ -51,10 +51,6 @@ from proxy import (
 from storage import get_storage
 
 bp = Blueprint("instances", __name__)
-
-# Fixed port llama-server listens on inside every container.
-LLAMA_CONTAINER_PORT = 8080
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -265,6 +261,9 @@ def _get_lru_chat_instances(
             if inst["id"] != exclude_instance_id
             and inst["status"] not in ("stopped",)
             and not excluded_from_max_models(inst.get("config"))
+            # A pending start-claim counts toward the limit but is never a
+            # victim: evicting it mid-pull races the launcher's cleanup (#179).
+            and not _claim_is_pending(inst)
         ]
     if ollama_managed_first:
         candidates.sort(key=lambda inst: (
@@ -486,6 +485,15 @@ def _run_container(
         return None, str(e)
 
 
+def _remove_container_by_id(container_id: str) -> None:
+    """Discard a container we know we created, by its id - never by name: a
+    name lookup can find someone else's container after a takeover (#179)."""
+    try:
+        get_docker_client().containers.get(id=container_id).remove(force=True)
+    except Exception as e:
+        logger.warning("Could not remove discarded container %s: %s", container_id[:12], e)
+
+
 def _remove_unstarted_container(container_name: str, name_conflict: bool = False) -> None:
     """containers.run creates the container, then starts it: when the start
     fails (a mount error, a full disk) the created container stays behind,
@@ -576,58 +584,78 @@ def wake_failed_message(inst_id: str) -> str:
     return f"failed to wake model: {reason}" if reason else "failed to wake model"
 
 
-def _claim_for_restart(inst_id: str, config: dict) -> str | None:
+# A start (fresh launch or wake) claims its ports, its model-limit slot and a
+# full instance record up front, then does the slow container work; the
+# markers and the compare-and-set finalize live in core.state (#179).
+def _claim_for_restart(inst_id: str, config: dict) -> tuple[str | None, str | None]:
     """A stopped instance is about to start: claim a model-limit slot and its
-    ports, and mark it starting so other starts see the claim. Returns why it
-    can't start, or None. Its port listener is started here when it has one."""
+    ports, and mark it starting so other starts see the claim. Returns
+    (reason, None) for why it can't start, or (None, claim_token) - the token
+    the caller must hand to _finalize_claim once its container exists. Its port
+    listener is started here when it has one."""
     with _port_claim_lock:
+        if _claim_is_live_for(inst_id):
+            # Our container work (and its name-based cleanup) is keyed by
+            # inst_id; a second start of the same id would collide with it (#179).
+            return "a previous start of this instance is still finishing", None
         with instances_lock:
             inst = instances.get(inst_id)
             if inst is None or inst["status"] != "stopped":
-                return "the instance is no longer stopped"
+                return "the instance is no longer stopped", None
             old_port, old_internal = inst["port"], inst.get("_internal_port")
             name = inst.get("model_name") or os.path.basename(inst.get("model_path") or "")
         if (rs.max_models() > 0 and not excluded_from_max_models(config)
                 and _count_running_chat_instances(exclude_instance_id=inst_id) >= rs.max_models()):
             return (f"the model limit is reached ({rs.max_models()} at once, "
-                    "Settings → Node & limits → Max models loaded at once)")
+                    "Settings → Node & limits → Max models loaded at once)", None)
         reserved = _reserved_ports(exclude_instance_id=inst_id)
         port = pick_port(old_port, reserved, PORT_RANGE_START, PORT_RANGE_END)
         if port is None:
-            return f"no free port in the pool ({PORT_RANGE_START}-{PORT_RANGE_END})"
+            return (f"no free port in the pool ({PORT_RANGE_START}-{PORT_RANGE_END})", None)
         internal = None
         if needs_port_proxy(config):
             internal = pick_port(old_internal, reserved | {port},
                                  INTERNAL_PORT_RANGE_START, INTERNAL_PORT_RANGE_END)
             if internal is None:
                 return (f"no free internal port ({INTERNAL_PORT_RANGE_START}-"
-                        f"{INTERNAL_PORT_RANGE_END})")
+                        f"{INTERNAL_PORT_RANGE_END})", None)
+        token = _new_claim(inst_id)
         with instances_lock:
             inst = instances.get(inst_id)
             if inst is None or inst["status"] != "stopped":
-                return "the instance is no longer stopped"
+                _end_claim(inst_id, token)
+                return "the instance is no longer stopped", None
             inst["port"] = port
             if internal:
                 inst["_internal_port"] = internal
             else:
                 inst.pop("_internal_port", None)
             inst["status"] = "starting"
+            _stamp_claim(inst, token)
     if port != old_port or (internal and internal != old_internal):
         logger.info("Instance %s (%s) starts on port %d%s (was %d%s): its old port is taken",
                     inst_id[:8], name, port, f" -> {internal}" if internal else "",
                     old_port, f" -> {old_internal}" if old_internal else "")
     if internal:
-        start_idle_proxy(inst_id, port, internal)
-    return None
+        try:
+            start_idle_proxy(inst_id, port, internal)
+        except OSError as e:
+            _unclaim_after_failed_start(inst_id, token)
+            return f"Port {port} is already in use ({e})", None
+    return None, token
 
 
-def _unclaim_after_failed_start(inst_id: str) -> None:
+def _unclaim_after_failed_start(inst_id: str, token: str | None = None) -> None:
     """A claimed start failed: back to stopped, ports back to the pool."""
+    if token:
+        _end_claim(inst_id, token)
     with instances_lock:
         inst = instances.get(inst_id)
-        if inst is not None:
+        if inst is not None and (token is None or inst.get("_claim_token") == token):
             inst["status"] = "stopped"
             inst["container_id"] = None
+            inst.pop("_claim_token", None)
+            inst.pop("_claim_fresh", None)
     stop_idle_proxy(inst_id)
 
 
@@ -691,13 +719,25 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
 
     _wake_errors.pop(inst_id, None)
     claimed = prior_status == "stopped"
+    claim_token = None
     if claimed:
         # A stopped instance gave its port and its model-limit slot back (#160).
-        reason = _claim_for_restart(inst_id, config)
+        reason, claim_token = _claim_for_restart(inst_id, config)
         if reason:
             _wake_errors[inst_id] = reason
             logger.warning("Cannot start stopped instance %s: %s", inst_id, reason)
             return False
+    else:
+        # A sleeping wake gets the same start-claim (status stays sleeping and
+        # its port stays held, but the compare-and-set and the live-claim
+        # registry apply): a stop during the pull must win, and a second
+        # start of this id must wait for this one's cleanup (#179).
+        with instances_lock:
+            inst = instances.get(inst_id)
+            if inst is None or inst["status"] != "sleeping":
+                return inst is not None and inst["status"] in ("healthy", "starting")
+            claim_token = _new_claim(inst_id)
+            _stamp_claim(inst, claim_token)
     with instances_lock:
         inst = instances.get(inst_id)
         if inst is None:
@@ -732,9 +772,11 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
             inst_id, internal_port,
         )
         _wake_errors[inst_id] = f"port {internal_port} is taken by something outside llamaMan"
+        _end_claim(inst_id, claim_token)
         with instances_lock:
             inst = instances.get(inst_id)
-            if inst:
+            if inst and inst.get("_claim_token") == claim_token:
+                inst.pop("_claim_token", None)
                 inst["status"] = "stopped"
         release_instance_reservations(inst_id)
         save_state()
@@ -751,26 +793,57 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
     except Exception:
         pass
 
-    container, err = _run_container(inst_id, container_name, model_path, internal_port, config, log_file)
-    if err:
-        logger.error("Failed to relaunch %s: %s", inst_id, err)
-        if claimed:
-            _unclaim_after_failed_start(inst_id)
+    # Every wake is a claim now: BaseException-safe around the container
+    # work, and the live-claim registry is held until our own cleanup is
+    # done, so no other start of this id can begin mid-cleanup (#179).
+    try:
+        try:
+            container, err = _run_container(inst_id, container_name, model_path, internal_port, config, log_file)
+        except BaseException:
+            if claimed:
+                _unclaim_after_failed_start(inst_id, claim_token)
+            else:
+                _end_claim(inst_id, claim_token)
+                with instances_lock:
+                    inst = instances.get(inst_id)
+                    if inst is not None and inst.get("_claim_token") == claim_token:
+                        inst.pop("_claim_token", None)
             save_state()
-        return False
+            raise
+        if err:
+            logger.error("Failed to relaunch %s: %s", inst_id, err)
+            if claimed:
+                _unclaim_after_failed_start(inst_id, claim_token)
+            else:
+                # A failed wake of a sleeping instance leaves it sleeping
+                # (unchanged behaviour): clear the claim, touch nothing else.
+                _end_claim(inst_id, claim_token)
+                with instances_lock:
+                    inst = instances.get(inst_id)
+                    if inst is not None and inst.get("_claim_token") == claim_token:
+                        inst.pop("_claim_token", None)
+            save_state()
+            return False
 
-    server_host, health_port = resolve_llama_endpoint(container_name, internal_port)
+        server_host, health_port = resolve_llama_endpoint(container_name, internal_port)
 
-    with instances_lock:
-        inst = instances.get(inst_id)
-        if inst:
-            inst["status"] = "starting"
-            inst["container_id"] = container.id
-            inst["container_name"] = container_name
-            inst["_server_host"] = server_host
-            inst["_server_port"] = health_port
-            inst["started_at"] = time.time()
-            inst["_last_request_at"] = time.time()
+        # Compare-and-set: if the record was stopped/removed during the pull,
+        # discard our container instead of reviving it (#179).
+        if not _finalize_claim(inst_id, claim_token, {
+                "status": "starting",
+                "container_id": container.id,
+                "container_name": container_name,
+                "_server_host": server_host,
+                "_server_port": health_port,
+                "started_at": time.time(),
+                "_last_request_at": time.time(),
+        }):
+            logger.warning("Wake of %s finished but its record was taken over meanwhile - "
+                           "discarding the container", inst_id[:8])
+            _remove_container_by_id(container.id)
+            return False
+    finally:
+        _end_claim(inst_id, claim_token)
 
     save_state()
 
@@ -924,7 +997,8 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     thinking_budget_tokens_override=None,
                     max_tokens_override=None,
                     token_limit_mode="fill",
-                    engine=None, engine_options=None):
+                    engine=None, engine_options=None,
+                    limit_policy="enforce"):
     # engine=None picks the engine owning model_path's virtual model, else
     # llama.cpp. Capabilities clamp the queue/feature knobs (no-op for
     # llama.cpp): Strata serves one request at a time, so its gate is forced
@@ -948,12 +1022,6 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
     max_concurrent = clamped["max_concurrent"]
     embedding_model = clamped["embedding_model"]
     spec_enabled = clamped["spec_enabled"]
-    used_ports = _reserved_ports()
-    with instances_lock:
-        same_model_live = [i for i in instances.values()
-                           if i["status"] not in ("stopped",) and i.get("model_path") == model_path]
-    if port in used_ports:
-        return None, f"Port {port} is already in use"
     blocker = eng.launch_blocker(source_path or model_path)
     if blocker:
         return None, blocker
@@ -961,27 +1029,10 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
     blocker = archive_busy_reason(model_path)
     if blocker:
         return None, blocker
-    if eng.capabilities.get("single_instance_per_model") and same_model_live:
-        other = same_model_live[0]
-        return None, (f"{eng.display_name(model_path)} already has an instance on port {other['port']} "
-                      f"({other['status']}); {eng.label} runs one instance per model")
-
     needs_proxy = (idle_timeout_min > 0 or max_concurrent > 0 or proxy_sampling_override_enabled
                    or bool(thinking_override)
                    or token_limits_active({"thinking_budget_tokens_override": thinking_budget_tokens_override,
                                            "max_tokens_override": max_tokens_override}))
-    if needs_proxy:
-        internal_port = find_available_port(
-            exclude={port} | _reserved_ports(),
-            range_start=INTERNAL_PORT_RANGE_START,
-            range_end=INTERNAL_PORT_RANGE_END,
-        )
-        if internal_port is None:
-            return None, "no internal ports available for proxy"
-        server_port = internal_port
-    else:
-        server_port = port
-        internal_port = None
 
     # Group/fallback are meaningless without share_queue; force-empty them so a
     # value typed before the toggle was flipped off can't leak into the config
@@ -1133,74 +1184,188 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
     log_file = os.path.join(LOGS_DIR, f"{inst_id}.log")
     model_name = eng.display_name(model_path)
 
-    if not is_port_available(port):
-        return None, f"Port {port} is already occupied by another process"
-    if internal_port and not is_port_available(internal_port):
-        return None, f"Internal port {internal_port} is already occupied by another process"
+    # Claim ports, the model-limit slot and a full record under the claim lock
+    # BEFORE any Docker work (#179). _run_container can pull for minutes; until
+    # now the record appeared only after it, so two starts (launch vs launch,
+    # launch vs wake) could pick the same port or slot and double-launch the
+    # same model. The placeholder is a complete record: a request or the UI
+    # reaching it mid-pull reads the same fields as any starting instance.
+    with _port_claim_lock:
+        if port is None:
+            # API auto-launch: pick the port under the claim lock too, so two
+            # auto-launches can never pick the same one (#179).
+            port = pick_port(None, _reserved_ports(), PORT_RANGE_START, PORT_RANGE_END)
+            if port is None:
+                return None, f"no free port in the pool ({PORT_RANGE_START}-{PORT_RANGE_END})"
+        elif port in _reserved_ports():
+            return None, f"Port {port} is already in use"
+        elif not is_port_available(port):
+            return None, f"Port {port} is already occupied by another process"
+        internal_port = None
+        server_port = port
+        if needs_proxy:
+            internal_port = pick_port(
+                None, _reserved_ports() | {port},
+                INTERNAL_PORT_RANGE_START, INTERNAL_PORT_RANGE_END)
+            if internal_port is None:
+                return None, "no internal ports available for proxy"
+            server_port = internal_port
+        if eng.capabilities.get("single_instance_per_model"):
+            with instances_lock:
+                live = [i for i in instances.values()
+                        if i["status"] not in ("stopped",)
+                        and i.get("model_path") == model_path]
+            if live:
+                other = live[0]
+                return None, (f"{eng.display_name(model_path)} already has an instance on port {other['port']} "
+                              f"({other['status']}); {eng.label} runs one instance per model")
+        # The limit is enforced here, at claim time, so two starts can't both
+        # take the last slot. Callers that already handled it (the UI's
+        # confirm-overcommit dialog, or eviction that ran first) say so:
+        # limit_policy="confirmed" skips the check rather than racing it.
+        if (limit_policy == "enforce" and rs.max_models() > 0
+                and not config["exclude_from_max_models"]
+                and _count_running_chat_instances() >= rs.max_models()):
+            return None, (f"the model limit is reached ({rs.max_models()} at once, "
+                          "Settings → Node & limits → Max models loaded at once)")
+        token = _new_claim(inst_id)
+        server_host, health_port = resolve_llama_endpoint(container_name, server_port)
+        instance = {
+            "id": inst_id,
+            "model_name": model_name,
+            "model_path": model_path,
+            "port": port,
+            "status": "starting",
+            "container_id": None,
+            "container_name": container_name,
+            "log_file": log_file,
+            "config": config,
+            "started_at": time.time(),
+            "_server_host": server_host,
+            "_server_port": health_port,
+            "_last_request_at": time.time(),
+            "stats": {
+                "model_load_time_s": None,
+                "last_tokens_per_sec": None,
+                "last_ttft_ms": None,
+                "total_requests": 0,
+                "crash_count": 0,
+            },
+        }
+        if internal_port:
+            instance["_internal_port"] = internal_port
+        _stamp_claim(instance, token, fresh=True)
+        with instances_lock:
+            instances[inst_id] = instance
 
-    logger.info(
-        "Launching: %s model=%s port=%d (CUDA_VISIBLE_DEVICES=%s)",
-        container_name, model_name, server_port, gpu_devices or "all",
-    )
+    # Claimed. Everything after this point runs BaseException-safe: a stop,
+    # eviction or crash during the pull must leave no container, no record
+    # (ours), no gate and no listener behind. _finalize_claim is the
+    # compare-and-set that tells us the record was taken over meanwhile.
+    container = None
+    done = False
+    run_returned = False
+    try:
+        if max_concurrent > 0:
+            create_gate(inst_id, max_concurrent, max_queue_depth,
+                        model_path=model_path, share_queue=share_queue)
+        if needs_proxy and internal_port:
+            # Start the listener at claim time: the OS bind then fails in
+            # milliseconds instead of after a multi-GB pull, and the port is
+            # held for us while the container comes up (a request in that
+            # window waits on the starting branch instead of being refused).
+            try:
+                start_idle_proxy(inst_id, port, internal_port)
+            except OSError as e:
+                return None, f"Port {port} is already in use ({e})"
 
-    container, err = _run_container(inst_id, container_name, model_path, server_port, config, log_file)
-    if err:
-        return None, err
+        logger.info(
+            "Launching: %s model=%s port=%d (CUDA_VISIBLE_DEVICES=%s)",
+            container_name, model_name, server_port, gpu_devices or "all",
+        )
 
-    server_host, health_port = resolve_llama_endpoint(container_name, server_port)
+        container, err = _run_container(inst_id, container_name, model_path, server_port, config, log_file)
+        run_returned = True
+        if err:
+            return None, err
 
-    instance = {
-        "id": inst_id,
-        "model_name": model_name,
-        "model_path": model_path,
-        "port": port,
-        "status": "starting",
-        "container_id": container.id,
-        "container_name": container_name,
-        "log_file": log_file,
-        "config": config,
-        "started_at": time.time(),
-        "_server_host": server_host,
-        "_server_port": health_port,
-        "_last_request_at": time.time(),
-        "stats": {
-            "model_load_time_s": None,
-            "last_tokens_per_sec": None,
-            "last_ttft_ms": None,
-            "total_requests": 0,
-            "crash_count": 0,
-        },
-    }
+        if not _finalize_claim(inst_id, token, {
+                "container_id": container.id,
+                "_server_host": server_host,
+                "_server_port": health_port,
+                "started_at": time.time(),
+                "_last_request_at": time.time(),
+        }):
+            # The record was stopped/removed/claimed by someone else while we
+            # pulled. Discard the container we just made - by id, never by
+            # name: after a takeover a name lookup can find someone else's
+            # container. Do not revive the record (#179).
+            _remove_container_by_id(container.id)
+            container = None
+            return None, (f"instance {inst_id[:8]} was stopped or removed while "
+                          "its container was starting")
 
-    if internal_port:
-        instance["_internal_port"] = internal_port
+        if share_queue:
+            # Publish this model's sampling/spec as the cluster group default
+            # (last writer wins). No-op when clustering is disabled.
+            try:
+                from api.cluster import record_group_overrides
+                record_group_overrides(model_path, config)
+            except Exception as e:
+                logger.warning("record_group_overrides failed: %s", e)
 
+        save_state()
+        done = True
+        # Peers otherwise learn about the new "starting" instance on the owning
+        # node's next 5s heartbeat tick, which for a UI action feels like the card
+        # is missing for several seconds after a successful launch. Piggybacking
+        # here cuts that to one round-trip. No-op when clustering is off.
+        _publish_cluster_heartbeat_safe()
+        return instance, None
+    finally:
+        # Our start is over either way - deregister first so a later start of
+        # any id is never blocked by us, then clean up if we did not finish.
+        _end_claim(inst_id, token)
+        if not done:
+            # Discard the container we made - by id when we have the handle.
+            # When _run_container returned an error it already cleaned up
+            # (with the deliberate 409/name-conflict guard); removing by name
+            # again from here would undo that guard. Name-based removal is
+            # only for the case where the call raised before handing us a
+            # container object at all.
+            if container is not None:
+                _remove_container_by_id(container.id)
+            elif not run_returned:
+                _remove_unstarted_container(container_name)
+            _release_fresh_claim(inst_id, token)
+
+
+def _is_conflict(err: str) -> bool:
+    """A launch refused because of the node's current state (a port taken,
+    the model limit reached by a concurrent start, one instance per model,
+    a start already in flight): 409, not a server error (#179)."""
+    return any(s in err for s in ("already in use", "already starting",
+                                  "the model limit is reached", "already has an instance"))
+
+
+def _release_fresh_claim(inst_id: str, token: str) -> None:
+    """Undo a fresh-launch claim whose start did not complete: drop the
+    placeholder (only if it is still ours) and free the listener and gate."""
+    _end_claim(inst_id, token)
     with instances_lock:
-        instances[inst_id] = instance
-
-    if needs_proxy and internal_port:
-        start_idle_proxy(inst_id, port, internal_port)
-
-    if max_concurrent > 0:
-        create_gate(inst_id, max_concurrent, max_queue_depth,
-                    model_path=model_path, share_queue=share_queue)
-
-    if share_queue:
-        # Publish this model's sampling/spec as the cluster group default
-        # (last writer wins). No-op when clustering is disabled.
-        try:
-            from api.cluster import record_group_overrides
-            record_group_overrides(model_path, config)
-        except Exception as e:
-            logger.warning("record_group_overrides failed: %s", e)
-
-    save_state()
-    # Peers otherwise learn about the new "starting" instance on the owning
-    # node's next 5s heartbeat tick, which for a UI action feels like the card
-    # is missing for several seconds after a successful launch. Piggybacking
-    # here cuts that to one round-trip. No-op when clustering is off.
-    _publish_cluster_heartbeat_safe()
-    return instance, None
+        inst = instances.get(inst_id)
+        if inst is not None and inst.get("_claim_token") == token:
+            del instances[inst_id]
+            ours = True
+        else:
+            # A stop (or another start) owns this id now - its listener and
+            # gate belong to it, not to us. Freeing them here would kill the
+            # winner's resources while its container is coming up (#179).
+            ours = inst is None
+    if ours:
+        stop_idle_proxy(inst_id)
+        remove_gate(inst_id)
+        save_state()
 
 
 def stop_instance_by_id(inst_id: str) -> bool:
@@ -1223,6 +1388,11 @@ def stop_instance_by_id(inst_id: str) -> bool:
             container_id = inst.get("container_id")
             inst["status"] = "stopped"
             inst["container_id"] = None
+            # A stop landing on a start-claim (#179) wins: clear the token so
+            # the launcher's finalize compare-and-set fails and it discards
+            # the container it built instead of reviving this record.
+            inst.pop("_claim_token", None)
+            inst.pop("_claim_fresh", None)
         if container_id:
             with phase("stop_instance.stop_container", inst=inst_id[:12], cid=container_id[:12]):
                 stop_container(container_id)
@@ -1263,6 +1433,8 @@ def stop_instance_async(inst_id: str) -> bool:
                 return True
             container_id = inst.get("container_id")
             inst["status"] = "stopping"
+            inst.pop("_claim_token", None)
+            inst.pop("_claim_fresh", None)
         save_state()
     _publish_cluster_heartbeat_safe()
 
@@ -1373,14 +1545,43 @@ def sleep_instance_by_id(inst_id: str, idle_since: float | None = None) -> bool:
 
 
 def _restore_restarted_instance(old: dict) -> None:
-    """Restore a removed instance record if restart launch fails."""
-    with instances_lock:
-        instances[old["id"]] = old
+    """Restore a removed instance record if restart launch fails.
 
-    if old["status"] == "sleeping":
+    A sleeping record only goes back as sleeping if its ports are free again:
+    a concurrent start may have claimed them while the restart pulled, and
+    two records claiming one port is exactly what #179 is about. Otherwise it
+    comes back stopped (its ports given back), listener not started."""
+    restore_sleeping = old["status"] == "sleeping"
+    with _port_claim_lock:
+        if restore_sleeping:
+            reserved = _reserved_ports(exclude_instance_id=old["id"])
+            internal_port = old.get("_internal_port")
+            ports = {old["port"]} | ({internal_port} if internal_port else set())
+            if ports & reserved:
+                restore_sleeping = False
+                # Stopped: the ports are back in the pool (a stopped record
+                # reserves nothing); the internal port stays as a preference
+                # for the next start, it is not held.
+                old = {**old, "status": "stopped", "container_id": None}
+        with instances_lock:
+            if old["id"] in instances:
+                return  # something else (a wake, a relaunch) owns the id now
+            instances[old["id"]] = old
+
+    if restore_sleeping:
         internal_port = old.get("_internal_port")
         if internal_port:
-            start_idle_proxy(old["id"], old["port"], internal_port)
+            try:
+                start_idle_proxy(old["id"], old["port"], internal_port)
+            except OSError as e:
+                # The port was taken between the check and the bind: the
+                # instance comes back stopped, not half-sleeping (#179).
+                logger.warning("Could not restore idle proxy for %s: %s - marking stopped",
+                               old["id"][:8], e)
+                with instances_lock:
+                    inst = instances.get(old["id"])
+                    if inst is old:
+                        inst["status"] = "stopped"
         max_concurrent = old.get("config", {}).get("max_concurrent", 0)
         if max_concurrent > 0:
             create_gate(
@@ -1406,7 +1607,6 @@ def release_instance_reservations(inst_id: str) -> None:
 def api_container_stats():
     """Return CPU% and memory usage for all healthy/starting containers in parallel."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    import docker as docker_sdk
 
     with instances_lock:
         targets = {
@@ -1618,6 +1818,12 @@ def api_instances_create():
         }), 409
 
     inst, err = launch_instance(
+        # Only an explicit user confirmation skips the claim-time limit
+        # check. The eviction branch passes "enforce": eviction ran first and
+        # may have freed nothing (pending claims are never victims), and a
+        # concurrent launch could take the slot between eviction and the
+        # claim - the claim-time check catches both (#179).
+        limit_policy="confirmed" if confirm_overcommit else "enforce",
         model_path=model_path,
         port=int(body.get("port", 8000)),
         n_gpu_layers=int(body.get("n_gpu_layers", -1)),
@@ -1664,7 +1870,7 @@ def api_instances_create():
         **token_limits_config,
     )
     if err:
-        code = 409 if "already in use" in err else 500
+        code = 409 if _is_conflict(err) else 500
         return jsonify({"error": err}), code
     return jsonify(_public_instance(inst)), 201
 
@@ -1696,12 +1902,20 @@ def api_instances_stop_all():
 @bp.route("/api/instances/<inst_id>/restart", methods=["POST"])
 def api_instances_restart(inst_id):
     body = request.get_json(silent=True) or {}
+    with _wakes_lock:
+        if inst_id in _wakes:
+            # A wake (proxy on-request, monitor auto-restart, kb) already has a
+            # container coming up for this id: restarting now would pop the
+            # record under it and orphan its container (#179).
+            return jsonify({"error": "instance is already starting"}), 409
     with instances_lock:
         old = instances.get(inst_id)
         if old is None:
             return jsonify({"error": "Not found"}), 404
         if old["status"] not in ("stopped", "sleeping"):
             return jsonify({"error": "Instance must be stopped or sleeping before restarting"}), 409
+        if _claim_is_pending(old):
+            return jsonify({"error": "instance is already starting"}), 409
         old = {
             **old,
             "config": _merge_preset_into_config(old["model_path"], old.get("config", {})),
@@ -1710,6 +1924,11 @@ def api_instances_restart(inst_id):
         model_path = old["model_path"]
         config = old["config"]
         preferred_port = old["port"]
+
+    # A sleeping instance whose container is still inside its stop grace:
+    # wait, so the restart doesn't pick a port the dying container still
+    # holds or race its stop transition (#179).
+    _wait_for_pending_sleep_stop(inst_id)
 
     incoming_excluded = excluded_from_max_models(config)
     confirm_overcommit = bool(body.get("confirm_overcommit", False))
@@ -1727,9 +1946,23 @@ def api_instances_restart(inst_id):
             "confirm_required": True,
         }), 409
 
-    release_instance_reservations(inst_id)
-    with instances_lock:
-        instances.pop(inst_id, None)
+    # Re-check and pop atomically. Between the checks above and here the route
+    # may have evicted instances and waited on stop graces - long enough for a
+    # wake to register. Taking _wakes_lock first mirrors the wake's own lock
+    # order (wakes -> instances), so a wake either registered before us (we
+    # refuse) or registers after our pop (it finds no record and returns
+    # False). Nobody takes _wakes_lock while holding instances_lock (#179).
+    with _wakes_lock:
+        if inst_id in _wakes:
+            return jsonify({"error": "instance is already starting"}), 409
+        with instances_lock:
+            cur = instances.get(inst_id)
+            if (cur is None
+                    or cur["status"] not in ("stopped", "sleeping")
+                    or _claim_is_pending(cur)):
+                return jsonify({"error": "instance is already starting"}), 409
+            instances.pop(inst_id, None)
+        release_instance_reservations(inst_id)   # leaf locks only; our record is gone
 
     # Its old port if still free, otherwise the next free one (#160).
     port = pick_port(preferred_port, _reserved_ports(), PORT_RANGE_START, PORT_RANGE_END)
@@ -1746,12 +1979,16 @@ def api_instances_restart(inst_id):
         image=config.get("image"),
         web_hosts=[*(config.get("web_hosts") or []), _browser_host()],
         engine=config.get("engine"),
+        # Only an explicit confirm skips the claim-time limit check; the
+        # eviction branch or a slot taken by a concurrent start mid-pull is
+        # caught by the claim instead (409 below) (#179).
+        limit_policy="confirmed" if confirm_overcommit else "enforce",
         **launch_kwargs_from_config(config, model_path),
     )
     if err:
         _restore_restarted_instance(old)
         save_state()
-        code = 409 if "already in use" in err else 500
+        code = 409 if _is_conflict(err) else 500
         return jsonify({"error": err}), code
 
     return jsonify(_public_instance(inst)), 201

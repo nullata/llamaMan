@@ -16,9 +16,9 @@ from sqlalchemy.dialects.mysql import DATETIME as MYSQL_DATETIME, MEDIUMTEXT
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
 
-from core.timeutil import now_utc, to_iso, parse_iso
+from core.timeutil import to_iso, parse_iso
 from storage.base import (
-    KBNotSupportedError, KBUnavailableError, StorageBackend,
+    KBUnavailableError, StorageBackend,
 )
 
 logger = logging.getLogger("llamaman")
@@ -1061,7 +1061,7 @@ class MariaDBBackend(StorageBackend):
         if self._kb_version is not None:
             return self._kb_version
         try:
-            with self._engine.connect() as conn:
+            with self._engine.connect():
                 pass  # forces the dialect handshake
             info = self._engine.dialect.server_version_info
             if info:

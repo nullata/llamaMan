@@ -13,7 +13,7 @@ from core.helpers import is_container_running, kill_instance_process, stop_conta
 from core.state import (
     instances, instances_lock,
     downloads, downloads_lock,
-    save_state,
+    save_state, _claim_is_pending,
 )
 from proxy import idle_proxies, idle_proxies_lock, cleanup_orphan_idle_proxies, drain_gate, inflight_count
 
@@ -134,7 +134,14 @@ def _run_cleanup() -> None:
 
 
 def _is_container_dead(inst: dict) -> bool:
-    """Return True if the instance's backing container is no longer running."""
+    """Return True if the instance's backing container is no longer running.
+
+    A start-claim record (#179) has no container by design until its pull
+    finishes - that is not a crash, so it reads alive while its starting
+    thread is still working (core.state._claim_is_pending).
+    """
+    if _claim_is_pending(inst):
+        return False
     container_id = inst.get("container_id")
     if not container_id:
         return True
@@ -264,6 +271,7 @@ def _finish_model_update(dl: dict) -> str | None:
 def _handle_download_exit(dl_id: str, exit_code: int) -> None:
     retry_enabled, retry_limit = _get_failed_download_retry_settings()
     should_save = False
+    landed = False
 
     with downloads_lock:
         dl = downloads.get(dl_id)
@@ -275,6 +283,12 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
 
         if exit_code == 0:
             err = _finish_model_update(dl)
+            # The download (or update swap) landed files in MODELS_DIR: drop
+            # the request path's library cache so the new bytes are visible
+            # now, not after the TTL (#181).
+            from api.models import invalidate_library_cache
+            invalidate_library_cache()
+            landed = True
             if err:
                 dl["status"] = "failed"
                 dl["error"] = err
@@ -309,6 +323,12 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
 
     if should_save:
         save_state()
+    if landed:
+        # Other nodes read this node's models from its cluster snapshot:
+        # republish it now (#195). After downloads_lock - building the
+        # snapshot takes it.
+        from api.models import models_changed
+        models_changed()
 
 
 def auto_scan_settings():
@@ -530,6 +550,11 @@ def _background_poller():
                 # detection so we don't race the worker or spuriously bump the
                 # crash counter.
                 if inst is None or inst["status"] in ("stopped", "sleeping", "stopping"):
+                    continue
+                # A start-claim in progress (#179): its missing container is
+                # expected, not a crash. Skip the whole pass (death check and
+                # health probe) while its starting thread is still working.
+                if _claim_is_pending(inst):
                     continue
                 container_id = inst.get("container_id")
                 server_host = inst.get("_server_host", "localhost")
@@ -757,6 +782,20 @@ def _eager_wake_sleepers() -> dict[str, list[dict]]:
     return out
 
 
+def _gpus_for_instance(gpus: list[dict] | None, cfg: dict) -> list[dict] | None:
+    """The GPUs an instance's container gets: its own GPU Devices, else the
+    node's "GPUs instances may use", else all. A GPU it doesn't get has no
+    VRAM for it (#196). Choices that aren't GPU numbers leave the list as is."""
+    if not gpus:
+        return gpus
+    from api.instances import _resolve_gpu_devices
+    parts = [p.strip() for p in _resolve_gpu_devices(cfg.get("gpu_devices")).split(",") if p.strip()]
+    if not parts or not all(p.isdigit() for p in parts):
+        return gpus
+    chosen = {int(p) for p in parts}
+    return [g for g in gpus if g.get("index") in chosen]
+
+
 def _eager_wake_fits_vram(inst: dict) -> bool:
     """Whether the member's weights fit this host's free VRAM. Waking oversubscribed
     would crash-loop the container. Unknown (no GPU stats, a virtual model with no
@@ -765,7 +804,8 @@ def _eager_wake_fits_vram(inst: dict) -> bool:
     from core.gpu import query_gpus
 
     try:
-        gpus = query_gpus()
+        cfg = inst.get("config") or {}
+        gpus = _gpus_for_instance(query_gpus(), cfg)
         # VRAM we can't read (an Intel card without /dev/dri in this container)
         # is as unknown as no stats. If one card is unreadable, the free VRAM
         # summed over the others would undercount, so that's unknown too.
@@ -774,7 +814,6 @@ def _eager_wake_fits_vram(inst: dict) -> bool:
             logger.debug("Eager wake: no GPU stats, not checking VRAM for %s", inst["id"])
             return True
         path = inst.get("model_path", "")
-        cfg = inst.get("config") or {}
         meta = get_cached_gguf_metadata(path) or {}
         arch = meta.get("general.architecture")
         needed = estimate_model_vram(os.path.getsize(path), int(cfg.get("n_gpu_layers", -1)),

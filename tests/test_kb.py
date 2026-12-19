@@ -16,7 +16,6 @@ Guarantees under test:
 
 import os
 import threading
-import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -27,7 +26,7 @@ os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 from core import kb
-from storage.base import KBNotSupportedError, KBUnavailableError, StorageBackend
+from storage.base import KBNotSupportedError, KBUnavailableError
 from storage.json_backend import JsonBackend
 
 

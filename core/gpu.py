@@ -564,34 +564,67 @@ _AMDGPU_IDS_PATHS = ("/usr/share/libdrm/amdgpu.ids",
                      os.path.join(os.path.dirname(os.path.abspath(__file__)), "hwdata", "amdgpu.ids"))
 
 
+def _amdgpu_ids_entries(path: str, device: str) -> list[tuple[str, str]] | None:
+    """(revision, name) for every line of one amdgpu.ids listing `device`
+    ("7550"), or None when the file can't be read."""
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                # "7550,\tC0,\tAMD Radeon RX 9070 XT"; comments and the
+                # version line don't split into a matching ID.
+                parts = [p.strip() for p in line.split(",", 2)]
+                if len(parts) == 3 and parts[0].upper() == device and parts[2]:
+                    out.append((parts[1].upper(), parts[2]))
+    except OSError:
+        return None
+    return out
+
+
 @functools.lru_cache(maxsize=64)
-def _amdgpu_ids_name(device: str, revision: str) -> str | None:
-    """The name amdgpu.ids gives a device ID and revision ("7550", "C0")."""
-    for path in _AMDGPU_IDS_PATHS:
-        try:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    # "7550,\tC0,\tAMD Radeon RX 9070 XT"; comments and the
-                    # version line don't split into a matching ID.
-                    parts = [p.strip() for p in line.split(",", 2)]
-                    if len(parts) == 3 and parts[0].upper() == device and parts[1].upper() == revision:
-                        if parts[2]:
-                            return parts[2]
-        except OSError:
-            continue
+def _amdgpu_ids_name(device: str, revision: str | None) -> str | None:
+    """The name amdgpu.ids gives a device ID and revision ("7550", "C0").
+
+    A revision it doesn't list (or no revision file) still gets the device's
+    name when every revision listed for that ID has the same one: chips of
+    one ID are often sold under one name, and the list doesn't have every
+    revision (#196). When the revisions are different cards - 7550 is the
+    RX 9070 XT, 9070 or 9070 GRE - nothing is guessed."""
+    per_file = [e for e in (_amdgpu_ids_entries(p, device) for p in _AMDGPU_IDS_PATHS)
+                if e is not None]
+    for entries in per_file:
+        for rev, name in entries:
+            if rev == revision:
+                return name
+    # The first copy that lists the ID decides: the host's, then the shipped.
+    for entries in per_file:
+        if entries:
+            names = {name for _, name in entries}
+            return names.pop() if len(names) == 1 else None
     return None
 
 
+# Integrated GPUs missing from amdgpu.ids altogether, named as pci.ids
+# 2026.12.19 names them: the Docker image ships no pci.ids, and a distro's
+# lags (Debian's calls Granite Ridge "Radeon Graphics"). Read before the
+# system's pci.ids, like _INTEL_ARC_NAMES.
+_AMD_EXTRA_NAMES = {
+    0x13C0: "AMD Radeon 610M",  # Granite Ridge: Ryzen 9000 desktop (#196)
+}
+
+
 def _amd_card_name(device_dir: str) -> str | None:
-    """The card's name from amdgpu.ids, else from the system's pci.ids (#172)."""
+    """The card's name from amdgpu.ids, else the few integrated GPUs named
+    above, else the system's pci.ids (#172, #196)."""
     device = _read_hex(device_dir, "device")
     if device is None:
         return None
     revision = _read_hex(device_dir, "revision")
-    if revision is not None:
-        name = _amdgpu_ids_name(f"{device:04X}", f"{revision:02X}")
-        if name:
-            return name
+    name = _amdgpu_ids_name(f"{device:04X}", None if revision is None else f"{revision:02X}")
+    if name:
+        return name
+    if device in _AMD_EXTRA_NAMES:
+        return _AMD_EXTRA_NAMES[device]
     return _pci_ids_card_name("1002", device, "AMD")
 
 

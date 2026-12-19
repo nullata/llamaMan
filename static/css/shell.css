@@ -491,8 +491,22 @@ a.btn {
 }
 
 .node-card.is-offline,
-.gpu-tile.is-offline {
+.gpu-tile.is-offline,
+.gpu-tile.is-unused {
   opacity: .55;
+}
+
+.sum-gpu.is-unused {
+  opacity: .45;
+}
+
+.gpu-tile-unused {
+  color: var(--text-muted);
+  background: none;
+  border: 1px solid var(--border);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .node-card-head {
@@ -695,6 +709,37 @@ a.btn {
 }
 
 .dash-filter[hidden] {
+  display: none;
+}
+
+/* "Hide unused GPUs": a quiet pill next to the GPU section's filter chip */
+.dash-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dash-toggle:hover {
+  color: var(--text);
+  border-color: var(--accent-border);
+}
+
+.dash-toggle[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.dash-toggle[hidden] {
   display: none;
 }
 

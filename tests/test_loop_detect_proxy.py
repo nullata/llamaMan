@@ -26,7 +26,7 @@ os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 from core import loop_detect as ld
-from core.loop_detect import LOOP_TERMINATION_MESSAGE, active_buffer_count
+from core.loop_detect import active_buffer_count
 from core.state import instances, instances_lock
 from proxy import make_proxy_app
 

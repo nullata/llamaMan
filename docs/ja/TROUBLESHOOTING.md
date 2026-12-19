@@ -7,6 +7,8 @@
 | 症状 | 解決策 |
 |---|---|
 | インスタンスが **starting** のまま停止する | Logs ボタンからログを確認してください。よくある原因: OOM（メモリ不足）、モデルパスの誤字、破損した GGUF、イメージがプルされていない |
+| 起動直後に **starting** のままログが空 | モデルの Docker イメージをまだダウンロード中です。コンテナが起動するとログが出力されます。**Stop** で起動を取り消せます |
+| embeddings や rerank のリクエストが 429 または 504 になる | インスタンスの **Max Concurrent** がチャットと同様にこれらも制限します。値か **Max Queue Depth** を増やすか、`0` にしてください |
 | _"Docker image not found"_ | 対応するイメージをプルしてください: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda`（または `server-rocm` / `server-sycl` / `server`） |
 | 起動時に _"Docker API error"_ が発生する | `/var/run/docker.sock` がマウントされていることを確認してください（`docker-compose.yml` ではデフォルト） |
 | GPU が認識されない / CUDA エラー | NVIDIA Container Toolkit がインストールされており、ホスト上で `docker run --gpus all` が機能することを確認してください |

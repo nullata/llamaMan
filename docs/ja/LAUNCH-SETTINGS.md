@@ -59,7 +59,7 @@
 |---|---|---|---|
 | **GPU Layers** | `-1` | `--n-gpu-layers` / `--gpu-layers` / `-ngl` (エイリアス) | `-1` = **auto**（llama.cpp が VRAM を推定して決定。CPU にレイヤーを残す場合あり）。`-2` = **all**（全レイヤーを強制。収まらない場合は失敗）。`0` = CPU のみ、コンテナに GPU をアタッチしません。正の整数 N は最下層から正確に N レイヤーをオフロード |
 | **MoE CPU Layers** | `0` | `--cpu-moe` / `--n-cpu-moe` | Mixture-of-Experts モデルでのみ意味を持ちます。`0` = 何も出力しない。`-1` = `--cpu-moe`（すべてのレイヤーのルーティングされたエキスパートの重みを CPU に固定）。正の整数 N = `--n-cpu-moe N`（最初の N レイヤーのエキスパートを CPU に配置）。大型 MoE ではエキスパートが重みの大半を占めるもののトークンごとに動作するのは一部であるため、VRAM を約 4〜10 倍削減。dense モデルでは無効: llama.cpp の正規表現（`\.ffn_(up\|down\|gate\|gate_up)_(ch\|)exps`）にマッチせず、オーバーライドは暗黙的に無視されます。**共有エキスパートは対象外**（DeepSeek-MoE / Qwen2-MoE / Hunyuan-MoE の `_shexp`）— これらには Extra Args で `-ot` オーバーライドを追加してください |
-| **GPU Devices** | *(all)* | *(コンテナレベル)* | アタッチするカンマ区切りのホスト GPU インデックス（例: `0,1`）。コンテナ内では 0 から振り直されます。番号はダッシュボードの GPU タイルと同じです |
+| **GPU Devices** | *(all)* | *(コンテナレベル)* | アタッチするカンマ区切りのホスト GPU インデックス（例: `0,1`）。コンテナ内では 0 から振り直されます。番号はダッシュボードの GPU タイルと同じです。空欄の場合は **GPUs instances may use**（Settings → Node & limits）に従い、そこも空ならすべての GPU を使います。そこで除外した GPU はダッシュボードでグレー表示され *not used by instances* と表示されます。タイル上の **Hide unused GPUs** で非表示にできます |
 | **Split Mode** | `layer` | `--split-mode` | `none`（単一 GPU、Tensor Split を無視）/ `layer`（llama.cpp のデフォルト。レイヤー全体を分割）/ `row`（テンソル行を分割。通常、NVLink などの高速相互接続でのみ有効） |
 | **Tensor Split** | *(auto)* | `--tensor-split` | コンテナから認識可能な GPU ごとのカンマ区切りの相対重み（例: `24,16`）。空欄時は起動時に各 GPU の合計 VRAM から自動入力。Split Mode = `none` または 1 つの GPU のみ認識可能な場合は無視されます |
 

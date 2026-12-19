@@ -30,7 +30,7 @@
 | `GET` | `/api/next-port` | 从端口池中获取下一个可用端口 |
 | `POST` | `/api/preview-command` | 将启动请求体渲染为等效的 `llama-server ...` 命令（UI 中“Copy llama.cpp command”工具所用；不启动任何实例） |
 
-**启动请求体（Launch body）** (`POST /api/instances`)：启动表单中的各项字段，序列化为 JSON。有关每个字段及其默认值，请参见[启动设置参考](LAUNCH-SETTINGS.md#launch-settings-reference)；枚举值字段（`flash_attn`、`reasoning_format`、`split_mode`、`cache_type_k/v`、`spec_type`）仅接受参考文档中列出的值，并默认为参考文档中的默认值。数值字段若为 `null` 或省略则使用参考默认值；未知字段会被忽略。
+**启动请求体（Launch body）** (`POST /api/instances`)：启动表单中的各项字段，序列化为 JSON。有关每个字段及其默认值，请参见[启动设置参考](LAUNCH-SETTINGS.md#launch-settings-reference)；枚举值字段（`flash_attn`、`reasoning_format`、`split_mode`、`cache_type_k/v`、`spec_type`）仅接受参考文档中列出的值，并默认为参考文档中的默认值。数值字段若为 `null` 或省略则使用参考默认值；未知字段会被忽略。因节点当前状态（端口被占用、达到模型数量上限、每个模型仅一个实例、已有启动在进行）而被拒绝的启动或重启返回 `409`。
 
 值得注意的边界行为：
 
@@ -90,7 +90,7 @@
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | 获取 / 保存全局设置。节点级键包括 `eager_wake_enabled` 和 `eager_wake_polls`；参见[负载下唤醒](CLUSTERING.md#waking-under-load) |
 | `GET` | `/api/system-info` | CPU 使用率、核心数、RAM 使用量 |
-| `GET` | `/api/gpu-info` | 每张 GPU 的 VRAM 和利用率（原生读取；回退至容器内 exec 读取） |
+| `GET` | `/api/gpu-info` | 每张 GPU 的 VRAM 和利用率（原生读取；回退至容器内 exec 读取）。未包含在 **GPUs instances may use** 中的 GPU 带有 `excluded: true` |
 | `GET` | `/health` | `{"status": "ok"}` - 始终公开，无需认证 |
 | `GET` | `/api/request-log/conversations` | 包含汇总元数据的近期对话（`limit` 查询参数，默认 100，最大 500） |
 | `GET` | `/api/request-log/conversations/<id>` | 单个对话的所有记录轮次，按时间从旧到新排列 |

@@ -2,7 +2,9 @@ name: Release Docker Image
 
 # Builds and pushes nullata/llamaman to Docker Hub and ghcr.io when VERSION
 # changes on main. Equivalent to docker-image-build.sh (tags :latest and
-# :<VERSION>) plus the push to both registries.
+# :<VERSION>) plus the push to both registries. Then tags the commit with
+# VERSION and makes the GitHub release from that version's section of
+# docs/RELEASE-NOTES.md.
 on:
   push:
     branches: [main]
@@ -29,6 +31,8 @@ jobs:
     permissions:
       contents: read # least privilege: only need to read the repo
       packages: write # create/update the ghcr.io package with GITHUB_TOKEN
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -101,3 +105,56 @@ jobs:
           annotations: index:org.opencontainers.image.source=https://github.com/nullata/llamaman
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  github-release:
+    # Only once the image is out. Not on the weekly rebuild, which republishes
+    # a version that already has its release.
+    needs: build-and-push
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build-and-push.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A re-run or a manual run on a released version does nothing.
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists, nothing to do."
+            exit 0
+          fi
+          # The app's own parser (stdlib only), so the release says exactly
+          # what the in-app release notes say. The heading is left out: the
+          # release title and date already show it.
+          python3 - > notes.md <<'EOF'
+          import os
+          from core.release_notes import NOTES_PATH, section
+          version = os.environ["VERSION"]
+          body = section(version, NOTES_PATH.read_text(encoding="utf-8"))
+          if not body:
+              raise SystemExit(f"docs/RELEASE-NOTES.md has no section for {version}")
+          print(body)
+          EOF
+          # The current latest release, for the compare link.
+          prev=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          {
+            echo
+            echo "---"
+            echo
+            echo "- Docker Hub: \`nullata/llamaman:$VERSION\`"
+            echo "- GitHub: \`ghcr.io/nullata/llamaman:$VERSION\`"
+            if [[ -n "$prev" ]]; then
+              echo
+              echo "**Full changelog:** https://github.com/$GITHUB_REPOSITORY/compare/$prev...$VERSION"
+            fi
+          } >> notes.md
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes-file notes.md --latest

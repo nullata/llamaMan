@@ -11,7 +11,6 @@ import api.llamaman as llamaman
 
 
 class LlamamanEvictionTests(unittest.TestCase):
-    @patch("api.llamaman.find_available_port", return_value=8001)
     @patch("api.llamaman._find_any_instance_for_model", return_value=None)
     @patch("api.llamaman._find_running_instance_for_model", return_value=None)
     @patch("api.llamaman._find_model_by_name", return_value={"path": "/models/embed.gguf"})
@@ -20,7 +19,6 @@ class LlamamanEvictionTests(unittest.TestCase):
         _find_model_mock,
         _find_running_mock,
         _find_any_mock,
-        _find_port_mock,
     ):
         storage = Mock()
         storage.get_preset.return_value = {"embedding_model": True}
@@ -37,7 +35,6 @@ class LlamamanEvictionTests(unittest.TestCase):
         self.assertTrue(launch_mock.called)
         self.assertTrue(launch_mock.call_args.kwargs["embedding_model"])
 
-    @patch("api.llamaman.find_available_port", return_value=8002)
     @patch("api.llamaman._find_any_instance_for_model", return_value=None)
     @patch("api.llamaman._find_running_instance_for_model", return_value=None)
     @patch("api.llamaman._find_model_by_name", return_value={"path": "/models/chat.gguf"})
@@ -46,7 +43,6 @@ class LlamamanEvictionTests(unittest.TestCase):
         _find_model_mock,
         _find_running_mock,
         _find_any_mock,
-        _find_port_mock,
     ):
         storage = Mock()
         storage.get_preset.return_value = {"embedding_model": False}
@@ -64,7 +60,6 @@ class LlamamanEvictionTests(unittest.TestCase):
         self.assertFalse(launch_mock.call_args.kwargs["embedding_model"])
 
 
-    @patch("api.llamaman.find_available_port", return_value=8003)
     @patch("api.llamaman._find_any_instance_for_model", return_value=None)
     @patch("api.llamaman._find_running_instance_for_model", return_value=None)
     @patch("api.llamaman._find_model_by_name", return_value={"path": "/models/vision.gguf"})
@@ -73,7 +68,6 @@ class LlamamanEvictionTests(unittest.TestCase):
         _find_model_mock,
         _find_running_mock,
         _find_any_mock,
-        _find_port_mock,
     ):
         """A fresh API launch must carry every preset field, not a subset -
         a vision preset used to come up without its --mmproj projector."""

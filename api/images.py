@@ -7,7 +7,6 @@ from flask import Blueprint, jsonify, request
 
 from config import logger
 from core.node_settings import get_effective_setting, merge_node_settings
-from storage import get_storage
 from core import runtime_settings as rs
 
 bp = Blueprint("images", __name__)

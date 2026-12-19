@@ -21,7 +21,6 @@ from core import runtime_settings as rs
 from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
-    find_available_port,
     is_container_running, is_later_split_part,
     model_name_from_path,
     request_local_worker,
@@ -42,6 +41,7 @@ from core.token_limits import (
 )
 from core.request_log import record_request, finalize_async, SSEAccumulator
 from api.models import (
+    cached_library,
     detect_quant,
     discover_models,
     estimate_model_vram,
@@ -50,7 +50,7 @@ from api.models import (
     model_decision_type,
 )
 from storage import get_storage
-from core.state import instances, instances_lock, update_instance_stats
+from core.state import instances, instances_lock, update_instance_stats, _claim_is_pending
 from proxy import get_gate, track_inflight
 
 bp = Blueprint("llamaman", __name__)
@@ -87,9 +87,14 @@ def _stamp_serving_node(resp):
 
 
 def _library() -> list[dict]:
-    """The model files on disk (see api.models.list_models). Goes through
-    this module's discover_models so tests patching it keep control."""
-    return discover_models(MODELS_DIR)
+    """The model files on disk (see api.models.list_models), briefly cached
+    (#181): this feeds every request path's model lookup, and a full
+    discover_models walk per chat request is a syscall storm on a big library.
+    Goes through this module's discover_models so tests patching it keep
+    control - the cache is keyed on that function's identity, so a patched
+    scan misses the cache automatically. See api.models.cached_library for
+    the TTL, invalidation and race story."""
+    return cached_library(MODELS_DIR, discover_models)
 
 
 def _advertised_library() -> list[dict]:
@@ -174,11 +179,12 @@ def _resolve_group_to_local_model(name: str) -> dict | None:
             return None  # peer-only group; no local file to read metadata from
         # Prefer the exact discover_models entry (carries `type`, `quant`, etc.)
         # so downstream helpers see the same shape they get from _find_model_by_name.
+        # Through _library() (#181): same list the request paths already paid for.
         try:
             real = os.path.realpath(path)
         except OSError:
             real = path
-        for m in discover_models(MODELS_DIR):
+        for m in _library():
             mp = m.get("path")
             if not mp:
                 continue
@@ -513,6 +519,7 @@ def _get_llamaman_managed_instances() -> list[dict]:
             if inst.get("_llamaman_managed")
             and inst["status"] not in ("stopped",)
             and not excluded_from_max_models(inst.get("config"))
+            and not _claim_is_pending(inst)   # a pending claim is never a victim (#179)
         ]
     managed.sort(key=lambda i: i.get("_last_request_at", i["started_at"]))
     return managed
@@ -525,6 +532,7 @@ def _get_all_evictable_instances() -> list[dict]:
             inst for inst in instances.values()
             if inst["status"] not in ("stopped",)
             and not excluded_from_max_models(inst.get("config"))
+            and not _claim_is_pending(inst)   # a pending claim is never a victim (#179)
         ]
     all_insts.sort(key=lambda i: i.get("_last_request_at", i["started_at"]))
     return all_insts
@@ -629,7 +637,6 @@ def _ensure_model_running(
     """
     from api.instances import (
         launch_instance, launch_kwargs_from_config, relaunch_inactive_instance,
-        wait_for_healthy,
     )
 
     # Alias shortcut: when a running instance opted into share_queue_group
@@ -649,6 +656,20 @@ def _ensure_model_running(
     # 500s here: an alias usually names no file, and one that does by substring
     # would wake that unrelated file instead. Only a partial alias gives way, and
     # only to a file with exactly that name.
+    # The library scan is lazy and shared (#181): an aliased name that isn't
+    # healthy used to scan the whole MODELS_DIR twice in one request
+    # (alias branch, then again below). A healthy aliased match still skips it
+    # entirely, as before.
+    model: dict | None = None
+    model_resolved = False
+
+    def _model_once() -> dict | None:
+        nonlocal model, model_resolved
+        if not model_resolved:
+            model = _find_model_by_name(model_name)
+            model_resolved = True
+        return model
+
     from core.model_alias import resolve_to_path
     if not resolve_to_path(model_name):
         aliased = _find_running_instance_by_alias(model_name)
@@ -656,14 +677,14 @@ def _ensure_model_running(
             return aliased, None
         if aliased:
             if _alias_of(aliased) == _alias_request(model_name) \
-                    or not _names_file_exactly(_find_model_by_name(model_name), model_name):
+                    or not _names_file_exactly(_model_once(), model_name):
                 return _serve_alias_member(model_name)
         else:
-            stopped_err = _stopped_alias_error(model_name, _find_model_by_name(model_name))
+            stopped_err = _stopped_alias_error(model_name, _model_once())
             if stopped_err:
                 return None, stopped_err
 
-    model = _find_model_by_name(model_name)
+    model = _model_once()
     # A group other nodes serve, none of which took this: say so, rather than
     # "not found", or launching a local file the name merely substring-matches.
     if not _names_file_exactly(model, model_name):
@@ -749,15 +770,13 @@ def _ensure_model_running(
             from api.instances import wake_failed_message
             return None, ModelUnavailable("wake_failed", wake_failed_message(existing["id"]))
 
-        port = find_available_port()
-        if port is None:
-            return None, "no ports available"
-
         from core.engines import get_engine
         engine = get_engine(preset, model["path"])
         inst, err = launch_instance(
             model_path=model["path"],
-            port=port,
+            # port=None: pick it under the claim lock inside launch_instance,
+            # so concurrent auto-launches can't choose the same one (#179).
+            port=None,
             engine=engine.name,
             # The whole preset, not a hand-picked subset: image input
             # (mmproj), PDF, sampler and GPU-split settings all apply to
@@ -772,7 +791,7 @@ def _ensure_model_running(
                 instances[inst["id"]]["_llamaman_managed"] = True
                 instances[inst["id"]]["_last_request_at"] = time.time()
 
-        logger.info("llamaman: auto-launched %s on port %d", model_name, port)
+        logger.info("llamaman: auto-launched %s on port %s", model_name, inst.get("port"))
 
     # Return immediately - the model is launched but may still be loading.
     # The caller will poll for readiness before forwarding the request.
@@ -1118,7 +1137,10 @@ def _translate_message(msg: dict, pdf_config: dict | None = None) -> dict:
         return msg
     images = msg.get("images")
     if not images or not isinstance(images, list):
-        return msg
+        # Copy, not alias: later in-place edits (PDF expansion writes
+        # m["content"]) must not mutate the client body that record_request
+        # serializes (#178).
+        return dict(msg) if isinstance(msg, dict) else msg
 
     from core.pdf_input import expand_ollama_images
     images, pdf_blocks = expand_ollama_images(images, pdf_config or {})
@@ -1145,8 +1167,9 @@ def _translate_to_openai(body: dict, pdf_config: dict | None = None) -> dict:
         "stream": body.get("stream", True),
     }
 
-    if "messages" in body:
-        openai_body["messages"] = [_translate_message(m, pdf_config) for m in body["messages"]]
+    msgs_in = body.get("messages")
+    if isinstance(msgs_in, list):
+        openai_body["messages"] = [_translate_message(m, pdf_config) for m in msgs_in]
 
     if "prompt" in body and "messages" not in body:
         msgs = []
@@ -1159,7 +1182,12 @@ def _translate_to_openai(body: dict, pdf_config: dict | None = None) -> dict:
         msgs.append(_translate_message(user_msg, pdf_config))
         openai_body["messages"] = msgs
 
-    opts = body.get("options", {})
+    # Bad input ("options": null, a string, ...) is a client mistake, not a
+    # server error: translate it as "no options" instead of TypeError'ing
+    # into a 500 (#178).
+    opts = body.get("options")
+    if not isinstance(opts, dict):
+        opts = {}
     if "temperature" in opts:
         openai_body["temperature"] = opts["temperature"]
     if "top_k" in opts:
@@ -1487,34 +1515,23 @@ def _handle_request(mode: str = "chat"):
                     stats = instances[inst["id"]].setdefault("stats", {})
                     stats["model_load_time_s"] = round(time.time() - started, 1)
 
-    # Acquire a local slot, or migrate to a peer with free capacity (work-
-    # stealing). Done before recording so a migrated request isn't logged here.
-    gate = get_gate(inst["id"])
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": msg}), status
-    gate = track_inflight(inst["id"], gate)
-
-    handle = record_request(
-        body,
-        endpoint=f"ollama_{mode}",
-        path=request.path,
-        inst_id=inst["id"],
-        model=model_name,
-    )
-
+    # Body translation happens BEFORE admission (#178, mirroring
+    # llamaman_v1_chat): the old order acquired the gate slot first and then
+    # translated outside any try/finally, so a translator or PDF error
+    # returned without gate.release() - a permanently lost slot on the
+    # instance's gate (on max_concurrent=1, one bad request wedged the model
+    # until stop/restart). Tradeoff: PDF rasterization now runs even for
+    # requests that get rejected or migrated, and a migrated one rasterizes
+    # again on the peer - same as v1_chat already does.
+    #
     # Ollama path: hand the instance's config to the translator so any PDF
     # payloads inside images[] are rewritten (to text or image_url blocks)
     # before llama-server sees the request. llama-server has no PDF support.
-    openai_body = _translate_to_openai(body, pdf_config=inst.get("config", {}))
+    from core.pdf_input import PDFError
     try:
+        openai_body = _translate_to_openai(body, pdf_config=inst.get("config", {}))
         openai_body = _expand_pdf_in_openai_body(openai_body, inst.get("config", {}))
-    except _PDFExpansionError as e:
+    except (_PDFExpansionError, PDFError) as e:
         return jsonify({"error": str(e)}), 400
     openai_body = ollama_think_to_openai(body, openai_body)
     inference_config = effective_inference_config(inst)
@@ -1531,8 +1548,31 @@ def _handle_request(mode: str = "chat"):
     else:
         stream = body.get("stream", True)
 
+    # Acquire a local slot, or migrate to a peer with free capacity (work-
+    # stealing). Admission sits immediately before the try whose finally
+    # releases: nothing unguarded may sit between acquire and release.
+    # Recording stays after acquire so a migrated request isn't logged here.
+    gate = get_gate(inst["id"])
+    if gate:
+        from api.cluster import acquire_or_overflow, rejection_status
+        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
+        if overflow is not None:
+            return overflow
+        if not acquired:
+            status, msg = rejection_status(reason)
+            return jsonify({"error": msg}), status
+    gate = track_inflight(inst["id"], gate)
+
     stream_returned = False
+    handle = None
     try:
+        handle = record_request(
+            body,
+            endpoint=f"ollama_{mode}",
+            path=request.path,
+            inst_id=inst["id"],
+            model=model_name,
+        )
         if stream:
             def _gated_stream():
                 try:
@@ -2252,15 +2292,35 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
             if inst_id in instances:
                 instances[inst_id]["status"] = "healthy"
 
-    handle = record_request(
-        body,
-        endpoint=endpoint,
-        path=request.path,
-        inst_id=inst_id,
-        model=model_name,
-    )
+    # Admission control (#178): these routes used to skip the instance gate
+    # entirely, while proxy/__init__.py's sidecar gated them - the two entry
+    # points disagreed. max_concurrent was unenforced on the direct path, and
+    # an embedding request didn't count as in-flight, so the idle reaper
+    # could sleep its worker mid-request and a saturated embedding node
+    # advertised its full capacity as free to the cluster. Same gate as the
+    # chat paths (an embedding instance's gate only ever sees embeddings -
+    # the chat routes 422 embedding models anyway).
+    gate = get_gate(inst_id)
+    if gate:
+        from api.cluster import acquire_or_overflow, rejection_status
+        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
+        if overflow is not None:
+            return overflow
+        if not acquired:
+            status, msg = rejection_status(reason)
+            return jsonify({"error": {"message": msg}}), status
+    gate = track_inflight(inst_id, gate)
 
+    handle = None
     try:
+        handle = record_request(
+            body,
+            endpoint=endpoint,
+            path=request.path,
+            inst_id=inst_id,
+            model=model_name,
+        )
+
         try:
             resp = request_local_worker(
                 f"http://{server_host}:{server_port}{upstream_path}",
@@ -2288,6 +2348,8 @@ def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
                                 status_code=resp.status_code)
         return jsonify(data), resp.status_code
     finally:
+        if gate:
+            gate.release()
         if handle:
             finalize_async(handle, streamed=False)
 

@@ -669,7 +669,8 @@ def _qwen4_gguf_builds(key: str, f: dict, revisions: dict) -> dict:
     for b, m in (f.get("gguf") or {}).items():
         try:
             b = str(b)
-            shard1, shard2 = str(m["shard1"]), str(m["shard2"])
+            shard1 = str(m["shard1"])
+            str(m["shard2"])  # presence check: a missing shard2 excludes the build (KeyError below)
             pattern = shard1.replace("-00001-of-00002.gguf", "-0000{i}-of-00002.gguf")
             ok = (repo and "{i}" in pattern and "/" not in shard1 and str(m["remote"]) == f"{b}/{shard1}")
             if not ok:
@@ -730,6 +731,7 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
 
 
 def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
+    global _published_index
     with _CATALOGUE_LOCK:
         FAMILIES.clear()
         FAMILIES.update(families)
@@ -737,6 +739,7 @@ def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
         SIZES.update(sizes)
         HF_REVISIONS.clear()
         HF_REVISIONS.update(revisions)
+        _published_index = None  # rebuilt lazily from the new tables (#185)
 
 
 def _catalogue_cache_file() -> str:
@@ -887,6 +890,33 @@ _SHARD_RE = re.compile(r"^(?P<stem>.+)-(?P<i>\d{5})-of-(?P<n>\d{5})\.gguf$", re.
 _QUANT_RE = re.compile(r"(?<![A-Za-z0-9])((?:UD-)?I?Q\d+(?:_[A-Za-z0-9]+)*)$", re.IGNORECASE)
 
 
+# {published shard name: (family, size)} over the current catalogue, in the
+# same first-match iteration order as the scan below replaces (#185). Rebuilt
+# lazily; _apply_catalogue (the only runtime writer of FAMILIES/SIZES) drops
+# it under the same lock the tables are swapped under.
+_published_index: dict[str, tuple[str, str]] | None = None
+
+
+def _published_name_index() -> dict[str, tuple[str, str]]:
+    global _published_index
+    idx = _published_index
+    if idx is None:
+        # Built under the lock _apply_catalogue swaps the tables under: a
+        # build can then neither read half-swapped tables nor store an index
+        # of the old catalogue after a refresh dropped it. Building is a walk
+        # over the catalogue (well under a millisecond), once per refresh.
+        with _CATALOGUE_LOCK:
+            idx = _published_index
+            if idx is None:
+                idx = {}
+                for family in FAMILIES:
+                    for size in family_sizes(family):
+                        for fname in shard_files(family, size):
+                            idx.setdefault(fname, (family, size))
+                _published_index = idx
+    return idx
+
+
 def model_for_file(path: str | None) -> tuple[str, str] | None:
     """A shard of a model Strata runs -> (family, size); else None.
 
@@ -899,10 +929,9 @@ def model_for_file(path: str | None) -> tuple[str, str] | None:
     if not isinstance(path, str):
         return None
     name = os.path.basename(path)
-    for family in FAMILIES:
-        for size in family_sizes(family):
-            if name in shard_files(family, size):
-                return family, size
+    hit = _published_name_index().get(name)
+    if hit is not None:
+        return hit
     if not name.lower().endswith(".gguf"):
         return None
     m = _SHARD_RE.match(name)
@@ -1457,7 +1486,12 @@ class StrataEngine(Engine):
     def owns_model_path(self, model_path: str | None) -> bool:
         # Only the ids: a downloaded shard file is a plain file (llama.cpp by
         # default) that Strata can run when the engine is picked for it.
-        return parse_model_path(model_path) is not None and str(model_path).startswith(PATH_PREFIX)
+        # Order matters for speed (#185): the cheap prefix test must run
+        # first, or every plain library path pays a full model_for_file scan
+        # whose result this line then throws away. Same result either way -
+        # the operands are pure booleans.
+        return (str(model_path).startswith(PATH_PREFIX)
+                and parse_model_path(model_path) is not None)
 
     def file_model_id(self, path: str) -> str | None:
         parsed = model_for_file(path)

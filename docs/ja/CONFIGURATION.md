@@ -51,7 +51,7 @@ GPU ごとの VRAM と使用率をネイティブに照会します - llama-serv
 | AMD | `/sys/class/drm` sysfs | `/sys/class/drm:ro` ボリュームマウント（デフォルトで含まれています） |
 | Intel Arc | 負荷と温度は `/sys/class/drm` sysfs から、VRAM は `/dev/dri/renderD*` 上のドライバーのメモリクエリから取得 | AMD と同一のマウント。VRAM を表示するには、`/dev/dri` もデバイスとして llamaMan コンテナに渡してください（ボリュームではなく `devices:` で）。A シリーズ（i915 ドライバー）と、カーネル 6.18 より前の B シリーズ（xe ドライバー）では、VRAM を報告するために `PERFMON` ケーパビリティ（`cap_add: [PERFMON]`）も必要です。これらがない場合、ダッシュボードの VRAM は n/a と表示され、追加すべき設定が注記で示されます |
 
-GPU 名は、カードが持っている場合は sysfs から取得します。それ以外の AMD カードは、llamaMan に同梱されている libdrm の `amdgpu.ids` で名前を付けます。より新しいものを使うには、ホストの `/usr/share/libdrm` を読み取り専用でマウントしてください。Intel Arc カードは内蔵のリストで名前を付けます。どちらにもないカードは、システムの `pci.ids` がマウントされていればそこで調べ、なければ "AMD GPU" または "Intel GPU" と表示されます。`docker-compose.yml` のコメントアウトされた行を参照してください。
+GPU 名は、カードが持っている場合は sysfs から取得します。それ以外の AMD カードは、llamaMan に同梱されている libdrm の `amdgpu.ids` で名前を付けます。より新しいものを使うには、ホストの `/usr/share/libdrm` を読み取り専用でマウントしてください。一覧にないリビジョンは、そのチップの記載済みリビジョンがすべて同じ名前ならその名前になります。Intel Arc カードと、`amdgpu.ids` にないデスクトップ向け Ryzen 9000 の内蔵 GPU は、内蔵のリストで名前を付けます。どちらにもないカードは、システムの `pci.ids` がマウントされていればそこで調べ、なければ "AMD GPU" または "Intel GPU" と表示されます。`docker-compose.yml` のコメントアウトされた行を参照してください。
 
 ネイティブアクセスがない場合、llamaMan は実行中のコンテナ内で `nvidia-smi` / `rocm-smi` を実行することにフォールバックします。統計情報は常にホスト GPU 全体の状態を反映します。
 
@@ -160,7 +160,7 @@ MariaDB は、[クラスタリング](CLUSTERING.md) および [ナレッジベ�
 | `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | インスタンスの公開ポートプール。llamaMan のプロキシ配下のインスタンスは **llamaMan コンテナ内** のこれらのポートで待ち受けるため、この範囲をコンテナ側として公開してください（例: `18000-18020:8000-8020`）。公開されていない場合は起動ログで警告します |
 | `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | プロキシ配下で動く llama-server コンテナが公開するホストポート。ホスト上の何かと衝突する場合のみ変更 |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Ollama 互換プロキシのポート |
-| `SECRET_KEY` | *(自動)* | Flask セッションシークレット。未設定の場合は machine-id から自動生成。マルチレプリカデプロイの場合は明示的に設定してください |
+| `SECRET_KEY` | *(自動)* | Flask セッションシークレット。未設定の場合はランダムなキーが一度だけ生成され、`DATA_DIR/secret_key` に保存されます。キーを変えるにはこのファイルを削除して再起動します（全員がログアウトされます）。マルチレプリカデプロイの場合は明示的に設定してください。docker-compose の古い例の値 `change-me-to-something-random` は無視されます |
 | `SESSION_COOKIE_NAME` | `llamaman_session` | セッション cookie 名。同一ホスト上の他の Flask アプリと共存できるよう名前空間化されています - cookie はポートではなく host+path でスコープされます |
 | `DATABASE_URL` | *(未設定)* | MariaDB/MySQL 接続文字列。未設定 = JSON ファイル |
 | `LLAMAMAN_DB_MIRROR` | *(未設定)* | ローカル DB ミラーの有効化 (`1`) / 無効化 (`0`) を強制し、ノードごとの設定を上書きします。`DATABASE_URL` が設定されている場合のみ意味を持ちます |

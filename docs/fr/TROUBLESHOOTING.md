@@ -7,6 +7,8 @@ Le tableau complet symptôme → correctif. Le [README](../../README.md#troubles
 | Symptôme | Correctif |
 |---|---|
 | Instance bloquée en **starting** | Consultez les logs via le bouton Logs. Causes fréquentes : OOM, faute de frappe dans le chemin du modèle, GGUF corrompu, image non téléchargée |
+| **starting** avec un log vide juste après le lancement | L'image Docker du modèle est encore en téléchargement ; le log se remplit dès que le conteneur démarre. **Stop** annule le lancement |
+| Les requêtes d'embeddings ou de rerank reçoivent 429 ou 504 | **Max Concurrent** de l'instance les limite comme les requêtes de chat. Augmentez-le ou **Max Queue Depth**, ou mettez-le à `0` |
 | _« Docker image not found »_ | Téléchargez l'image correspondante : `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (ou `server-rocm` / `server-sycl` / `server`) |
 | _« Docker API error »_ au lancement | Vérifiez que `/var/run/docker.sock` est monté (par défaut dans `docker-compose.yml`) |
 | Pas de GPU / erreur CUDA | Vérifiez que le NVIDIA Container Toolkit est installé et que `docker run --gpus all` fonctionne sur l'hôte |

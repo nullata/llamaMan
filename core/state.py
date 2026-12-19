@@ -4,13 +4,12 @@ import json
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import os
 
-from config import LLAMA_CONTAINER_PREFIX, LOGS_DIR, logger
+from config import LOGS_DIR, logger
 from core.helpers import (
-    excluded_from_max_models, get_docker_client, is_container_running, resolve_llama_endpoint,
+    excluded_from_max_models, is_container_running, resolve_llama_endpoint,
     start_container_log_relay, stop_container,
 )
 from core.thinking import carry_thinking
@@ -26,6 +25,95 @@ downloads_lock = threading.Lock()
 # Serializes the entire snapshot+write cycle in save_state so a slow
 # writer can't overwrite a newer snapshot from another thread.
 _save_lock = threading.Lock()
+
+# ---------------------------------------------------------------------------
+# Start claims (#179)
+#
+# A start (fresh launch or wake) reserves its ports, its model-limit slot and
+# a full instance record under api.instances._port_claim_lock BEFORE the slow
+# container work begins. While the container is missing only because of that
+# claim the record carries _claim_token and the id is registered in
+# _live_claims; anything that would read "no container" as "dead" must call
+# _claim_is_pending first and skip the record while the starting thread is
+# still working. Liveness comes from the registry, not a clock: a deadline
+# can't tell a hung Docker call from a legitimate 3-hour image pull, and
+# reaping the latter starts a second container under the same name. The
+# starting thread ends its claim in a finally, so only a hung thread keeps
+# one open - and there, marking the record stopped would only collide with
+# whatever the hung call eventually produces. _claim_fresh marks a
+# placeholder for a brand-new instance: those are not worth persisting (they
+# die with the process), unlike a restart claim on an existing record, which
+# is kept so a crash mid-restart still leaves the instance. finalize is a
+# compare-and-set: if the record was stopped/removed during the pull the
+# launcher must discard its container, not revive it.
+# ---------------------------------------------------------------------------
+
+_live_claims_lock = threading.Lock()
+_live_claims: dict[str, str] = {}   # inst_id -> token of the start in flight
+
+
+def _claim_is_pending(inst: dict) -> bool:
+    """True while `inst` is a start-in-progress whose missing container is
+    expected: its token is the live claim for this id. A launcher that has
+    exited (success, failure, stop) ends its claim, so a record is only ever
+    excused while its starting thread is actually still working."""
+    token = inst.get("_claim_token")
+    if not token:
+        return False
+    with _live_claims_lock:
+        return _live_claims.get(inst["id"]) == token
+
+
+def _claim_is_live_for(inst_id: str) -> bool:
+    """True while any start of this instance is still in flight. Anyone about
+    to start a container for this id must refuse while that holds: the first
+    launcher cleans up by container name, and the name is derived from the
+    id, so a second start would collide with the first's cleanup (#179)."""
+    with _live_claims_lock:
+        return inst_id in _live_claims
+
+
+def _claim_owner(inst_id: str) -> str | None:
+    """The token of the start currently in flight for this id, or None."""
+    with _live_claims_lock:
+        return _live_claims.get(inst_id)
+
+
+def _new_claim(inst_id: str) -> str:
+    token = str(uuid.uuid4())
+    with _live_claims_lock:
+        _live_claims[inst_id] = token
+    return token
+
+
+def _end_claim(inst_id: str, token: str) -> None:
+    """The starting thread is finished (its finally): deregister so the
+    record stops being excused and a new start of the id may begin."""
+    with _live_claims_lock:
+        if _live_claims.get(inst_id) == token:
+            del _live_claims[inst_id]
+
+
+def _stamp_claim(inst: dict, token: str, fresh: bool = False) -> None:
+    inst["_claim_token"] = token
+    if fresh:
+        inst["_claim_fresh"] = True
+
+
+def _finalize_claim(inst_id: str, token: str, updates: dict) -> bool:
+    """Compare-and-set a claim: apply `updates` and clear the claim markers
+    only if the record is still the one this start claimed and nobody stopped
+    it meanwhile. False means the record was taken over - the caller must
+    discard the container it built rather than revive it."""
+    with instances_lock:
+        inst = instances.get(inst_id)
+        if (inst is None or inst.get("_claim_token") != token
+                or inst["status"] in ("stopped", "stopping")):
+            return False
+        inst.pop("_claim_token", None)
+        inst.pop("_claim_fresh", None)
+        inst.update(updates)
+        return True
 
 
 def update_instance_stats(inst_id: str, tokens_per_sec: float | None = None,
@@ -57,6 +145,11 @@ def save_state():
         inst_list = []
         with instances_lock:
             for inst in instances.values():
+                if inst.get("_claim_fresh"):
+                    # A placeholder for a brand-new instance mid-claim: it
+                    # dies with the process, persisting it would only resurrect
+                    # a phantom (#179).
+                    continue
                 inst_list.append({
                     "id": inst["id"],
                     "model_name": inst["model_name"],
@@ -157,6 +250,13 @@ def adopt_orphans() -> int:
             continue
 
         if port in active_ports:
+            # Only a container whose record is fully live conflicts. One whose
+            # record is a pending start-claim (#179) IS this container's
+            # tracked record - the launch just hasn't written the id back yet.
+            with instances_lock:
+                tracked = instances.get(inst_id)
+            if tracked is not None and _claim_is_pending(tracked):
+                continue
             logger.warning(
                 "Orphan container %s on port %d conflicts with a tracked instance - stopping",
                 cid[:12], port,

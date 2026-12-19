@@ -7,6 +7,8 @@
 | Симптом | Решение |
 |---|---|
 | Инстанс завис на **starting** | Проверьте логи через кнопку Logs. Частое: OOM, опечатка в пути модели, повреждённый GGUF, образ не скачан |
+| **starting** с пустым логом сразу после запуска | Docker-образ модели ещё скачивается; лог заполнится, когда контейнер запустится. **Stop** отменяет запуск |
+| Запросы embeddings или rerank получают 429 или 504 | **Max Concurrent** инстанса ограничивает их так же, как чат-запросы. Увеличьте его или **Max Queue Depth**, либо задайте `0` |
 | _"Docker image not found"_ | Скачайте подходящий образ: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (или `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ при запуске | Убедитесь, что `/var/run/docker.sock` смонтирован (по умолчанию в `docker-compose.yml`) |
 | Нет GPU / ошибка CUDA | Убедитесь, что NVIDIA Container Toolkit установлен и `docker run --gpus all` работает на хосте |

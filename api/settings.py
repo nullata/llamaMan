@@ -252,7 +252,7 @@ def get_hf_token_secret(token_id: str) -> str | None:
 
 
 def _sanitize_settings(settings: dict) -> dict:
-    from core.node_settings import NODE_SCOPED_KEYS, effective_from_settings
+    from core.node_settings import effective_from_settings
     safe = _apply_settings_defaults(settings)
     if "huggingface_tokens" in safe:
         safe["huggingface_tokens"] = [serialize_hf_token(token) for token in _get_hf_tokens()]

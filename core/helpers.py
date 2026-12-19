@@ -4,7 +4,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import signal
 import socket
 import subprocess
@@ -22,7 +21,15 @@ def model_name_from_path(path: str) -> str:
     owner = engine_for_path(path)
     if owner:
         return ENGINES[owner].display_name(path).lower()
-    return Path(path).stem.lower()
+    # os.path.splitext(os.path.basename(...)) is ~3x cheaper than
+    # Path(path).stem over a whole-library scan (#185); they agree on every
+    # real library path (files and HF dirs from discover_models, no trailing
+    # slash). The empty-basename case (a trailing slash: Path would say 'dir'
+    # for 'dir/') keeps Path's answer so callers see no change.
+    base = os.path.basename(path)
+    if not base:
+        return Path(path).stem.lower()
+    return os.path.splitext(base)[0].lower()
 
 
 _SPLIT_PART_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)

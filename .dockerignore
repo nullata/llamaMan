@@ -10,6 +10,12 @@ __pycache__/
 *.md
 models/
 *.log
+**/*.log
+development/
+test-data/
+test-logs/
+.pytest_cache/
+.ruff_cache/
 .env
 .env.*
 tests/

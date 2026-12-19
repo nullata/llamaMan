@@ -7,6 +7,8 @@ Die vollständige Tabelle „Symptom → Behebung“. Die [README](../../README.
 | Symptom | Behebung |
 |---|---|
 | Instanz verbleibt auf **starting** | Logs über die Schaltfläche „Logs“ prüfen. Häufig: OOM, Tippfehler im Modellpfad, beschädigtes GGUF, Image nicht gepullt |
+| **starting** mit leerem Log direkt nach dem Start | Das Docker-Image des Modells wird noch heruntergeladen; das Log füllt sich, sobald der Container startet. **Stop** bricht den Start ab |
+| Embedding- oder Rerank-Anfragen bekommen 429 oder 504 | **Max Concurrent** der Instanz begrenzt sie wie Chat-Anfragen. Wert oder **Max Queue Depth** erhöhen, oder auf `0` setzen |
 | _"Docker image not found"_ | Passendes Image pullen: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (oder `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ beim Start | Sicherstellen, dass `/var/run/docker.sock` gemountet ist (Standard in `docker-compose.yml`) |
 | Keine GPU / CUDA-Fehler | Sicherstellen, dass das NVIDIA Container Toolkit installiert ist und `docker run --gpus all` auf dem Host funktioniert |

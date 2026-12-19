@@ -6,6 +6,10 @@ AMD's sysfs has product_name on some cards only, so a desktop RX 9070 XT and
 most integrated GPUs showed as "AMD GPU". They are now named from libdrm's
 amdgpu.ids by device ID and revision: the host's copy if mounted, then the copy
 shipped in core/hwdata, then the system's pci.ids, then "AMD GPU".
+
+#196: a revision the list doesn't have gets the device ID's name when every
+listed revision shares it, and Granite Ridge (in no amdgpu.ids) has a built-in
+name.
 """
 
 import os
@@ -85,15 +89,16 @@ class AmdNameTests(unittest.TestCase):
         self.assertEqual(self.names(), ["AMD Radeon RX 9070"])
 
     def test_a_card_in_neither_list_is_named_from_pci_ids(self):
-        # #171's iGPU (Granite Ridge) isn't in amdgpu.ids 2.4.134.
+        # Renoir isn't in amdgpu.ids 2.4.134 nor in the built-in names.
         self.write(self.pci_ids,
                    "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n"
-                   "\t13c0  Granite Ridge [Radeon Graphics]\n"
+                   "\t1636  Renoir [Radeon Vega Series / Radeon Vega Mobile Series]\n"
                    "\tfff0  Something [AMD Thing]\n"
                    "1022  Advanced Micro Devices, Inc. [AMD]\n")
-        self.card(0, "0x13c0", "0xc5")
+        self.card(0, "0x1636", "0xc1")
         self.card(1, "0xfff0", "0x00")
-        self.assertEqual(self.names(), ["AMD Radeon Graphics", "AMD Thing"])
+        self.assertEqual(self.names(),
+                         ["AMD Radeon Vega Series / Radeon Vega Mobile Series", "AMD Thing"])
 
     def test_a_card_in_no_list_stays_amd_gpu(self):
         self.card(0, "0xfff1", "0x00")
@@ -104,6 +109,37 @@ class AmdNameTests(unittest.TestCase):
         self.card(0, "0x7550", "0xc0")
         os.remove(os.path.join(self.root, "devices", "pci0", "revision"))
         self.assertEqual(self.names(), ["AMD Radeon RX 9070/9070 XT/9070 GRE"])
+
+    def test_an_unlisted_revision_gets_the_name_all_revisions_share(self):
+        # 164E is listed for revisions D8-DC only, all "AMD Radeon 610M" (#196).
+        self.card(0, "0x164e", "0xc1")
+        self.assertEqual(self.names(), ["AMD Radeon 610M"])
+
+    def test_an_unlisted_revision_of_an_id_with_several_cards_is_not_guessed(self):
+        # 7550 is the RX 9070 XT, 9070 or 9070 GRE by revision: no guess.
+        self.card(0, "0x7550", "0xc9")
+        self.assertEqual(self.names(), ["AMD GPU"])
+
+    def test_no_revision_file_still_gets_a_shared_name(self):
+        self.card(0, "0x164e", "0xd8")
+        os.remove(os.path.join(self.root, "devices", "pci0", "revision"))
+        self.assertEqual(self.names(), ["AMD Radeon 610M"])
+
+    def test_the_host_copy_decides_the_shared_name(self):
+        self.write(self.host_ids, "1.0.0\n164E,\tD8,\tAMD Radeon 610M (host)\n")
+        self.card(0, "0x164e", "0xc1")
+        self.assertEqual(self.names(), ["AMD Radeon 610M (host)"])
+
+    def test_granite_ridge_is_named_without_pci_ids(self):
+        # The Ryzen 9000 desktop iGPU is in no amdgpu.ids (#196).
+        self.card(0, "0x13c0", "0xc5")
+        self.assertEqual(self.names(), ["AMD Radeon 610M"])
+
+    def test_the_built_in_name_beats_an_older_pci_ids(self):
+        # Debian's pci.ids still calls Granite Ridge "Radeon Graphics".
+        self.write(self.pci_ids, "1002  AMD\n\t13c0  Granite Ridge [Radeon Graphics]\n")
+        self.card(0, "0x13c0", "0xc5")
+        self.assertEqual(self.names(), ["AMD Radeon 610M"])
 
     def test_the_shipped_list_is_there_and_readable(self):
         with open(SHIPPED) as f:

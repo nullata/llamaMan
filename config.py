@@ -61,7 +61,9 @@ STATE_FILE = os.path.join(DATA_DIR, "state.json")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 RECORDINGS_DIR = os.environ.get("RECORDINGS_DIR", os.path.join(DATA_DIR, "request_log"))
-SECRET_KEY = os.environ.get("SECRET_KEY", "")
+# The session signing key lives in core/secret.py (get_secret_key): it
+# reads SECRET_KEY itself and persists a generated fallback. Do not
+# re-expose it here - an empty string here is not the real key.
 # Cookies are scoped by host+path, NOT by port, so a second Flask app on the same
 # host using the default "session" cookie name would clobber ours (and vice versa),
 # logging users out of one app whenever they log into the other.

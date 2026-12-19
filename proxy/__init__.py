@@ -1,5 +1,6 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
+import errno
 import io
 import json
 import threading
@@ -786,7 +787,16 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
 
 def start_idle_proxy(inst_id: str, proxy_port: int, internal_port: int):
     proxy_app = make_proxy_app(inst_id, internal_port, proxy_port)
-    server = make_server("0.0.0.0", proxy_port, proxy_app, threaded=True)
+    try:
+        server = make_server("0.0.0.0", proxy_port, proxy_app, threaded=True)
+    except SystemExit as e:
+        # werkzeug's make_server calls sys.exit(1) when the bind fails instead
+        # of letting the OSError through. A SystemExit would sail past every
+        # `except Exception` in the callers (and kill a gunicorn worker
+        # outright); make it the ordinary OSError the launch/restart paths
+        # already clean up after. The real errno is lost by werkzeug, so this
+        # reports every bind failure as EADDRINUSE (issue #179).
+        raise OSError(errno.EADDRINUSE, f"Port {proxy_port} is already in use") from e
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
@@ -815,17 +825,32 @@ def stop_idle_proxy(inst_id: str):
             from core.perf import phase
             with phase("proxy.stop_idle_proxy.shutdown", inst=inst_id[:12]):
                 proxy["server"].shutdown()
+                # shutdown() only stops the accept loop and joins its thread;
+                # the listening socket is closed by serve_forever's finally
+                # block, on the serve thread, after shutdown() has already
+                # returned. Close it here so a same-port re-claim by another
+                # start can't race the departing listener (issue #179).
+                proxy["server"].server_close()
         except Exception:
             pass
         logger.info("Idle proxy stopped for instance %s", inst_id)
 
 
 def cleanup_orphan_idle_proxies(valid_instance_ids: set[str]) -> int:
-    """Stop proxy listeners whose instance records no longer exist."""
+    """Stop proxy listeners whose instance records no longer exist.
+
+    `valid_instance_ids` is a snapshot taken earlier; a start that claimed
+    between the snapshot and here would otherwise lose its brand-new listener,
+    so each candidate is re-checked against the live records first (#179)."""
     with idle_proxies_lock:
         stale_ids = [inst_id for inst_id in idle_proxies if inst_id not in valid_instance_ids]
 
+    stopped = 0
     for inst_id in stale_ids:
+        with instances_lock:
+            if inst_id in instances:
+                continue
         stop_idle_proxy(inst_id)
+        stopped += 1
 
-    return len(stale_ids)
+    return stopped

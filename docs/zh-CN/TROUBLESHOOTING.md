@@ -7,6 +7,8 @@
 | 故障现象 | 解决方法 |
 |---|---|
 | 实例卡在 **starting** 状态 | 点击 Logs 按钮查看日志。常见原因：OOM（内存不足）、模型路径拼写错误、GGUF 文件损坏、镜像尚未拉取 |
+| 刚启动后处于 **starting** 且日志为空 | 模型的 Docker 镜像仍在下载，容器启动后日志才会出现。**Stop** 可取消启动 |
+| embeddings 或 rerank 请求返回 429 或 504 | 实例的 **Max Concurrent** 会像限制聊天请求一样限制它们。请调高该值或 **Max Queue Depth**，或设为 `0` |
 | _"Docker image not found"_ | 拉取对应的镜像：`docker pull ghcr.io/ggml-org/llama.cpp:server-cuda`（或 `server-rocm` / `server-sycl` / `server`） |
 | 启动时出现 _"Docker API error"_ | 确保已挂载 `/var/run/docker.sock`（`docker-compose.yml` 中的默认配置） |
 | 无 GPU / CUDA 错误 | 确保已安装 NVIDIA Container Toolkit，并且在宿主机上运行 `docker run --gpus all` 正常 |

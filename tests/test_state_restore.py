@@ -40,7 +40,7 @@ os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 from core.state import instances, downloads, load_state
-from proxy import get_gate, remove_gate, _instance_gates, _shared_queue_gates
+from proxy import get_gate, _instance_gates, _shared_queue_gates
 from storage.json_backend import JsonBackend
 
 
