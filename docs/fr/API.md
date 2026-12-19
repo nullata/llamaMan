@@ -31,7 +31,7 @@ Tous les endpoints renvoient / acceptent du JSON. Les endpoints d'administration
 | `GET` | `/api/next-port` | Obtenir le prochain port disponible du pool |
 | `POST` | `/api/preview-command` | Rendre la commande `llama-server ...` équivalente pour un corps de lancement (utilisée par l'outil « Copy llama.cpp command » de l'UI ; ne lance rien) |
 
-**Corps de lancement** (`POST /api/instances`) : les champs du formulaire de lancement, sérialisés en JSON. Voir la [Référence des paramètres de lancement](LAUNCH-SETTINGS.md#launch-settings-reference) pour chaque champ et sa valeur par défaut ; les champs à valeur énumérée (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) n'acceptent que les valeurs listées là et prennent par défaut la valeur par défaut de la référence. Les champs numériques laissés à `null` ou omis utilisent la valeur par défaut de la référence ; les champs inconnus sont ignorés.
+**Corps de lancement** (`POST /api/instances`) : les champs du formulaire de lancement, sérialisés en JSON. Voir la [Référence des paramètres de lancement](LAUNCH-SETTINGS.md#launch-settings-reference) pour chaque champ et sa valeur par défaut ; les champs à valeur énumérée (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) n'acceptent que les valeurs listées là et prennent par défaut la valeur par défaut de la référence. Les champs numériques laissés à `null` ou omis utilisent la valeur par défaut de la référence ; les champs inconnus sont ignorés. Un lancement ou redémarrage refusé à cause de l'état actuel du node (port occupé, limite de modèles atteinte, une instance par modèle, démarrage déjà en cours) renvoie `409`.
 
 Cas limites à retenir :
 
@@ -93,7 +93,7 @@ Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur l
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | Récupérer / sauvegarder les réglages globaux. Les clés par node incluent `eager_wake_enabled` et `eager_wake_polls` ; voir [Réveil sous charge](CLUSTERING.md#waking-under-load) |
 | `GET` | `/api/system-info` | Utilisation CPU, nombre de cœurs, utilisation RAM |
-| `GET` | `/api/gpu-info` | VRAM et utilisation par GPU (natif ; se rabat sur l'exec conteneur) |
+| `GET` | `/api/gpu-info` | VRAM et utilisation par GPU (natif ; se rabat sur l'exec conteneur). Un GPU absent de **GPUs instances may use** porte `excluded: true` |
 | `GET` | `/health` | `{"status": "ok"}` - toujours ouvert, aucune authentification requise |
 | `GET` | `/api/request-log/conversations` | Conversations récentes avec métadonnées agrégées (`limit` en query, défaut 100, max 500) |
 | `GET` | `/api/request-log/conversations/<id>` | Tous les tours enregistrés d'une conversation, du plus ancien au plus récent |

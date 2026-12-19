@@ -30,7 +30,7 @@
 | `GET` | `/api/next-port` | プールから次の利用可能なポートを取得 |
 | `POST` | `/api/preview-command` | 起動ボディと同等の `llama-server ...` コマンドをレンダリング（UI の「Copy llama.cpp command」ツールで使用。起動は行わない） |
 
-**起動ボディ** (`POST /api/instances`): JSON としてシリアライズされた起動フォームのフィールド。[Launch settings reference](LAUNCH-SETTINGS.md#launch-settings-reference) で各フィールドとそのデフォルト値を確認してください。列挙値フィールド（`flash_attn`、`reasoning_format`、`split_mode`、`cache_type_k/v`、`spec_type`）はそこにリストされている値のみを受け入れ、リファレンスのデフォルト値が初期値となります。`null` のままか省略された数値フィールドはリファレンスのデフォルト値が使用され、不明なフィールドは無視されます。
+**起動ボディ** (`POST /api/instances`): JSON としてシリアライズされた起動フォームのフィールド。[Launch settings reference](LAUNCH-SETTINGS.md#launch-settings-reference) で各フィールドとそのデフォルト値を確認してください。列挙値フィールド（`flash_attn`、`reasoning_format`、`split_mode`、`cache_type_k/v`、`spec_type`）はそこにリストされている値のみを受け入れ、リファレンスのデフォルト値が初期値となります。`null` のままか省略された数値フィールドはリファレンスのデフォルト値が使用され、不明なフィールドは無視されます。ノードの現在の状態（ポート使用中、モデル数の上限、モデルごとに 1 インスタンス、起動処理中）で拒否された起動・再起動は `409` を返します。
 
 注意すべき境界の挙動:
 
@@ -90,7 +90,7 @@
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | グローバル設定の取得 / 保存。ノード単位のキーには `eager_wake_enabled` と `eager_wake_polls` があります。[負荷時のウェイク](CLUSTERING.md#waking-under-load) を参照 |
 | `GET` | `/api/system-info` | CPU 使用率、コア数、RAM 使用量 |
-| `GET` | `/api/gpu-info` | GPU ごとの VRAM と使用率（ネイティブ取得。コンテナ内 exec にフォールバック） |
+| `GET` | `/api/gpu-info` | GPU ごとの VRAM と使用率（ネイティブ取得。コンテナ内 exec にフォールバック）。**GPUs instances may use** から外した GPU には `excluded: true` が付きます |
 | `GET` | `/health` | `{"status": "ok"}` - 常に公開、認証不要 |
 | `GET` | `/api/request-log/conversations` | 集約されたメタデータを含む最近の会話（`limit` クエリ、デフォルト 100、最大 500） |
 | `GET` | `/api/request-log/conversations/<id>` | 1つの会話のすべての記録されたターン（古い順） |

@@ -7,6 +7,8 @@
 | Симптом | Решение |
 |---|---|
 | Инстанцията е заседнала на **starting** | Проверете логовете с бутона Logs. Чести причини: OOM, грешка в пътя на модела, повреден GGUF, неизтеглен образ |
+| **starting** с празен лог веднага след стартиране | Docker образът на модела още се изтегля; логът се попълва, щом контейнерът тръгне. **Stop** отменя стартирането |
+| Заявки за embeddings или rerank получават 429 или 504 | **Max Concurrent** на инстанцията ги ограничава като заявките за чат. Увеличете го или **Max Queue Depth**, или го задайте на `0` |
 | _"Docker image not found"_ | Изтеглете съответния образ: `docker pull ghcr.io/ggml-org/llama.cpp:server-cuda` (или `server-rocm` / `server-sycl` / `server`) |
 | _"Docker API error"_ при стартиране | Уверете се, че `/var/run/docker.sock` е монтиран (по подразбиране в `docker-compose.yml`) |
 | Няма GPU / CUDA грешка | Уверете се, че NVIDIA Container Toolkit е инсталиран и `docker run --gpus all` работи на хоста |

@@ -30,7 +30,7 @@ Alle Endpoints akzeptieren / liefern JSON. Verwaltungs-Endpoints erfordern ein S
 | `GET` | `/api/next-port` | Nächsten verfügbaren Port aus dem Pool abrufen |
 | `POST` | `/api/preview-command` | Den äquivalenten `llama-server ...`-Befehl für einen Launch-Body rendern (genutzt vom UI-Tool „Copy llama.cpp command“; startet keine Instanz) |
 
-**Launch-Body** (`POST /api/instances`): Die Felder des Startformulars, serialisiert als JSON. Siehe das [Launch-Settings-Referenzdokument](LAUNCH-SETTINGS.md#launch-settings-reference) für jedes Feld und seinen Standardwert; Enum-Felder (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) akzeptieren nur die dort aufgeführten Werte und fallen auf den Referenzstandard zurück. Numerische Felder, die als `null` übergeben oder weggelassen werden, nutzen den Standardwert der Referenz; unbekannte Felder werden ignoriert.
+**Launch-Body** (`POST /api/instances`): Die Felder des Startformulars, serialisiert als JSON. Siehe das [Launch-Settings-Referenzdokument](LAUNCH-SETTINGS.md#launch-settings-reference) für jedes Feld und seinen Standardwert; Enum-Felder (`flash_attn`, `reasoning_format`, `split_mode`, `cache_type_k/v`, `spec_type`) akzeptieren nur die dort aufgeführten Werte und fallen auf den Referenzstandard zurück. Numerische Felder, die als `null` übergeben oder weggelassen werden, nutzen den Standardwert der Referenz; unbekannte Felder werden ignoriert. Ein Start oder Neustart, der am aktuellen Zustand des Nodes scheitert (Port belegt, Modelllimit erreicht, eine Instanz pro Modell, ein Start läuft bereits), liefert `409`.
 
 Wichtige Randfall-Besonderheiten:
 
@@ -90,7 +90,7 @@ Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück 
 |---|---|---|
 | `GET` / `POST` | `/api/settings` | Globale Einstellungen abrufen / speichern. Node-spezifische Schlüssel umfassen `eager_wake_enabled` und `eager_wake_polls`; siehe [Aufwecken unter Last](CLUSTERING.md#waking-under-load) |
 | `GET` | `/api/system-info` | CPU-Auslastung, Kernanzahl, RAM-Auslastung |
-| `GET` | `/api/gpu-info` | VRAM und Auslastung pro GPU (nativ; Fallback auf Container-Exec) |
+| `GET` | `/api/gpu-info` | VRAM und Auslastung pro GPU (nativ; Fallback auf Container-Exec). Eine GPU, die nicht in **GPUs instances may use** steht, hat `excluded: true` |
 | `GET` | `/health` | `{"status": "ok"}` – stets erreichbar, keine Authentifizierung erforderlich |
 | `GET` | `/api/request-log/conversations` | Kürzliche Konversationen mit aggregierten Metadaten (`limit`-Query, Standard: 100, Max: 500) |
 | `GET` | `/api/request-log/conversations/<id>` | Alle aufgezeichneten Turns einer Konversation, älteste zuerst |
