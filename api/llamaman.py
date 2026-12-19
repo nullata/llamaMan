@@ -62,6 +62,31 @@ bp = Blueprint("llamaman", __name__)
 _llamaman_lock = threading.Lock()
 
 
+class _StartLock:
+    """_llamaman_lock, held from `with` until release() or the end of the
+    block, whichever comes first.
+
+    The one rule for a start (#182): the lock covers the decision - what is
+    running, what to evict, what to start - and the claim of what the start
+    needs (port, model-limit slot, record). It is let go once the start holds
+    that claim, before the model loads, so a slow load never holds up another
+    model's start. A wake blocks until healthy, so it releases through
+    relaunch_inactive_instance(on_claimed=...)."""
+
+    def __enter__(self):
+        _llamaman_lock.acquire()
+        self._held = True
+        return self
+
+    def release(self):
+        if self._held:
+            self._held = False
+            _llamaman_lock.release()
+
+    def __exit__(self, *exc):
+        self.release()
+
+
 @bp.after_request
 def _stamp_serving_node(resp):
     """Tag responses so server-vs-entry is unambiguous (cluster mode):
@@ -432,12 +457,12 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
     """Bring up the best local member of alias `name`, which isn't healthy yet.
 
     Same as the file path: a `starting` member is returned for the caller to
-    wait on. The re-check is under _llamaman_lock so it can't race an eviction,
-    but the wake is outside it: the lock is global and a wake blocks until
-    healthy. Concurrent wakes join (relaunch_inactive_instance is single-flight)."""
+    wait on, and the start lock is held from the re-check until the wake holds
+    its claim (see _StartLock), so an eviction can't take the member in
+    between. Concurrent wakes join (relaunch_inactive_instance is single-flight)."""
     from api.instances import relaunch_inactive_instance
 
-    with _llamaman_lock:
+    with _StartLock() as start_lock:
         inst = _find_running_instance_by_alias(name)
         if inst is None:
             return None, ModelUnavailable("group_stopped", f"model '{name}' is stopped on this node")
@@ -445,12 +470,12 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
             status = inst.get("status")
             inst["_last_request_at"] = time.time()
 
-    if status in ("healthy", "starting"):
-        return inst, None
-    if status != "sleeping":
-        return None, ModelUnavailable("model_stopping", f"model '{name}' is stopping on this node")
-    if relaunch_inactive_instance(inst["id"]):
-        return inst, None
+        if status in ("healthy", "starting"):
+            return inst, None
+        if status != "sleeping":
+            return None, ModelUnavailable("model_stopping", f"model '{name}' is stopping on this node")
+        if relaunch_inactive_instance(inst["id"], on_claimed=start_lock.release):
+            return inst, None
     if inst.get("status") == "starting":
         return None, ModelUnavailable("wake_timeout", f"model '{name}' did not become healthy in time")
     from api.instances import wake_failed_message
@@ -704,8 +729,9 @@ def _ensure_model_running(
         return inst, None
 
     # Slow path: need to launch/relaunch/wait - serialize so concurrent
-    # requests for different models don't evict each other's instances.
-    with _llamaman_lock:
+    # requests for different models don't evict each other's instances. The
+    # lock goes once the start holds its claim, not after the load (#182).
+    with _StartLock() as start_lock:
         # Re-check after acquiring lock (another thread may have launched it)
         inst = _find_running_instance_for_model(model["path"])
         if inst and inst["status"] in ("healthy", "starting"):
@@ -765,9 +791,10 @@ def _ensure_model_running(
                         )
 
         if would_wake_existing:
-            # relaunch_inactive_instance blocks until healthy; if it
-            # succeeds the instance is ready for requests immediately.
-            if relaunch_inactive_instance(existing["id"]):
+            # relaunch_inactive_instance blocks until healthy, letting the
+            # start lock go once it holds its claim; if it succeeds the
+            # instance is ready for requests immediately.
+            if relaunch_inactive_instance(existing["id"], on_claimed=start_lock.release):
                 return existing, None
             from api.instances import wake_failed_message
             return None, ModelUnavailable("wake_failed", wake_failed_message(existing["id"]))

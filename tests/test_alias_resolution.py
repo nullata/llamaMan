@@ -10,7 +10,7 @@ import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from flask import Flask
 
@@ -64,7 +64,10 @@ class _AliasCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def _woke(self, inst_id):
+    def _woke(self, inst_id, on_claimed=None):
+        # As the real wake does: report the claim, then load.
+        if on_claimed is not None:
+            on_claimed()
         instances[inst_id]["status"] = "healthy"
         return True
 
@@ -83,7 +86,7 @@ class RankingTests(_AliasCase):
         inst, err = self._ensure()
         self.assertIsNone(err)
         self.assertEqual(inst["id"], "a")
-        self.wake.assert_called_once_with("a")
+        self.wake.assert_called_once_with("a", on_claimed=ANY)
 
     def test_a_starting_member_is_returned_for_the_caller_to_wait_on(self):
         self._add(_member("a", "starting"))
@@ -227,11 +230,11 @@ class UnavailableMemberTests(_AliasCase):
             inst, err = self._ensure("q4")
         self.assertIsNone(err)
         self.assertEqual(inst["id"], "a")
-        self.wake.assert_called_once_with("a")
+        self.wake.assert_called_once_with("a", on_claimed=ANY)
 
     def test_a_failed_wake_is_typed(self):
         self._add(_member("a", "sleeping"))
-        self.wake.side_effect = lambda _id: False
+        self.wake.side_effect = lambda _id, **_kw: False
         inst, err = self._ensure()
         self.assertIsNone(inst)
         self._assert_unavailable(err, "wake_failed")
@@ -239,7 +242,7 @@ class UnavailableMemberTests(_AliasCase):
     def test_a_wake_that_timed_out_is_typed_apart_from_one_that_failed(self):
         self._add(_member("a", "sleeping"))
 
-        def timed_out(inst_id):
+        def timed_out(inst_id, **_kw):
             instances[inst_id]["status"] = "starting"
             return False
 
@@ -259,18 +262,22 @@ class UnavailableMemberTests(_AliasCase):
         self._assert_unavailable(err, "group_stopped")
         self.wake.assert_not_called()
 
-    def test_the_wake_runs_outside_the_global_lock(self):
-        # It blocks until healthy, and every slow-path launch shares that lock.
+    def test_the_wake_holds_the_start_lock_through_its_claim_only(self):
+        # It blocks until healthy, and every slow-path start shares that lock:
+        # held from the re-check through the claim, let go before the load (#182).
         self._add(_member("a", "sleeping"))
         held = []
 
-        def wake(inst_id):
+        def wake(inst_id, on_claimed=None):
+            held.append(llamaman._llamaman_lock.locked())
+            on_claimed()
             held.append(llamaman._llamaman_lock.locked())
             return self._woke(inst_id)
 
         self.wake.side_effect = wake
         self._ensure()
-        self.assertEqual(held, [False])
+        self.assertEqual(held, [True, False])
+        self.assertFalse(llamaman._llamaman_lock.locked())
 
 
 @patch("api.cluster.dispatch_inference", return_value=None)
@@ -412,13 +419,13 @@ class OwnerEndToEndTests(_AliasCase):
         r = self._post("/v1/chat/completions")
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         self.assertIn("hello", r.get_data(as_text=True))
-        self.wake.assert_called_once_with("a")
+        self.wake.assert_called_once_with("a", on_claimed=ANY)
 
     def test_ollama_chat(self):
         r = self._post("/api/chat")
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         self.assertIn("hello", r.get_data(as_text=True))
-        self.wake.assert_called_once_with("a")
+        self.wake.assert_called_once_with("a", on_claimed=ANY)
 
     def test_a_stopping_member_tells_the_forwarder_to_try_elsewhere(self):
         instances["a"]["status"] = "stopping"

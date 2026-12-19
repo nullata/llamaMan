@@ -675,32 +675,51 @@ _wakes_lock = threading.Lock()
 _wakes: dict[str, _Wake] = {}
 
 
-def relaunch_inactive_instance(inst_id: str) -> bool:
+def relaunch_inactive_instance(inst_id: str, on_claimed=None) -> bool:
     """Wake a sleeping/stopped instance, blocking until it is healthy.
 
     Single-flight per instance: a caller arriving during a wake joins it and
     gets its result rather than starting a second container. Status stays
     "sleeping" until the container is up, so the status check alone can't stop
     concurrent callers (proxy wake-on-request, kb, auto-restart, the model API).
-    A joined caller shares a failure too; the next call after it tries afresh."""
-    with _wakes_lock:
-        wake = _wakes.get(inst_id)
-        joined = wake is not None
-        if not joined:
-            wake = _wakes[inst_id] = _Wake()
-    if joined:
-        wake.done.wait()
-        return wake.result
+    A joined caller shares a failure too; the next call after it tries afresh.
+
+    `on_claimed`, when given, is called once, as soon as this wake holds its
+    claim (port, model-limit slot, record) or has found it won't start. From
+    then on no other start can take what this one needs, so a caller that
+    serializes starts can let the next one go while this one loads (#182). A
+    caller that joins a wake in flight is told at once: that wake was never
+    held up by the caller's serialization."""
+    notified = False
+
+    def notify():
+        nonlocal notified
+        if on_claimed is not None and not notified:
+            notified = True
+            on_claimed()
+
     try:
-        wake.result = _relaunch_inactive_instance(inst_id)
-        return wake.result
-    finally:
         with _wakes_lock:
-            del _wakes[inst_id]
-        wake.done.set()
+            wake = _wakes.get(inst_id)
+            joined = wake is not None
+            if not joined:
+                wake = _wakes[inst_id] = _Wake()
+        if joined:
+            notify()
+            wake.done.wait()
+            return wake.result
+        try:
+            wake.result = _relaunch_inactive_instance(inst_id, notify)
+            return wake.result
+        finally:
+            with _wakes_lock:
+                del _wakes[inst_id]
+            wake.done.set()
+    finally:
+        notify()
 
 
-def _relaunch_inactive_instance(inst_id: str) -> bool:
+def _relaunch_inactive_instance(inst_id: str, on_claimed=lambda: None) -> bool:
     _wait_for_pending_sleep_stop(inst_id)
     with instances_lock:
         inst = instances.get(inst_id)
@@ -738,6 +757,9 @@ def _relaunch_inactive_instance(inst_id: str) -> bool:
                 return inst is not None and inst["status"] in ("healthy", "starting")
             claim_token = _new_claim(inst_id)
             _stamp_claim(inst, claim_token)
+    # The claim is held: what follows (the container, the load) can't lose
+    # its port or slot to another start.
+    on_claimed()
     with instances_lock:
         inst = instances.get(inst_id)
         if inst is None:
