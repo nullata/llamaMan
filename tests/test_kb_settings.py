@@ -227,8 +227,14 @@ class ZeroTouch(unittest.TestCase):
         # singleton before importing app, per the mounting note in the plan.
         cls._patcher = patch("storage._backend", cls.storage)
         cls._patcher.start()
-        import app as app_module
-        cls.app = app_module.app
+        # Import app WITHOUT boot side effects (poller threads, load_state
+        # against the shared storage, real idle-proxy binds) - see
+        # tests/app_boot.py and issue #186.
+        try:
+            import app_boot
+        except ImportError:  # run as a tests.* package
+            from tests import app_boot
+        cls.app = app_boot.import_app().app
 
     @classmethod
     def tearDownClass(cls):

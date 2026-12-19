@@ -152,7 +152,7 @@ These are set in the app now. Each variable still applies **until the value is s
 | `PORT_RANGE_START` / `PORT_RANGE_END` | `8000` / `8020` | Public instance port pool. Instances behind llamaMan's proxy listen **inside the llamaMan container** on these ports, so publish them with this range as the container side (e.g. `18000-18020:8000-8020`); the startup log warns when they aren't published |
 | `INTERNAL_PORT_RANGE_START` / `INTERNAL_PORT_RANGE_END` | `9000` / `9020` | Host ports llama-server containers publish when they run behind the proxy. Change only if they collide with something on the host |
 | `LLAMAMAN_PROXY_PORT` | `42069` | Port for the Ollama-compatible proxy |
-| `SECRET_KEY` | *(auto)* | Flask session secret. Auto-derived from machine-id if unset. Set for multi-replica deployments |
+| `SECRET_KEY` | *(auto)* | Flask session secret. If unset, a random key is generated once and stored in `DATA_DIR/secret_key`. Set for multi-replica deployments | To rotate the key, delete `DATA_DIR/secret_key` and restart — all sessions log out.
 | `SESSION_COOKIE_NAME` | `llamaman_session` | Session cookie name. Namespaced so llamaman coexists with other Flask apps on the same host - cookies are scoped by host+path, not port |
 | `DATABASE_URL` | *(unset)* | MariaDB/MySQL connection string. Unset = JSON files |
 | `LLAMAMAN_DB_MIRROR` | *(unset)* | Force local DB mirror on (`1`) / off (`0`), overriding the per-node setting. Only meaningful with `DATABASE_URL` |

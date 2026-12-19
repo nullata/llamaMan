@@ -60,7 +60,31 @@ class _Case(unittest.TestCase):
             saved_claims = dict(core_state._live_claims)
             core_state._live_claims.clear()
 
+        # Idle proxies feed _reserved_ports(). No module ever reset this
+        # dict, and app.py's import-time boot used to rebind real servers
+        # into it from shared test storage (#186 - the "Port 8001 is already
+        # in use" flake). Tripwire: if another module leaked one, name it
+        # here instead of poisoning a port assertion two classes later.
+        from proxy import idle_proxies, idle_proxies_lock
+
+        def _shut(entries):
+            for v in entries.values():
+                try:
+                    v["server"].shutdown()
+                    v["server"].server_close()
+                except Exception:
+                    pass
+
+        with idle_proxies_lock:
+            leaked = dict(idle_proxies)
+            idle_proxies.clear()
+        _shut(leaked)
+
         def restore():
+            with idle_proxies_lock:
+                strays = dict(idle_proxies)
+                idle_proxies.clear()
+            _shut(strays)
             with instances_lock:
                 instances.clear()
                 instances.update(saved)
@@ -68,6 +92,9 @@ class _Case(unittest.TestCase):
                 core_state._live_claims.clear()
                 core_state._live_claims.update(saved_claims)
         self.addCleanup(restore)
+        if leaked:
+            self.fail(f"idle proxies leaked from an earlier test: "
+                      f"{ {k: (v['proxy_port'], v['internal_port']) for k, v in leaked.items()} }")
         instances_api._wake_errors.clear()
 
         self.max_models = 0
@@ -121,7 +148,15 @@ class _Case(unittest.TestCase):
         t = threading.Thread(target=go)
         t.start()
         self.assertTrue(entered.wait(5), "launch never reached _run_container")
-        self.addCleanup(lambda: (release.set(), t.join(5)))
+
+        # Join before the state restore in cleanup (LIFO: this runs first),
+        # with a longer budget than the gate's own 5s wait so a slow run
+        # cannot let this thread write into the NEXT test (#186).
+        def finish():
+            release.set()
+            t.join(15)
+            self.assertFalse(t.is_alive(), "parked launch thread outlived the test")
+        self.addCleanup(finish)
         return t, box
 
 

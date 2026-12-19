@@ -367,7 +367,15 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         fake_model = {"name": "qwen2.5-14b", "path": "/models/qwen2.5-14b.gguf",
                       "type": "gguf", "quant": "", "size_bytes": 42, "size_display": ""}
 
-        app_module = __import__("app").app
+        # Import app WITHOUT boot side effects - the first import in a
+        # full-suite run used to run load_state() against shared test storage
+        # and bind a real idle proxy on 8001, leaking into later modules
+        # (issue #186). See tests/app_boot.py.
+        try:
+            import app_boot
+        except ImportError:  # run as a tests.* package
+            from tests import app_boot
+        app_module = app_boot.import_app().app
         # Bypass the before_request auth hook; we're only exercising the handler.
         saved_before = app_module.before_request_funcs
         app_module.before_request_funcs = {}
@@ -482,7 +490,15 @@ class ClusterGroupAdvertiseTests(unittest.TestCase):
         """Common /api/show POST harness: bypass the before_request auth hook
         (we're only exercising the handler), apply storage patches, return the
         Flask test response."""
-        app_module = __import__("app").app
+        # Import app WITHOUT boot side effects - the first import in a
+        # full-suite run used to run load_state() against shared test storage
+        # and bind a real idle proxy on 8001, leaking into later modules
+        # (issue #186). See tests/app_boot.py.
+        try:
+            import app_boot
+        except ImportError:  # run as a tests.* package
+            from tests import app_boot
+        app_module = app_boot.import_app().app
         saved_before = app_module.before_request_funcs
         app_module.before_request_funcs = {}
         try:
