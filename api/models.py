@@ -6,6 +6,7 @@ import shutil
 import struct
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request
@@ -60,7 +61,124 @@ def _dir_size(path: Path) -> int:
 
 
 PLE_TENSOR = "per_layer_token_embd.weight"
-_ple_cache: dict[str, tuple[float, int, bool]] = {}
+
+
+# ---------------------------------------------------------------------------
+# Per-file header caches (#181 side note)
+#
+# _ple_cache, _gguf_cache and _tensor_types_cache each map a path to
+# (mtime, size, payload). A changed stamp has always re-read the file, so they
+# never served wrong data - but nothing ever removed a key, so every path the
+# process had ever seen (deleted models, archive moves, each cross-device
+# move's unique .llamaman-partial-<id> folder) stayed for the life of the
+# worker. Three things bound them now:
+#
+#   * a lookup whose file is gone drops that key;
+#   * invalidate_library_cache() - the app just changed MODELS_DIR - sweeps
+#     out every key whose file no longer exists;
+#   * a per-cache entry cap, least recently used first, as the backstop for
+#     out-of-band churn that reaches neither of the above.
+#
+# The caps are a backstop, not a working-set limit: /api/tags and /v1/models
+# read the metadata of EVERY library GGUF and a cold parse is ~0.7s on a big
+# tokenizer, so a cap below the library size would turn each listing into a
+# full re-parse. They sit far above any real library and are sized by what an
+# entry weighs: ~5-25 KB of metadata (mostly the chat template), ~90 B per
+# tensor for a tensor directory (a launch-time check, a handful of files),
+# ~300 B for a PLE verdict.
+#
+# One lock for all three. _ple_cache used to have none, which was only safe
+# while a store was a single dict assignment; discover_models can run
+# concurrently (cached_library scans outside its lock) and eviction reorders
+# and iterates.
+# ---------------------------------------------------------------------------
+
+GGUF_CACHE_MAX = 2048
+TENSOR_TYPES_CACHE_MAX = 256
+PLE_CACHE_MAX = 8192
+
+_gguf_cache_lock = threading.Lock()
+_ple_cache: OrderedDict[str, tuple[float, int, bool]] = OrderedDict()
+_gguf_cache: OrderedDict[str, tuple[float, int, dict]] = OrderedDict()
+_tensor_types_cache: OrderedDict[str, tuple[float, int, dict]] = OrderedDict()
+_side_cache_gen = 0
+
+# "The file is gone", as opposed to "can't tell right now" (EACCES, a stale
+# NFS handle): only the first evicts, so a storage hiccup doesn't cost a
+# re-parse of the whole library once it clears.
+_GONE = (FileNotFoundError, NotADirectoryError)
+
+
+def _side_cache_lookup(cache: OrderedDict, path: str):
+    """Stat `path` and look it up in one of the per-file caches.
+
+    Returns (st, gen, entry): `st` is None when the file can't be stat'ed,
+    `entry` is the cached (mtime, size, payload) tuple when its stamp still
+    matches, else None. `gen` goes back to _side_cache_store.
+    """
+    with _gguf_cache_lock:
+        gen = _side_cache_gen
+    try:
+        st = os.stat(path)
+    except OSError as e:
+        if isinstance(e, _GONE):
+            with _gguf_cache_lock:
+                cache.pop(path, None)
+        return None, gen, None
+    with _gguf_cache_lock:
+        hit = cache.get(path)
+        if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+            cache.move_to_end(path)
+            return st, gen, hit
+    return st, gen, None
+
+
+def _side_cache_store(cache: OrderedDict, cap: int, path: str, gen: int, entry: tuple) -> None:
+    """Store a freshly read entry, evicting the least recently used past `cap`.
+
+    Skipped when a sweep ran since the matching lookup (`gen` moved): the file
+    was stat'ed before the app's change, so it may be exactly what was just
+    deleted, and storing it would put back a key the sweep removed. The cost
+    is one extra read of that file on its next lookup.
+    """
+    with _gguf_cache_lock:
+        if gen != _side_cache_gen:
+            return
+        cache[path] = entry
+        cache.move_to_end(path)
+        while len(cache) > max(cap, 1):
+            cache.popitem(last=False)
+
+
+def _prune_side_caches() -> None:
+    """Drop every per-file cache entry whose file no longer exists.
+
+    The stats run outside the lock - one per cached path, on a disk that may
+    be slow - so a request reading metadata never waits on them. An entry is
+    removed only if it is still the one that was checked; a lookup that
+    re-read the path in the meantime keeps its newer entry.
+    """
+    global _side_cache_gen
+    caches = (_ple_cache, _gguf_cache, _tensor_types_cache)
+    with _gguf_cache_lock:
+        _side_cache_gen += 1
+        seen = [list(c.items()) for c in caches]
+    gone: dict[str, bool] = {}
+    for items in seen:
+        for path, _ in items:
+            if path not in gone:
+                try:
+                    os.stat(path)
+                    gone[path] = False
+                except _GONE:
+                    gone[path] = True
+                except (OSError, ValueError):
+                    gone[path] = False
+    with _gguf_cache_lock:
+        for cache, items in zip(caches, seen):
+            for path, entry in items:
+                if gone[path] and cache.get(path) is entry:
+                    del cache[path]
 
 
 # ---------------------------------------------------------------------------
@@ -90,11 +208,15 @@ def invalidate_library_cache() -> None:
     """Drop the cached library scan. Called by the app right after it changes
     MODELS_DIR itself (delete, download exit, archive move) so its own writes
     are visible immediately; out-of-band changes (rsync, external rm, NFS
-    between nodes) age out with the TTL."""
+    between nodes) age out with the TTL.
+
+    Also the moment the per-file header caches shed the files that change
+    removed (see _prune_side_caches)."""
     global _library_cache, _library_cache_gen
     with _library_cache_lock:
         _library_cache_gen += 1
         _library_cache = None
+    _prune_side_caches()
 
 
 def library_cache_reset_count() -> int:
@@ -146,12 +268,10 @@ def is_ple_table(path: str) -> bool:
     header only; a model's header stops at its tensor count."""
     if not str(path).lower().endswith(".gguf"):
         return False
-    try:
-        st = os.stat(path)
-    except OSError:
+    st, gen, hit = _side_cache_lookup(_ple_cache, path)
+    if st is None:
         return False
-    hit = _ple_cache.get(path)
-    if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+    if hit:
         return hit[2]
     found = False
     try:
@@ -166,7 +286,7 @@ def is_ple_table(path: str) -> bool:
                     found = _read_gguf_string(f) == PLE_TENSOR
     except Exception:
         found = False
-    _ple_cache[path] = (st.st_mtime, st.st_size, found)
+    _side_cache_store(_ple_cache, PLE_CACHE_MAX, path, gen, (st.st_mtime, st.st_size, found))
     return found
 
 
@@ -354,25 +474,17 @@ def get_gguf_full_metadata(filepath: str) -> dict:
     return out
 
 
-_gguf_cache_lock = threading.Lock()
-_gguf_cache: dict[str, tuple[float, int, dict]] = {}
-
-
 def get_cached_gguf_metadata(filepath: str) -> dict:
     """Cached wrapper for get_gguf_full_metadata. Cache entries auto-invalidate
-    when the file's mtime or size changes."""
-    try:
-        st = os.stat(filepath)
-    except OSError:
+    when the file's mtime or size changes, and are dropped once the file is
+    gone (see "Per-file header caches" above)."""
+    st, gen, cached = _side_cache_lookup(_gguf_cache, filepath)
+    if st is None:
         return {}
-    mtime, size = st.st_mtime, st.st_size
-    with _gguf_cache_lock:
-        cached = _gguf_cache.get(filepath)
-        if cached and cached[0] == mtime and cached[1] == size:
-            return cached[2]
+    if cached:
+        return cached[2]
     meta = get_gguf_full_metadata(filepath)
-    with _gguf_cache_lock:
-        _gguf_cache[filepath] = (mtime, size, meta)
+    _side_cache_store(_gguf_cache, GGUF_CACHE_MAX, filepath, gen, (st.st_mtime, st.st_size, meta))
     return meta
 
 
@@ -385,21 +497,15 @@ GGML_TYPE_NAMES = {
     29: "IQ1_M", 30: "BF16", 34: "TQ1_0", 35: "TQ2_0", 39: "MXFP4",
 }
 
-_tensor_types_cache: dict[str, tuple[float, int, dict]] = {}
-
-
 def get_gguf_tensor_types(filepath: str) -> dict:
     """{tensor name: its type name} from a GGUF's tensor directory (an unknown
     type id stays an int). {} when the header can't be read. Cached per file like
     get_cached_gguf_metadata."""
-    try:
-        st = os.stat(filepath)
-    except OSError:
+    st, gen, cached = _side_cache_lookup(_tensor_types_cache, filepath)
+    if st is None:
         return {}
-    with _gguf_cache_lock:
-        cached = _tensor_types_cache.get(filepath)
-        if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
-            return cached[2]
+    if cached:
+        return cached[2]
     out: dict = {}
     try:
         with open(filepath, "rb") as f:
@@ -420,8 +526,8 @@ def get_gguf_tensor_types(filepath: str) -> dict:
                 out[name] = GGML_TYPE_NAMES.get(ttype, ttype)
     except Exception:
         return {}
-    with _gguf_cache_lock:
-        _tensor_types_cache[filepath] = (st.st_mtime, st.st_size, out)
+    _side_cache_store(_tensor_types_cache, TENSOR_TYPES_CACHE_MAX, filepath, gen,
+                      (st.st_mtime, st.st_size, out))
     return out
 
 
