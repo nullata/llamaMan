@@ -187,6 +187,20 @@ class SnapshotAndOnlineTests(unittest.TestCase):
         self.assertIsInstance(snap["gpus"], list)
         self.assertIsInstance(snap["models"], list)
 
+    def test_snapshot_system_carries_version(self):
+        # Published under "system" like "features", so the UI can show each
+        # node's release and flag one left on another version.
+        import api.cluster as cluster_api
+        snap = cluster_api.build_local_snapshot()
+        self.assertEqual(snap["system"]["version"], config.VERSION)
+        self.assertTrue(config.VERSION)
+
+    def test_snapshot_version_survives_failed_system_collection(self):
+        import api.cluster as cluster_api
+        with patch("api.system_info.collect_system_info", side_effect=RuntimeError("boom")):
+            snap = cluster_api.build_local_snapshot()
+        self.assertEqual(snap["system"]["version"], config.VERSION)
+
     def test_snapshot_models_carry_engine_models(self):
         # The peer's launch form offers Strata for a file on this node only
         # if the snapshot's model entries keep the engine_models tag; without

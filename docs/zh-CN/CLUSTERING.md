@@ -24,7 +24,7 @@ environment:
   - CLUSTER_ADVERTISE_URL=http://srv1:5000  # this node's address, routable from peers
 ```
 
-每个节点每隔约 5 秒发送一次心跳；沉默时间超过 `CLUSTER_NODE_ONLINE_WINDOW_S`（默认 45 秒）的节点将显示为离线。可在 **Settings → Cluster** 下查看与管理。
+每个节点每隔约 5 秒发送一次心跳；沉默时间超过 `CLUSTER_NODE_ONLINE_WINDOW_S`（默认 45 秒）的节点将显示为离线。可在 **Settings → Cluster** 下查看与管理。那里的节点列表、页眉的节点菜单以及仪表盘的系统卡片都会显示每个节点的 llamaMan 版本，与当前查看的节点不一致时会带有警告图标（悬停可查看两个版本）；运行的版本早于此功能的节点不显示版本。
 
 部分设置仅作用于单个节点，因为它们与具体主机绑定：跟踪的 **Docker 镜像**、模型上限逐出开关以及[负载下唤醒设置](#waking-under-load)。其余所有内容均在整个集群内共享。活跃的共享队列分组别名（shared-queue group aliases）会在 `/api/tags` 和 `/v1/models` 中作为可选模型发布（集群范围内去重），客户端发送别名即可将其路由至服务该模型且负载最低的节点。
 
