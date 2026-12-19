@@ -34,6 +34,13 @@ jobs:
           pip install ruff==0.13.3
           ruff check app.py config.py gunicorn.conf.py api core proxy storage scripts tests
 
+      # entry.sh is the container entrypoint and can only be exercised by
+      # starting a container, so lint it instead (#203). --shell sh: the
+      # file is run as `sh -c`, not with a shebang. --severity warning:
+      # info-level portability tips (tr character classes) stay noise.
+      - name: Lint entry.sh
+        run: shellcheck --shell sh --severity warning core/engines/strata_scripts/entry.sh
+
       # Each test file sets its own required env vars (LLAMAMAN_NODE_NAME etc.)
       # via os.environ.setdefault, so no env setup is needed here.
       - name: Test
