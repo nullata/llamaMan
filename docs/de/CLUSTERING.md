@@ -24,7 +24,7 @@ environment:
   - CLUSTER_ADVERTISE_URL=http://srv1:5000  # this node's address, routable from peers
 ```
 
-Jeder Node sendet alle ~5 Sekunden einen Heartbeat; ein Node, der länger als `CLUSTER_NODE_ONLINE_WINDOW_S` (Standard: 45s) stumm bleibt, wird als offline angezeigt. Einsehen und verwalten unter **Settings → Cluster**.
+Jeder Node sendet alle ~5 Sekunden einen Heartbeat; ein Node, der länger als `CLUSTER_NODE_ONLINE_WINDOW_S` (Standard: 45s) stumm bleibt, wird als offline angezeigt. Einsehen und verwalten unter **Settings → Cluster**. Die Node-Liste dort, das Node-Menü in der Kopfzeile und die Systemkarten im Dashboard zeigen die llamaMan-Version jedes Nodes, mit einem Warnsymbol, wenn sie von der des Nodes abweicht, den Sie gerade ansehen (per Hover erscheinen beide Versionen); ein Node mit einem Release, das älter ist als diese Funktion, zeigt keine an.
 
 Einige Einstellungen sind pro Node definiert, da sie hostspezifisch sind: getrackte **Docker-Images**, die Umschalter für die Model-Cap-Eviction und die [Einstellungen zum Aufwecken unter Last](#waking-under-load). Alles andere wird clusterweit geteilt. Aktive Shared-Queue-Gruppenaliase werden in `/api/tags` und `/v1/models` als auswählbare Modelle bereitgestellt (clusterweit dedupliziert), sodass ein Client den Alias anfragen kann und an den am wenigsten ausgelasteten Node weitergeleitet wird, der ihn bedient.
 

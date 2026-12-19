@@ -16,7 +16,7 @@ import threading
 
 from flask import Blueprint, Response, g, has_request_context, jsonify, request
 
-from config import logger
+from config import VERSION, logger
 from core import runtime_settings as rs
 from core import cluster as cl
 from core.perf import phase
@@ -152,9 +152,10 @@ def build_local_snapshot() -> dict:
     except Exception:
         pass
 
-    # What this node's code can do, for peers deciding what to send it. Same
+    # What this node's code can do, for peers deciding what to send it, and the
+    # release it runs, so the UI can show a node left on another version. Same
     # opaque-to-older-peers rule as "engines".
-    system = {**system, "features": list(NODE_FEATURES)}
+    system = {**system, "features": list(NODE_FEATURES), "version": VERSION}
 
     return {
         "system": system,

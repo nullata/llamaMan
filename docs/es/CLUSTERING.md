@@ -24,7 +24,7 @@ environment:
   - CLUSTER_ADVERTISE_URL=http://srv1:5000  # this node's address, routable from peers
 ```
 
-Cada node emite un heartbeat cada ~5 s; un node en silencio más allá de `CLUSTER_NODE_ONLINE_WINDOW_S` (por defecto 45 s) se muestra sin conexión. Inspecciona y gestiona en **Settings → Cluster**.
+Cada node emite un heartbeat cada ~5 s; un node en silencio más allá de `CLUSTER_NODE_ONLINE_WINDOW_S` (por defecto 45 s) se muestra sin conexión. Inspecciona y gestiona en **Settings → Cluster**. La lista de nodes de ahí, el menú de nodes de la cabecera y las tarjetas de sistema del dashboard muestran la versión de llamaMan de cada node, con un icono de advertencia cuando difiere de la del node que estás viendo (pasa el cursor para ver ambas versiones); un node con una versión anterior a esta función no muestra ninguna.
 
 Algunos ajustes están delimitados por node porque son específicos del host: las **imágenes Docker** seguidas, los interruptores de desalojo del tope de modelos y los [ajustes de despertar bajo carga](#waking-under-load). Todo lo demás se comparte a nivel de cluster. Los alias de grupos de cola compartida activos se anuncian como modelos seleccionables en `/api/tags` y `/v1/models` (deduplicados a nivel de cluster), así que un cliente puede enviar el alias y que lo enruten al node con menos carga que lo sirva.
 
