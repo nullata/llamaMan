@@ -1,25 +1,21 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
-"""How each inference route behaves today, pinned before the pipelines are
-merged into one (#182).
+"""How every inference route behaves, pinned before the four copies of the
+request pipeline in api/llamaman.py became one (#182), and kept since:
 
-api/llamaman.py serves inference through four separate copies of the same
-steps (find the model, wait until it is up, take a gate slot, forward, log):
-
-  ollama       /api/chat, /api/generate                      (_handle_request)
-  openai_chat  /v1/chat/completions                          (llamaman_v1_chat)
-  passthrough  /v1/completions, /completion, /v1/systemone   (_proxy_passthrough)
-  json         /v1/embeddings, /v1/rerank (+ 2 aliases)      (_proxy_json_to_model)
+  Ollama       /api/chat, /api/generate
+  OpenAI chat  /v1/chat/completions
+  completions  /v1/completions, /completion, /v1/systemone
+  JSON         /v1/embeddings, /v1/rerank (+ 2 aliases)
 
 Everything here goes through HTTP (Flask test client) against a fake model
 server, so it pins what a client sees and what the node records, not how the
-code is laid out. Where the copies differ today, the test says so in its
-name and docstring (`Differences` below): the refactor either keeps each one
-on purpose or changes it in a commit that updates the test and says why.
+code is laid out. `KeptDifferences` holds where the routes still differ on
+purpose; `ChangedByUnifying` what #182 made the same, each with what it did
+before.
 """
 
 import base64
-import contextlib
 import json
 import os
 import unittest
@@ -552,21 +548,8 @@ class Streaming(_Case):
                 proxy.remove_gate(INST)
 
 
-class Differences(_Case):
-    """Where the copies disagree today. Each is kept or changed on purpose."""
-
-    def test_upstream_http_error_ollama_500_others_pass_the_status(self):
-        # Ollama non-stream raises on the status, so a 400 from llama-server
-        # (e.g. prompt too long) reaches the client as a 500.
-        for route in ROUTES:
-            with self.subTest(route=route):
-                self.use(route)
-                gate = self.gate()
-                up = FakeUpstream(status=400, payload={"error": {"message": "too long"}})
-                r, _ = self.post(route, upstream=up)
-                self.assertEqual(r.status_code, 500 if route in OLLAMA else 400)
-                self.assertEqual(gate.active, 0)
-                proxy.remove_gate(INST)
+class KeptDifferences(_Case):
+    """Where the routes still differ, on purpose (#182 kept these)."""
 
     def test_stream_upstream_http_error_is_a_200_stream(self):
         # A streaming request whose upstream answers 400 gets a 200 response:
@@ -580,23 +563,10 @@ class Differences(_Case):
                 self.assertEqual(r.status_code, 200)
                 self.assertIn("too long", r.get_data(as_text=True))
 
-    def test_unreachable_upstream_on_json_routes_is_502_without_draining(self):
-        # The generation routes answer 500 and drain the gate so queued
-        # requests move to a peer; embeddings and rerank answer 502 and don't.
-        for route in JSON_ONLY:
-            with self.subTest(route=route):
-                self.use(route)
-                gate = self.gate()
-                self.drain.reset_mock()
-                r, _ = self.post(route, upstream=Mock(side_effect=requests.ConnectionError("refused")))
-                self.assertEqual(r.status_code, 502)
-                self.drain.assert_not_called()
-                self.assertEqual(gate.active, 0)
-                proxy.remove_gate(INST)
-
     def test_unreachable_upstream_while_streaming(self):
-        # Ollama has already answered 200 and sends an error line; the OpenAI
-        # routes fail before answering, with a 500.
+        # Ollama has already answered 200 and sends an error line (Ollama
+        # clients read errors from the stream); the OpenAI routes fail before
+        # answering, with a 500.
         for route in STREAMING:
             with self.subTest(route=route):
                 self.use(route)
@@ -613,83 +583,112 @@ class Differences(_Case):
                 self.assertEqual(gate.active, 0)
                 proxy.remove_gate(INST)
 
-    def test_non_json_upstream_answer(self):
-        # Embeddings and rerank pass a non-JSON answer on as an error with its
-        # status (502 if it claimed success); the others answer 500.
+    def test_generate_keep_alive_zero_is_answered_without_the_model(self):
+        self.use("ollama_generate")
+        r, worker = self.post("ollama_generate", body={"model": "m", "keep_alive": 0})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.get_json()["done"])
+        self.ensure.assert_not_called()
+        worker.assert_not_called()
+
+
+class ChangedByUnifying(_Case):
+    """What #182 made the same on every route. Each test says what it did
+    before."""
+
+    def test_upstream_http_error_is_passed_on_with_its_status(self):
+        # Before: the Ollama routes answered 500 when llama-server refused a
+        # request (e.g. a prompt too long for the context).
+        for route in ROUTES:
+            with self.subTest(route=route):
+                self.use(route)
+                gate = self.gate()
+                up = FakeUpstream(status=400, payload={"error": {"message": "too long"}})
+                r, _ = self.post(route, upstream=up)
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(self.error_message(route, r), "too long")
+                self.assertEqual(gate.active, 0)
+                proxy.remove_gate(INST)
+
+    def test_unreachable_upstream_on_json_routes_drains_and_stays_502(self):
+        # Before: embeddings and rerank didn't drain, so requests queued on a
+        # dead worker waited there instead of moving to a peer that has the
+        # model. The status stays 502 (500 on the generation routes).
+        for route in JSON_ONLY:
+            with self.subTest(route=route):
+                self.use(route)
+                gate = self.gate()
+                self.drain.reset_mock()
+                r, _ = self.post(route, upstream=Mock(side_effect=requests.ConnectionError("refused")))
+                self.assertEqual(r.status_code, 502)
+                self.drain.assert_called_once_with(INST)
+                self.assertEqual(gate.active, 0)
+                self.assertEqual(self.handles[-1].error[0], 502)
+                proxy.remove_gate(INST)
+
+    def test_non_json_upstream_answer_is_passed_on(self):
+        # Before: only embeddings and rerank passed it on; the others answered 500.
         for route in ROUTES:
             with self.subTest(route=route):
                 self.use(route)
                 r, _ = self.post(route, upstream=FakeUpstream(status=404, text="Not Found"))
-                if route in JSON_ONLY:
-                    self.assertEqual(r.status_code, 404)
-                    self.assertEqual(r.get_json()["error"]["message"], "Not Found")
-                else:
-                    self.assertEqual(r.status_code, 500)
-        for route in JSON_ONLY:
+                self.assertEqual(r.status_code, 404)
+                self.assertEqual(self.error_message(route, r), "Not Found")
+                self.assertEqual(self.handles[-1].error[0], 404)
             with self.subTest(route=route, status=200):
                 self.use(route)
                 r, _ = self.post(route, upstream=FakeUpstream(status=200, text="<html>"))
                 self.assertEqual(r.status_code, 502)
 
-    def test_request_count_on_the_instance(self):
-        # How many requests the instance's stats count for one request.
-        expected = {
-            "ollama_chat": 1, "ollama_generate": 1, "openai_chat": 1,
-            "openai_completions": 1, "llamacpp_completion": 1,
-            "systemone": 0,          # counted only when the answer has completion tokens
-            "openai_embed": 0, "rerank": 0, "rerank_v1_reranking": 0, "rerank_bare": 0,
-        }
-        for route, n in expected.items():
+    def test_every_request_that_reached_the_model_is_counted(self):
+        # Before: embeddings, rerank and System One weren't counted, nor an
+        # Ollama stream that produced no tokens.
+        for route in ROUTES:
             with self.subTest(route=route):
                 self.use(route)
                 self.post(route)
-                self.assertEqual(self.total_requests(), n)
+                self.assertEqual(self.total_requests(), 1)
         for route in STREAMING:
             with self.subTest(route=route, stream=True):
                 self.use(route)
                 self.post(route, stream=True)
                 self.assertEqual(self.total_requests(), 1)
-        # An Ollama stream that produced no tokens isn't counted.
         for route in OLLAMA:
             with self.subTest(route=route, stream="empty"):
                 self.use(route)
                 self.post(route, stream=True,
                           upstream=FakeUpstream(chunks=[b"data: [DONE]\n\n"], content_type="text/event-stream"))
-                self.assertEqual(self.total_requests(), 0)
+                self.assertEqual(self.total_requests(), 1)
 
-    def test_load_time_is_recorded_except_on_json_routes(self):
+    def test_load_time_is_recorded_on_every_route(self):
+        # Before: not when an embeddings or rerank request was what woke the model.
         for route in ROUTES:
             with self.subTest(route=route), \
                     patch.object(llamaman, "_wait_for_model_ready", return_value=True):
                 self.use(route)
                 self.inst.update(status="starting", started_at=1.0)
                 self.post(route)
-                has = "model_load_time_s" in (instances[INST].get("stats") or {})
-                self.assertEqual(has, route not in JSON_ONLY)
+                self.assertIn("model_load_time_s", instances[INST].get("stats") or {})
 
-    def test_model_null_or_a_non_object_body(self):
-        # "model": null and a JSON list crash the Ollama and OpenAI chat
-        # routes (500); the passthrough routes take a null model as missing;
-        # the JSON routes take both as missing.
-        def crashes(yes):
-            # A crash is logged by Flask; capture it so it is checked, not printed.
-            return (self.assertLogs(self.app.logger.name, level="ERROR") if yes
-                    else contextlib.nullcontext())
-
+    def test_model_null_or_a_non_object_body_is_a_400(self):
+        # Before: the Ollama and OpenAI chat routes crashed with a 500 on both,
+        # and the completion routes on a JSON list.
         for route in ROUTES:
             with self.subTest(route=route, body="model null"):
                 self.use(route)
-                crash = route in OLLAMA or route == "openai_chat"
-                with crashes(crash):
-                    r, _ = self.post(route, body={"model": None})
-                self.assertEqual(r.status_code, 500 if crash else 400)
+                r, _ = self.post(route, body={"model": None})
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(self.error_message(route, r), "model is required")
+            with self.subTest(route=route, body="model not a string"):
+                r, _ = self.post(route, body={"model": 5})
+                self.assertEqual(r.status_code, 400)
             with self.subTest(route=route, body="list"):
-                crash = route not in JSON_ONLY
-                with crashes(crash), patch.object(llamaman, "request_local_worker", Mock()):
+                with patch.object(llamaman, "request_local_worker", Mock()):
                     r = self.app.test_client().post(ROUTES[route]["path"], json=[1, 2])
-                self.assertEqual(r.status_code, 500 if crash else 400)
+                self.assertEqual(r.status_code, 400)
 
-    def test_bad_pdf_is_refused_after_the_load_on_ollama_before_it_on_openai(self):
+    def test_bad_pdf_is_refused_before_waiting_for_the_model(self):
+        # Before: the Ollama routes waited for the model to load first.
         ollama_bad = base64.b64encode(b"%PDF-1.4\nthis is not a pdf\n%%EOF\n").decode()
         bad = "data:application/pdf;base64," + ollama_bad
         cases = {
@@ -705,16 +704,9 @@ class Differences(_Case):
                 self.inst["status"] = "starting"
                 r, worker = self.post(route, body=body)
                 self.assertEqual(r.status_code, 400)
+                self.assertIn("PDF", self.error_message(route, r))
                 worker.assert_not_called()
-                self.assertEqual(wait.called, route == "ollama_chat")
-
-    def test_generate_keep_alive_zero_is_answered_without_the_model(self):
-        self.use("ollama_generate")
-        r, worker = self.post("ollama_generate", body={"model": "m", "keep_alive": 0})
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.get_json()["done"])
-        self.ensure.assert_not_called()
-        worker.assert_not_called()
+                wait.assert_not_called()
 
 
 if __name__ == "__main__":
