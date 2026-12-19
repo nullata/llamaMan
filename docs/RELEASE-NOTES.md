@@ -1,3 +1,15 @@
+## [2.5.0.2] - 2026-12-19
+
+### Fixed
+- **Memory no longer grows as models come and go.** llamaMan keeps what it reads from each model file in memory so it doesn't read the file again, and it never let go of an entry, even after the file was deleted, archived or renamed. On a server that runs a long time while models change, that memory kept growing. Entries for files that are gone are now dropped when llamaMan deletes, downloads or archives a model, or the next time the file is looked up, and each cache has a size limit. #192
+
+### Changed
+- Dependency updates: pypdf 7.3.1 → 7.4.0, idna 3.21 → 3.22, urllib3 2.8.0 → 2.8.1. #198
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.5.0.1] - 2026-12-19
 
 ### Security
