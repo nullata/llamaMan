@@ -15,7 +15,7 @@
 
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(__file__))
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
@@ -110,7 +110,7 @@ class OpenAIWakeExistingBypassesCapTests(unittest.TestCase):
 
         self.assertIsNone(err, f"expected wake, got 503: {err}")
         self.assertEqual(inst["id"], "a")
-        wake_mock.assert_called_once_with("a")
+        wake_mock.assert_called_once_with("a", on_claimed=ANY)
 
     def test_openai_wakes_sleeping_even_when_cap_full_of_healthy_running(self):
         """Sibling case: instance A is sleeping, B is healthy, cap=2. Request
@@ -133,7 +133,7 @@ class OpenAIWakeExistingBypassesCapTests(unittest.TestCase):
 
         self.assertIsNone(err)
         self.assertEqual(inst["id"], "a")
-        wake_mock.assert_called_once_with("a")
+        wake_mock.assert_called_once_with("a", on_claimed=ANY)
 
 
 class AdminSleeperProtectionTests(unittest.TestCase):

@@ -84,7 +84,7 @@ Lorsqu'un modèle ne peut pas être servi, les routes Ollama renvoient `{"error"
 | `503` | `wake_timeout` | Le modèle n'est pas devenu healthy à temps |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) est atteint et rien ne peut être évincé |
 
-Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur les routes Ollama et `503` sur les routes OpenAI, sans code. Une requête transférée qui expire sur un peer renvoie `504`. Un modèle qui a été lancé ou qui était déjà en cours de chargement mais qui ne devient jamais prêt renvoie `500`, sans code, et la requête n'essaie pas un autre membre.
+Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur les routes Ollama et `503` sur les routes OpenAI, sans code. Une requête transférée qui expire sur un peer renvoie `504`. Un modèle qui a été lancé ou qui était déjà en cours de chargement mais qui ne devient jamais prêt renvoie `500`, sans code, et la requête n'essaie pas un autre membre. Quand le modèle lui-même refuse une requête, par exemple un prompt plus long que son contexte, chaque route renvoie le statut et le message du modèle.
 
 <a id="settings-system-request-log"></a>
 ## Réglages, système, journal des requêtes

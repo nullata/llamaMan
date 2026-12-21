@@ -6,8 +6,10 @@ import os
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 import requests as http_requests
 from flask import Blueprint, Response, jsonify, request
@@ -58,6 +60,31 @@ bp = Blueprint("llamaman", __name__)
 # Serialize model launch/evict so one request can't evict a model that
 # another request is currently launching or waiting on.
 _llamaman_lock = threading.Lock()
+
+
+class _StartLock:
+    """_llamaman_lock, held from `with` until release() or the end of the
+    block, whichever comes first.
+
+    The one rule for a start (#182): the lock covers the decision - what is
+    running, what to evict, what to start - and the claim of what the start
+    needs (port, model-limit slot, record). It is let go once the start holds
+    that claim, before the model loads, so a slow load never holds up another
+    model's start. A wake blocks until healthy, so it releases through
+    relaunch_inactive_instance(on_claimed=...)."""
+
+    def __enter__(self):
+        _llamaman_lock.acquire()
+        self._held = True
+        return self
+
+    def release(self):
+        if self._held:
+            self._held = False
+            _llamaman_lock.release()
+
+    def __exit__(self, *exc):
+        self.release()
 
 
 @bp.after_request
@@ -430,12 +457,12 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
     """Bring up the best local member of alias `name`, which isn't healthy yet.
 
     Same as the file path: a `starting` member is returned for the caller to
-    wait on. The re-check is under _llamaman_lock so it can't race an eviction,
-    but the wake is outside it: the lock is global and a wake blocks until
-    healthy. Concurrent wakes join (relaunch_inactive_instance is single-flight)."""
+    wait on, and the start lock is held from the re-check until the wake holds
+    its claim (see _StartLock), so an eviction can't take the member in
+    between. Concurrent wakes join (relaunch_inactive_instance is single-flight)."""
     from api.instances import relaunch_inactive_instance
 
-    with _llamaman_lock:
+    with _StartLock() as start_lock:
         inst = _find_running_instance_by_alias(name)
         if inst is None:
             return None, ModelUnavailable("group_stopped", f"model '{name}' is stopped on this node")
@@ -443,12 +470,12 @@ def _serve_alias_member(name: str) -> tuple[dict | None, str | None]:
             status = inst.get("status")
             inst["_last_request_at"] = time.time()
 
-    if status in ("healthy", "starting"):
-        return inst, None
-    if status != "sleeping":
-        return None, ModelUnavailable("model_stopping", f"model '{name}' is stopping on this node")
-    if relaunch_inactive_instance(inst["id"]):
-        return inst, None
+        if status in ("healthy", "starting"):
+            return inst, None
+        if status != "sleeping":
+            return None, ModelUnavailable("model_stopping", f"model '{name}' is stopping on this node")
+        if relaunch_inactive_instance(inst["id"], on_claimed=start_lock.release):
+            return inst, None
     if inst.get("status") == "starting":
         return None, ModelUnavailable("wake_timeout", f"model '{name}' did not become healthy in time")
     from api.instances import wake_failed_message
@@ -702,8 +729,9 @@ def _ensure_model_running(
         return inst, None
 
     # Slow path: need to launch/relaunch/wait - serialize so concurrent
-    # requests for different models don't evict each other's instances.
-    with _llamaman_lock:
+    # requests for different models don't evict each other's instances. The
+    # lock goes once the start holds its claim, not after the load (#182).
+    with _StartLock() as start_lock:
         # Re-check after acquiring lock (another thread may have launched it)
         inst = _find_running_instance_for_model(model["path"])
         if inst and inst["status"] in ("healthy", "starting"):
@@ -763,9 +791,10 @@ def _ensure_model_running(
                         )
 
         if would_wake_existing:
-            # relaunch_inactive_instance blocks until healthy; if it
-            # succeeds the instance is ready for requests immediately.
-            if relaunch_inactive_instance(existing["id"]):
+            # relaunch_inactive_instance blocks until healthy, letting the
+            # start lock go once it holds its claim; if it succeeds the
+            # instance is ready for requests immediately.
+            if relaunch_inactive_instance(existing["id"], on_claimed=start_lock.release):
                 return existing, None
             from api.instances import wake_failed_message
             return None, ModelUnavailable("wake_failed", wake_failed_message(existing["id"]))
@@ -1393,8 +1422,9 @@ def _stream_llamaman(host: str, port: int, openai_body: dict, model_name: str,
             elapsed = time.monotonic() - t_start
             tps = completion_tokens / elapsed if elapsed > 0 else None
             ttft = ((t_first_token - t_start) * 1000) if t_first_token else None
-            if inst_id:
-                update_instance_stats(inst_id, tokens_per_sec=tps, ttft_ms=ttft)
+        if inst_id:
+            # Every request that reached the model counts, tokens or not (#182).
+            update_instance_stats(inst_id, tokens_per_sec=tps, ttft_ms=ttft)
         if handle is not None:
             handle.set_metrics(tokens_per_sec=tps, ttft_ms=ttft)
             usage = final_usage or {
@@ -1421,9 +1451,15 @@ def _proxy_non_streaming(host: str, port: int, openai_body: dict, model_name: st
     except Exception as e:
         _report_local_worker_unreachable(inst_id, e)
         raise
-    resp.raise_for_status()
+    # An error, or an answer that isn't JSON, goes back to the client with
+    # the upstream's status and message (#182), as on the OpenAI routes.
+    if resp.status_code >= 400:
+        raise _UpstreamError(*_upstream_failure(resp))
+    try:
+        data = resp.json()
+    except ValueError:
+        raise _UpstreamError(*_upstream_failure(resp))
     elapsed_ns = int((time.monotonic() - t_start) * 1e9)
-    data = resp.json()
     choices = data.get("choices", [])
     usage = data.get("usage", {})
 
@@ -1467,72 +1503,220 @@ def _proxy_non_streaming(host: str, port: int, openai_body: dict, model_name: st
     return result
 
 
-def _handle_request(mode: str = "chat"):
+# ---------------------------------------------------------------------------
+# The inference pipeline (#182)
+#
+# Every inference route runs the same steps, in this order:
+#
+#   1. the model name                        400 when there is none
+#   2. cluster routing                       a request routed to a peer ends here
+#   3. the model running                     start, wake or evict
+#   4. the route's refusals                  422: the wrong kind of model
+#   5. the route's body                      translation, PDFs, sampling
+#                                            overrides, token limits; 400 on a
+#                                            bad PDF, before waiting for a load
+#   6. the model healthy                     wait for a load in progress
+#   7. a gate slot, or a peer with room      429/503/504, or the peer's answer
+#   8. log, forward, answer                  the slot is freed when the answer
+#                                            ends, streamed or not
+#
+# A route (_Route) says which API it answers as - Ollama or OpenAI error
+# shapes and eviction rules - and supplies its own 4, 5 and 8. Nothing may
+# sit between taking the slot in 7 and the try whose finally frees it: an
+# exception there would lose the slot for good (#178).
+# ---------------------------------------------------------------------------
+
+
+class _BadRequest(Exception):
+    """The request can't be served as sent: 400."""
+
+
+class _UpstreamError(Exception):
+    """The model's server answered with an error. Passed on with its status."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _upstream_failure(resp) -> tuple[int, str]:
+    """(status, message) for an upstream answer that is an error or not JSON:
+    its own status when that is an error status, else 502; the message from
+    its error object when it has one, else its text."""
+    status = resp.status_code if resp.status_code >= 400 else 502
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    message = ""
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict):
+            message = str(err.get("message") or "")
+        elif isinstance(err, str):
+            message = err
+    return status, message or resp.text or f"upstream returned {resp.status_code}"
+
+
+@dataclass(frozen=True)
+class _Route:
+    endpoint: str                      # request-log label
+    ollama: bool                       # Ollama error shape and eviction, else OpenAI
+    prepare: Callable                  # (body, inst) -> (body to log, body to forward)
+    forward: Callable                  # (call, stream) -> (response, streamed)
+    stream: Callable = lambda body: False
+    check: Callable | None = None      # (inst, model_name) -> 422 message or None
+    early: Callable | None = None      # (body, model_name) -> response before any model work
+    log_returns: bool = False          # log each non-streamed answer (chat routes)
+
+    def error(self, message: str, status: int):
+        payload = {"error": message} if self.ollama else {"error": {"message": message}}
+        return jsonify(payload), status
+
+    def model_error(self, err: str):
+        return _ollama_model_error(err) if self.ollama else _openai_model_error(err)
+
+    def ensure_kwargs(self) -> dict:
+        # The Ollama API may evict; the OpenAI API follows its own toggle.
+        if self.ollama:
+            return {}
+        evict = _openai_can_evict_admin_instances()
+        return {"allow_eviction": evict, "can_evict_admin": evict}
+
+
+@dataclass
+class _Call:
+    """One request on its way through step 8."""
+    route: _Route
+    inst: dict
+    model_name: str
+    upstream_json: dict
+    gate: object                       # proxy.InflightSlot: frees the gate slot too
+    host: str
+    port: int
+    handle: object = None              # request-log handle, None when logging is off
+
+    @property
+    def inst_id(self) -> str:
+        return self.inst["id"]
+
+
+def _mark_loaded(inst_id: str) -> None:
+    """The model finished loading for this request: healthy, with its load time."""
+    with instances_lock:
+        live = instances.get(inst_id)
+        if live is None:
+            return
+        live["status"] = "healthy"
+        started = live.get("started_at", 0)
+        if started:
+            live.setdefault("stats", {})["model_load_time_s"] = round(time.time() - started, 1)
+
+
+def _serve(route: _Route):
     body = request.get_json(force=True)
-    model_name = body.get("model", "").strip()
+    raw_name = body.get("model") if isinstance(body, dict) else None
+    model_name = raw_name.strip() if isinstance(raw_name, str) else ""
     if not model_name:
-        return jsonify({"error": "model is required"}), 400
+        return route.error("model is required", 400)
+    if route.early is not None:
+        answered = route.early(body, model_name)
+        if answered is not None:
+            return answered
 
-    if mode == "generate" and body.get("keep_alive") == 0 and not body.get("prompt"):
-        return jsonify({
-            "model": model_name,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "response": "",
-            "done": True,
-        })
-
-    # Cluster: if this model shares a queue across nodes, route to the
-    # least-loaded group node before doing any local work.
-    from api.cluster import effective_inference_config
+    # Cluster: a model shared across nodes goes to the least busy one first.
     from api.cluster_library import route_model_request
     model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
 
-    inst, err = _ensure_model_running(model_name)
+    inst, err = _ensure_model_running(model_name, **route.ensure_kwargs())
     if err:
-        return _ollama_model_error(err)
+        return route.model_error(err)
+    if route.check is not None:
+        refusal = route.check(inst, model_name)
+        if refusal:
+            return route.error(refusal, 422)
 
-    if inst.get("config", {}).get("embedding_model"):
-        return jsonify({"error": f"model '{model_name}' is embedding-only and cannot handle chat completions"}), 422
-    if model_decision_type(inst.get("model_path", "")):
-        return jsonify({"error": _decision_only_message(model_name)}), 422
-
-    server_host = inst.get("_server_host", "localhost")
-    server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
-
-    # If the model was just launched it may still be loading.  Wait for it
-    # to become healthy before forwarding the request so the prompt is not
-    # lost to a connection-refused error.
-    if inst.get("status") != "healthy":
-        if not _wait_for_model_ready(server_host, server_port, load_timeout_for(inst)):
-            return jsonify({"error": "model launched but did not become healthy in time"}), 500
-        with instances_lock:
-            if inst["id"] in instances:
-                instances[inst["id"]]["status"] = "healthy"
-                started = instances[inst["id"]].get("started_at", 0)
-                if started:
-                    stats = instances[inst["id"]].setdefault("stats", {})
-                    stats["model_load_time_s"] = round(time.time() - started, 1)
-
-    # Body translation happens BEFORE admission (#178, mirroring
-    # llamaman_v1_chat): the old order acquired the gate slot first and then
-    # translated outside any try/finally, so a translator or PDF error
-    # returned without gate.release() - a permanently lost slot on the
-    # instance's gate (on max_concurrent=1, one bad request wedged the model
-    # until stop/restart). Tradeoff: PDF rasterization now runs even for
-    # requests that get rejected or migrated, and a migrated one rasterizes
-    # again on the peer - same as v1_chat already does.
-    #
-    # Ollama path: hand the instance's config to the translator so any PDF
-    # payloads inside images[] are rewritten (to text or image_url blocks)
-    # before llama-server sees the request. llama-server has no PDF support.
-    from core.pdf_input import PDFError
+    # Before the wait, so a bad PDF is refused without waiting for a load.
     try:
-        openai_body = _translate_to_openai(body, pdf_config=inst.get("config", {}))
-        openai_body = _expand_pdf_in_openai_body(openai_body, inst.get("config", {}))
+        log_body, upstream_json = route.prepare(body, inst)
+    except _BadRequest as e:
+        return route.error(str(e), 400)
+
+    inst_id = inst["id"]
+    host = inst.get("_server_host", "localhost")
+    port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
+    # A model that was just started or woken may still be loading: wait, so
+    # the request isn't lost to a refused connection.
+    if inst.get("status") != "healthy":
+        if not _wait_for_model_ready(host, port, load_timeout_for(inst)):
+            return route.error("model launched but did not become healthy in time", 500)
+        _mark_loaded(inst_id)
+    stream = route.stream(log_body)
+
+    # A local slot, or a peer with room (work-stealing). Before logging, so a
+    # request that moves to a peer isn't logged here.
+    gate = get_gate(inst_id)
+    if gate:
+        from api.cluster import acquire_or_overflow, rejection_status
+        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
+        if overflow is not None:
+            return overflow
+        if not acquired:
+            status, msg = rejection_status(reason)
+            return route.error(msg, status)
+    gate = track_inflight(inst_id, gate)
+
+    call = _Call(route, inst, model_name, upstream_json, gate, host, port)
+    streamed = False
+    try:
+        call.handle = record_request(log_body, endpoint=route.endpoint,
+                                     path=request.path, inst_id=inst_id, model=model_name)
+        response, streamed = route.forward(call, stream)
+        if route.log_returns and not streamed:
+            from core.cluster import get_node_id
+            logger.info("%s: handler returning node=%s inst=%s thread=%d",
+                        route.endpoint, get_node_id(), inst_id, threading.get_ident())
+        return response
+    except Exception as e:
+        if call.handle:
+            call.handle.set_error(500, str(e))
+        return route.error(str(e), 500)
+    finally:
+        # A stream frees its slot and finalizes its log when it ends.
+        if not streamed:
+            gate.release()
+            if call.handle:
+                finalize_async(call.handle, streamed=False)
+
+
+def _generation_check(what: str):
+    """Refuse the models that don't generate text: embedding and decision models."""
+    def check(inst: dict, model_name: str):
+        if inst.get("config", {}).get("embedding_model"):
+            return f"model '{model_name}' is embedding-only and cannot {what}"
+        if model_decision_type(inst.get("model_path", "")):
+            return _decision_only_message(model_name)
+        return None
+    return check
+
+
+# --- Ollama: /api/chat, /api/generate ---------------------------------------
+
+def _ollama_prepare(body: dict, inst: dict):
+    """The Ollama body as the OpenAI chat body llama-server takes. The client's
+    body is what the log records. PDFs in images[] are rewritten to text or
+    image_url blocks first: llama-server has no PDF support."""
+    from api.cluster import effective_inference_config
+    from core.pdf_input import PDFError
+    config = inst.get("config", {})
+    try:
+        openai_body = _translate_to_openai(body, pdf_config=config)
+        openai_body = _expand_pdf_in_openai_body(openai_body, config)
     except (_PDFExpansionError, PDFError) as e:
-        return jsonify({"error": str(e)}), 400
+        raise _BadRequest(str(e))
     openai_body = ollama_think_to_openai(body, openai_body)
     inference_config = effective_inference_config(inst)
     openai_body = apply_proxy_sampling_overrides(openai_body, inference_config)
@@ -1541,70 +1725,60 @@ def _handle_request(mode: str = "chat"):
     # options.num_predict became max_tokens in _translate_to_openai, so a
     # client that set it counts as choosing its cap.
     openai_body = apply_openai_chat_token_limits(openai_body, inference_config)
-    openai_body = upstream_body(openai_body, inst)
-    stream_qp = request.args.get("stream", "").lower()
-    if stream_qp in ("false", "0", "no"):
-        stream = False
-    else:
-        stream = body.get("stream", True)
+    return body, upstream_body(openai_body, inst)
 
-    # Acquire a local slot, or migrate to a peer with free capacity (work-
-    # stealing). Admission sits immediately before the try whose finally
-    # releases: nothing unguarded may sit between acquire and release.
-    # Recording stays after acquire so a migrated request isn't logged here.
-    gate = get_gate(inst["id"])
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": msg}), status
-    gate = track_inflight(inst["id"], gate)
 
-    stream_returned = False
-    handle = None
-    try:
-        handle = record_request(
-            body,
-            endpoint=f"ollama_{mode}",
-            path=request.path,
-            inst_id=inst["id"],
-            model=model_name,
-        )
+def _ollama_stream(body: dict) -> bool:
+    # Ollama streams unless told not to; ?stream=false wins over the body.
+    if request.args.get("stream", "").lower() in ("false", "0", "no"):
+        return False
+    return body.get("stream", True)
+
+
+def _ollama_forwarder(mode: str):
+    def forward(call: _Call, stream: bool):
         if stream:
             def _gated_stream():
                 try:
-                    yield from _stream_llamaman(server_host, server_port, openai_body,
-                                                model_name, mode, inst_id=inst["id"],
-                                                handle=handle)
+                    yield from _stream_llamaman(call.host, call.port, call.upstream_json,
+                                                call.model_name, mode, inst_id=call.inst_id,
+                                                handle=call.handle)
                 finally:
-                    if gate:
-                        gate.release()
-                    if handle:
-                        handle.finalize(streamed=True)
-            stream_returned = True
-            return Response(
-                _gated_stream(),
-                mimetype="application/x-ndjson",
-            )
+                    call.gate.release()
+                    if call.handle:
+                        call.handle.finalize(streamed=True)
+            return Response(_gated_stream(), mimetype="application/x-ndjson"), True
+        try:
+            result = _proxy_non_streaming(call.host, call.port, call.upstream_json,
+                                          call.model_name, mode, inst_id=call.inst_id,
+                                          handle=call.handle)
+        except _UpstreamError as e:
+            if call.handle:
+                call.handle.set_error(e.status, e.message)
+            return call.route.error(e.message, e.status), False
+        return jsonify(result), False
+    return forward
 
-        result = _proxy_non_streaming(server_host, server_port, openai_body, model_name,
-                                      mode, inst_id=inst["id"], handle=handle)
-        from core.cluster import get_node_id as _get_node_id
-        logger.info("ollama_chat: handler returning node=%s inst=%s thread=%d",
-                    _get_node_id(), inst["id"], threading.get_ident())
-        return jsonify(result)
-    except Exception as e:
-        if handle:
-            handle.set_error(500, str(e))
-        return jsonify({"error": str(e)}), 500
-    finally:
-        if gate and not stream_returned:
-            gate.release()
-        if handle and not stream_returned:
-            finalize_async(handle, streamed=False)
+
+def _ollama_generate_unload(body: dict, model_name: str):
+    """Ollama's unload call (keep_alive 0, no prompt): answered at once."""
+    if body.get("keep_alive") == 0 and not body.get("prompt"):
+        return jsonify({
+            "model": model_name,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "response": "",
+            "done": True,
+        })
+    return None
+
+
+_OLLAMA_CHAT = _Route(endpoint="ollama_chat", ollama=True, prepare=_ollama_prepare,
+                      forward=_ollama_forwarder("chat"), stream=_ollama_stream,
+                      check=_generation_check("handle chat completions"), log_returns=True)
+_OLLAMA_GENERATE = _Route(endpoint="ollama_generate", ollama=True, prepare=_ollama_prepare,
+                          forward=_ollama_forwarder("generate"), stream=_ollama_stream,
+                          check=_generation_check("handle chat completions"),
+                          early=_ollama_generate_unload, log_returns=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1766,12 +1940,12 @@ def llamaman_ps():
 
 @bp.route("/api/chat", methods=["POST"])
 def llamaman_chat():
-    return _handle_request(mode="chat")
+    return _serve(_OLLAMA_CHAT)
 
 
 @bp.route("/api/generate", methods=["POST"])
 def llamaman_generate():
-    return _handle_request(mode="generate")
+    return _serve(_OLLAMA_GENERATE)
 
 
 def _openai_model_entry(m: dict) -> dict:
@@ -1841,180 +2015,6 @@ def llamaman_v1_models():
     return jsonify({"object": "list", "data": data})
 
 
-@bp.route("/v1/chat/completions", methods=["POST"])
-def llamaman_v1_chat():
-    body = request.get_json(force=True)
-    model_name = body.get("model", "").strip()
-    if not model_name:
-        return jsonify({"error": {"message": "model is required"}}), 400
-
-    # Cluster: route shared-queue models to the least-loaded group node first.
-    from api.cluster import effective_inference_config
-    from api.cluster_library import route_model_request
-    model_name, forwarded = route_model_request(model_name, body)
-    if forwarded is not None:
-        return forwarded
-
-    _openai_evict = _openai_can_evict_admin_instances()
-    inst, err = _ensure_model_running(
-        model_name, allow_eviction=_openai_evict, can_evict_admin=_openai_evict
-    )
-    if err:
-        return _openai_model_error(err)
-
-    if inst.get("config", {}).get("embedding_model"):
-        return jsonify({"error": {"message": f"model '{model_name}' is embedding-only and cannot handle chat completions"}}), 422
-    if model_decision_type(inst.get("model_path", "")):
-        return jsonify({"error": {"message": _decision_only_message(model_name)}}), 422
-
-    # Rewrite PDF payloads before forwarding - llama-server doesn't understand
-    # them and would return an opaque decode error otherwise. No-op when the
-    # instance has pdf_input_enabled off.
-    try:
-        body = _expand_pdf_in_openai_body(body, inst.get("config", {}))
-    except _PDFExpansionError as e:
-        return jsonify({"error": {"message": str(e)}}), 400
-
-    inference_config = effective_inference_config(inst)
-    body = apply_proxy_sampling_overrides(body, inference_config)
-    body = apply_openai_thinking(body, inference_config)
-    body = apply_openai_chat_token_limits(body, inference_config)
-
-    server_host = inst.get("_server_host", "localhost")
-    server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
-    inst_id = inst["id"]
-
-    # Wait for the model to finish loading before forwarding
-    if inst.get("status") != "healthy":
-        if not _wait_for_model_ready(server_host, server_port, load_timeout_for(inst)):
-            return jsonify({"error": {"message": "model launched but did not become healthy in time"}}), 500
-        with instances_lock:
-            if inst_id in instances:
-                instances[inst_id]["status"] = "healthy"
-                started = instances[inst_id].get("started_at", 0)
-                if started:
-                    stats = instances[inst_id].setdefault("stats", {})
-                    stats["model_load_time_s"] = round(time.time() - started, 1)
-
-    # Acquire a local slot, or migrate to a peer with free capacity (work-
-    # stealing). Done before recording so a migrated request isn't logged here.
-    gate = get_gate(inst_id)
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": {"message": msg}}), status
-    gate = track_inflight(inst_id, gate)
-
-    handle = record_request(
-        body,
-        endpoint="openai_chat",
-        path=request.path,
-        inst_id=inst_id,
-        model=model_name,
-    )
-
-    stream = body.get("stream", False)
-    stream_returned = False
-    t_start = time.monotonic()
-    try:
-        try:
-            resp = request_local_worker(
-                f"http://{server_host}:{server_port}/v1/chat/completions",
-                json=upstream_body(body, inst),
-                stream=stream,
-            )
-        except Exception as e:
-            _report_local_worker_unreachable(inst_id, e)
-            raise
-        if stream:
-            # Loop-detection: attach OUTSIDE the generator so an attach
-            # failure surfaces immediately, and both the SSE extractor and
-            # the buffer live for the whole stream. See proxy/__init__.py's
-            # sidecar for the same pattern.
-            _loop_buf = _loop_detect_attach(inst_id, inst.get("config", {}))
-            _loop_extractor = _LoopDetectSSEExtractor() if _loop_buf is not None else None
-
-            def _relay():
-                acc = SSEAccumulator() if handle else None
-                try:
-                    for chunk in iter_response_chunks(resp):
-                        if acc is not None and acc.feed(chunk):
-                            handle.mark_first_token()
-                        yield chunk
-                        # Loop-detection fork. Extract visible text from the
-                        # SSE bytes and feed the rolling buffer. On detection
-                        # emit an OpenAI-shaped terminator and stop relaying;
-                        # the finally: closes upstream and llama-server halts.
-                        if _loop_buf is not None and _loop_extractor is not None and chunk:
-                            try:
-                                new_text = _loop_extractor.extract(chunk)
-                                if new_text and _loop_detect_feed(_loop_buf, new_text):
-                                    try:
-                                        yield _loop_detect_openai_terminator(model_name)
-                                    except Exception as e:
-                                        logger.warning(
-                                            "loop_detect: openai terminator emit failed: %s", e,
-                                        )
-                                    break
-                            except Exception as e:
-                                logger.warning(
-                                    "loop_detect: fork in v1_chat failed: %s", e,
-                                )
-                finally:
-                    resp.close()
-                    _loop_detect_detach(_loop_buf)
-                    if gate:
-                        gate.release()
-                    # Can't extract token counts from a consumed stream,
-                    # but still update timestamp and request count.
-                    _touch_instance(inst_id)
-                    update_instance_stats(inst_id)
-                    if handle:
-                        text, usage = acc.finish() if acc else ("", None)
-                        handle.set_response(text=text, usage=usage,
-                                            status_code=resp.status_code)
-                        handle.finalize(streamed=True)
-            stream_returned = True
-            return Response(
-                _relay(),
-                mimetype="text/event-stream",
-                headers={"Cache-Control": "no-cache"},
-            )
-        with resp:
-            data = resp.json()
-            _touch_instance(inst_id)
-            # Extract stats from the non-streaming response
-            usage = data.get("usage", {})
-            c_tokens = usage.get("completion_tokens", 0)
-            elapsed = time.monotonic() - t_start
-            tps = c_tokens / elapsed if c_tokens and elapsed > 0 else None
-            update_instance_stats(inst_id, tokens_per_sec=tps)
-            if handle:
-                choices = data.get("choices") or []
-                msg = (choices[0].get("message") if choices else {}) or {}
-                handle.set_response(text=msg.get("content") or "",
-                                    usage=usage,
-                                    status_code=resp.status_code)
-                handle.set_metrics(tokens_per_sec=tps)
-            from core.cluster import get_node_id as _get_node_id
-            logger.info("v1_chat: handler returning node=%s inst=%s thread=%d",
-                        _get_node_id(), inst_id, threading.get_ident())
-            return jsonify(data), resp.status_code
-    except Exception as e:
-        if handle:
-            handle.set_error(500, str(e))
-        return jsonify({"error": {"message": str(e)}}), 500
-    finally:
-        if gate and not stream_returned:
-            gate.release()
-        if handle and not stream_returned:
-            finalize_async(handle, streamed=False)
-
-
 def _extract_completion_text(data) -> str:
     """Generated text from a non-streaming completion response, across all three
     shapes: OpenAI legacy (choices[].text), chat (choices[].message.content),
@@ -2054,191 +2054,245 @@ def _decision_only_message(model_name: str) -> str:
             "on /v1/systemone and does not generate text")
 
 
-def _proxy_passthrough(upstream_path: str, endpoint_label: str, decision: bool = False):
-    """Cluster/gate/sampling-aware passthrough for the raw completion endpoints
-    (/v1/completions, /completion) and decision models' /v1/systemone
-    (`decision`: no sampling overrides, no embedding check - llama-server
-    answers 501 for a model that is not a decision model - and the answers
-    are what the request log records).
+# --- OpenAI-shaped routes: chat, completions, System One, embeddings, rerank ---
 
-    Same machinery as the chat handler - cross-node dispatch + work-stealing,
-    proxy-side sampling overrides, request logging - but the body is forwarded
-    UNCHANGED to `upstream_path` on the chosen llama-server (no chat templating,
-    no schema translation; llama-server serves these natively). Works single-node
-    too: dispatch is a no-op when clustering is off, so it just runs the local
-    gate and forwards locally."""
-    body = request.get_json(force=True)
-    model_name = (body.get("model") or "").strip()
-    if not model_name:
-        return jsonify({"error": {"message": "model is required"}}), 400
+def _relay_openai_stream(call: _Call, resp, mimetype: str):
+    """Relay an SSE stream as it arrives, with loop detection, then free the
+    slot and finalize the log when it ends (or the client goes away)."""
+    inst_id, handle, model_name = call.inst_id, call.handle, call.model_name
+    # Attached outside the generator so an attach failure surfaces at once,
+    # and the extractor and buffer live for the whole stream (same pattern as
+    # proxy/__init__.py's sidecar).
+    loop_buf = _loop_detect_attach(inst_id, call.inst.get("config", {}))
+    extractor = _LoopDetectSSEExtractor() if loop_buf is not None else None
 
-    from api.cluster import effective_inference_config
-    from api.cluster_library import route_model_request
-    model_name, forwarded = route_model_request(model_name, body)
-    if forwarded is not None:
-        return forwarded
+    def _relay():
+        acc = SSEAccumulator() if handle else None
+        try:
+            for chunk in iter_response_chunks(resp):
+                if acc is not None and acc.feed(chunk):
+                    handle.mark_first_token()
+                yield chunk
+                # Loop detected: send an OpenAI-shaped end and stop relaying;
+                # the finally closes upstream, which stops llama-server.
+                if loop_buf is not None and extractor is not None and chunk:
+                    try:
+                        new_text = extractor.extract(chunk)
+                        if new_text and _loop_detect_feed(loop_buf, new_text):
+                            try:
+                                yield _loop_detect_openai_terminator(model_name)
+                            except Exception as e:
+                                logger.warning("loop_detect: openai terminator emit failed: %s", e)
+                            break
+                    except Exception as e:
+                        logger.warning("loop_detect: fork in %s failed: %s", call.route.endpoint, e)
+        finally:
+            resp.close()
+            _loop_detect_detach(loop_buf)
+            call.gate.release()
+            # No token counts from a relayed stream, but the request counts.
+            _touch_instance(inst_id)
+            update_instance_stats(inst_id)
+            if handle:
+                text, usage = acc.finish() if acc else ("", None)
+                handle.set_response(text=text, usage=usage, status_code=resp.status_code)
+                handle.finalize(streamed=True)
 
-    _openai_evict = _openai_can_evict_admin_instances()
-    inst, err = _ensure_model_running(
-        model_name, allow_eviction=_openai_evict, can_evict_admin=_openai_evict
-    )
-    if err:
-        return _openai_model_error(err)
-    if not decision:
-        if inst.get("config", {}).get("embedding_model"):
-            return jsonify({"error": {"message": f"model '{model_name}' is embedding-only and cannot generate completions"}}), 422
-        if model_decision_type(inst.get("model_path", "")):
-            return jsonify({"error": {"message": _decision_only_message(model_name)}}), 422
-        inference_config = effective_inference_config(inst)
-        body = apply_proxy_sampling_overrides(body, inference_config)
-        # Cap only (a raw prompt has no chat template). llama.cpp's native
-        # parser takes n_predict and falls back to max_tokens, n_predict
-        # winning, so the native endpoint writes n_predict (see
-        # core/token_limits.py).
-        body = apply_completions_token_limits(
-            body, inference_config,
-            write_key="n_predict" if upstream_path == "/completion" else "max_tokens",
-        )
+    return Response(_relay(), mimetype=mimetype, headers={"Cache-Control": "no-cache"})
 
-    server_host = inst.get("_server_host", "localhost")
-    server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
-    inst_id = inst["id"]
 
-    if inst.get("status") != "healthy":
-        if not _wait_for_model_ready(server_host, server_port, load_timeout_for(inst)):
-            return jsonify({"error": {"message": "model launched but did not become healthy in time"}}), 500
-        with instances_lock:
-            if inst_id in instances:
-                instances[inst_id]["status"] = "healthy"
-                started = instances[inst_id].get("started_at", 0)
-                if started:
-                    stats = instances[inst_id].setdefault("stats", {})
-                    stats["model_load_time_s"] = round(time.time() - started, 1)
-
-    gate = get_gate(inst_id)
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": {"message": msg}}), status
-    gate = track_inflight(inst_id, gate)
-
-    handle = record_request(body, endpoint=endpoint_label, path=request.path,
-                            inst_id=inst_id, model=model_name)
-
-    stream = bool(body.get("stream", False))
-    stream_returned = False
-    t_start = time.monotonic()
+def _openai_answer(call: _Call, resp, t_start: float, log_text: Callable, usage_of: Callable):
+    """A non-streamed upstream answer, passed on with its status."""
+    inst_id, handle = call.inst_id, call.handle
+    _touch_instance(inst_id)
     try:
+        data = resp.json()
+    except ValueError:
+        # Not JSON (e.g. an older llama-server's plain 404): passed on as an
+        # error with its status, 502 when it claimed success.
+        text = resp.text or f"upstream returned {resp.status_code}"
+        status = resp.status_code if resp.status_code >= 400 else 502
+        if handle:
+            handle.set_error(status, text[:500])
+        return call.route.error(text, status)
+    usage = usage_of(data)
+    c_tokens = usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0
+    elapsed = time.monotonic() - t_start
+    tps = c_tokens / elapsed if c_tokens and elapsed > 0 else None
+    update_instance_stats(inst_id, tokens_per_sec=tps)
+    if handle:
+        handle.set_response(text=log_text(data), usage=usage, status_code=resp.status_code)
+        handle.set_metrics(tokens_per_sec=tps)
+    return jsonify(data), resp.status_code
+
+
+def _openai_forwarder(upstream_path: str, log_text: Callable, usage_of: Callable, *,
+                      upstream_mimetype: bool = False, unreachable_status: int | None = None):
+    """Step 8 for an OpenAI-shaped route: forward the body to `upstream_path`
+    unchanged in shape. `upstream_mimetype`: a stream keeps the upstream's
+    content type. `unreachable_status`: answer a dead worker with this status
+    instead of the usual 500."""
+    def forward(call: _Call, stream: bool):
+        t_start = time.monotonic()
         try:
             resp = request_local_worker(
-                f"http://{server_host}:{server_port}{upstream_path}",
-                json=upstream_body(body, inst), stream=stream,
-            )
+                f"http://{call.host}:{call.port}{upstream_path}",
+                json=call.upstream_json, **({"stream": True} if stream else {}))
         except Exception as e:
-            _report_local_worker_unreachable(inst_id, e)
-            raise
+            # A dead worker: move its queued requests to a peer that can serve them.
+            _report_local_worker_unreachable(call.inst_id, e)
+            if unreachable_status is None:
+                raise
+            if call.handle:
+                call.handle.set_error(unreachable_status, str(e))
+            return call.route.error(str(e), unreachable_status), False
         if stream:
-            # Loop-detection: same pattern as /v1/chat/completions above.
-            _loop_buf = _loop_detect_attach(inst_id, inst.get("config", {}))
-            _loop_extractor = _LoopDetectSSEExtractor() if _loop_buf is not None else None
+            mimetype = "text/event-stream"
+            if upstream_mimetype:
+                mimetype = (resp.headers.get("Content-Type") or mimetype).split(";")[0].strip() or mimetype
+            try:
+                return _relay_openai_stream(call, resp, mimetype), True
+            except Exception:
+                resp.close()   # the relay never started, so nothing else will
+                raise
+        try:
+            return _openai_answer(call, resp, t_start, log_text, usage_of), False
+        finally:
+            resp.close()
+    return forward
 
-            def _relay():
-                acc = SSEAccumulator() if handle else None
-                try:
-                    for chunk in iter_response_chunks(resp):
-                        if acc is not None and acc.feed(chunk):
-                            handle.mark_first_token()
-                        yield chunk
-                        if _loop_buf is not None and _loop_extractor is not None and chunk:
-                            try:
-                                new_text = _loop_extractor.extract(chunk)
-                                if new_text and _loop_detect_feed(_loop_buf, new_text):
-                                    try:
-                                        yield _loop_detect_openai_terminator(model_name)
-                                    except Exception as e:
-                                        logger.warning(
-                                            "loop_detect: openai terminator emit failed: %s", e,
-                                        )
-                                    break
-                            except Exception as e:
-                                logger.warning(
-                                    "loop_detect: fork in v1_completions failed: %s", e,
-                                )
-                finally:
-                    resp.close()
-                    _loop_detect_detach(_loop_buf)
-                    if gate:
-                        gate.release()
-                    _touch_instance(inst_id)
-                    update_instance_stats(inst_id)
-                    if handle:
-                        text, usage = acc.finish() if acc else ("", None)
-                        handle.set_response(text=text, usage=usage, status_code=resp.status_code)
-                        handle.finalize(streamed=True)
-            stream_returned = True
-            mimetype = (resp.headers.get("Content-Type") or "text/event-stream").split(";")[0].strip()
-            return Response(_relay(), mimetype=mimetype or "text/event-stream",
-                            headers={"Cache-Control": "no-cache"})
-        with resp:
-            _touch_instance(inst_id)
-            data = resp.json()
-            usage = _completion_usage(data)
-            c_tokens = (usage or {}).get("completion_tokens", 0)
-            elapsed = time.monotonic() - t_start
-            tps = c_tokens / elapsed if c_tokens and elapsed > 0 else None
-            if tps:
-                update_instance_stats(inst_id, tokens_per_sec=tps)
-            if handle:
-                text = (json.dumps(data.get("answers") or data.get("error") or {}, ensure_ascii=False)
-                        if decision and isinstance(data, dict) else _extract_completion_text(data))
-                handle.set_response(text=text, usage=usage, status_code=resp.status_code)
-                if tps:
-                    handle.set_metrics(tokens_per_sec=tps)
-            return jsonify(data), resp.status_code
-    except Exception as e:
-        if handle:
-            handle.set_error(500, str(e))
-        return jsonify({"error": {"message": str(e)}}), 500
-    finally:
-        if gate and not stream_returned:
-            gate.release()
-        if handle and not stream_returned:
-            finalize_async(handle, streamed=False)
+
+def _openai_stream(body: dict) -> bool:
+    return bool(body.get("stream", False))
+
+
+def _openai_chat_prepare(body: dict, inst: dict):
+    """PDF payloads rewritten (llama-server doesn't take them; a no-op with PDF
+    input off), then sampling overrides, thinking and token limits."""
+    from api.cluster import effective_inference_config
+    from core.pdf_input import PDFError
+    try:
+        body = _expand_pdf_in_openai_body(body, inst.get("config", {}))
+    except (_PDFExpansionError, PDFError) as e:
+        raise _BadRequest(str(e))
+    inference_config = effective_inference_config(inst)
+    body = apply_proxy_sampling_overrides(body, inference_config)
+    body = apply_openai_thinking(body, inference_config)
+    body = apply_openai_chat_token_limits(body, inference_config)
+    return body, upstream_body(body, inst)
+
+
+def _completion_prepare(write_key: str):
+    """Sampling overrides and a token cap (a raw prompt has no chat template).
+    llama.cpp's native parser takes n_predict and falls back to max_tokens,
+    n_predict winning, so the native endpoint writes n_predict (see
+    core/token_limits.py)."""
+    def prepare(body: dict, inst: dict):
+        from api.cluster import effective_inference_config
+        inference_config = effective_inference_config(inst)
+        body = apply_proxy_sampling_overrides(body, inference_config)
+        body = apply_completions_token_limits(body, inference_config, write_key=write_key)
+        return body, upstream_body(body, inst)
+    return prepare
+
+
+def _as_sent(body: dict, inst: dict):
+    """Forwarded as sent, with only the engine's model name."""
+    return body, upstream_body(body, inst)
+
+
+def _chat_reply_text(data) -> str:
+    choices = data.get("choices") or []
+    msg = (choices[0].get("message") if choices else {}) or {}
+    return msg.get("content") or ""
+
+
+def _decision_answers_text(data) -> str:
+    if isinstance(data, dict):
+        return json.dumps(data.get("answers") or data.get("error") or {}, ensure_ascii=False)
+    return _extract_completion_text(data)
+
+
+def _json_text(data) -> str:
+    return json.dumps(data, separators=(",", ":"))
+
+
+def _json_usage(data):
+    # A TEI-style rerank ("texts" in the request) answers with a bare list.
+    return data.get("usage") if isinstance(data, dict) else None
+
+
+def _embedding_check(inst: dict, model_name: str):
+    if not inst.get("config", {}).get("embedding_model"):
+        return f"model '{model_name}' is not configured as an embedding model"
+    return None
+
+
+_OPENAI_CHAT = _Route(
+    endpoint="openai_chat", ollama=False, prepare=_openai_chat_prepare, stream=_openai_stream,
+    forward=_openai_forwarder("/v1/chat/completions", _chat_reply_text,
+                              lambda data: data.get("usage", {})),
+    check=_generation_check("handle chat completions"), log_returns=True)
+
+# The raw completion endpoints: the body goes to llama-server unchanged in
+# shape (no chat template, no schema translation); it serves them natively.
+_OPENAI_COMPLETIONS = _Route(
+    endpoint="openai_completions", ollama=False, prepare=_completion_prepare("max_tokens"),
+    stream=_openai_stream, check=_generation_check("generate completions"),
+    forward=_openai_forwarder("/v1/completions", _extract_completion_text, _completion_usage,
+                              upstream_mimetype=True))
+_LLAMACPP_COMPLETION = _Route(
+    endpoint="llamacpp_completion", ollama=False, prepare=_completion_prepare("n_predict"),
+    stream=_openai_stream, check=_generation_check("generate completions"),
+    forward=_openai_forwarder("/completion", _extract_completion_text, _completion_usage,
+                              upstream_mimetype=True))
+
+# Decision models: no sampling overrides and no model-kind check (llama-server
+# answers 501 for a model that isn't a decision model); the log records the
+# answers.
+_SYSTEMONE = _Route(
+    endpoint="systemone", ollama=False, prepare=_as_sent, stream=_openai_stream,
+    forward=_openai_forwarder("/v1/systemone", _decision_answers_text, _completion_usage,
+                              upstream_mimetype=True))
+
+# Never streamed. A dead worker is a 502 here, as before (#182 kept it).
+_EMBEDDINGS = _Route(
+    endpoint="openai_embed", ollama=False, prepare=_as_sent, check=_embedding_check,
+    forward=_openai_forwarder("/v1/embeddings", _json_text, _json_usage, unreachable_status=502))
+# No llamaman-side check that the instance is a reranker: llama-server answers
+# 501 with its own message when it isn't, and that is passed on.
+_RERANK = _Route(
+    endpoint="rerank", ollama=False, prepare=_as_sent,
+    forward=_openai_forwarder("/v1/rerank", _json_text, _json_usage, unreachable_status=502))
+
+
+@bp.route("/v1/chat/completions", methods=["POST"])
+def llamaman_v1_chat():
+    return _serve(_OPENAI_CHAT)
 
 
 @bp.route("/v1/completions", methods=["POST"])
 def llamaman_v1_completions():
-    """OpenAI legacy text-completions, with the same dispatch/gate/sampling
-    pipeline as chat. Single-node and cluster both supported."""
-    return _proxy_passthrough("/v1/completions", "openai_completions")
+    """OpenAI legacy text completions."""
+    return _serve(_OPENAI_COMPLETIONS)
 
 
 @bp.route("/v1/systemone", methods=["POST"])
 def llamaman_v1_systemone():
     """Decision models (System One API: typed questions answered with
-    probabilities). Same routing as completions: model by name, auto-launch,
-    cluster dispatch, gate, request log."""
-    return _proxy_passthrough("/v1/systemone", "systemone", decision=True)
+    probabilities)."""
+    return _serve(_SYSTEMONE)
 
 
 @bp.route("/completion", methods=["POST"])
 def llamaman_completion():
-    """llama.cpp-native completion, proxied with the same pipeline as chat."""
-    return _proxy_passthrough("/completion", "llamacpp_completion")
+    """llama.cpp-native completion."""
+    return _serve(_LLAMACPP_COMPLETION)
 
 
 @bp.route("/v1/embeddings", methods=["POST"])
 def llamaman_v1_embeddings():
-    def embedding_only(inst, model_name):
-        if not inst.get("config", {}).get("embedding_model"):
-            return jsonify({"error": {"message": f"model '{model_name}' is not configured as an embedding model"}}), 422
-        return None
-
-    return _proxy_json_to_model("/v1/embeddings", "openai_embed", check=embedding_only)
+    return _serve(_EMBEDDINGS)
 
 
 @bp.route("/v1/rerank", methods=["POST"])
@@ -2247,111 +2301,8 @@ def llamaman_v1_embeddings():
 def llamaman_rerank():
     """Rerank (Cohere / Jina style: model, query, documents, top_n), as
     llama-server serves it when started with --reranking. All three paths
-    llama-server registers go to its /v1/rerank. No llamaman-side check that
-    the instance is a reranker: llama-server answers 501 with its own message
-    when it isn't, and that is passed through."""
-    return _proxy_json_to_model("/v1/rerank", "rerank")
-
-
-def _proxy_json_to_model(upstream_path: str, endpoint: str, check=None):
-    """A non-streaming JSON request routed by its `model` field: cluster
-    dispatch, auto-start (with eviction as on the other OpenAI routes), wait
-    until healthy, forward to the instance's `upstream_path`, request log.
-    `check(inst, model_name)` may refuse the instance by returning a response."""
-    body = request.get_json(force=True)
-    model_name = (body.get("model") or "").strip() if isinstance(body, dict) else ""
-    if not model_name:
-        return jsonify({"error": {"message": "model is required"}}), 400
-
-    # Cluster: an embedding / rerank group routes like any other.
-    from api.cluster_library import route_model_request
-    model_name, forwarded = route_model_request(model_name, body)
-    if forwarded is not None:
-        return forwarded
-
-    _openai_evict = _openai_can_evict_admin_instances()
-    inst, err = _ensure_model_running(
-        model_name, allow_eviction=_openai_evict, can_evict_admin=_openai_evict
-    )
-    if err:
-        return _openai_model_error(err)
-
-    if check is not None:
-        refused = check(inst, model_name)
-        if refused is not None:
-            return refused
-
-    server_host = inst.get("_server_host", "localhost")
-    server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
-    inst_id = inst["id"]
-
-    if inst.get("status") != "healthy":
-        if not _wait_for_model_ready(server_host, server_port, load_timeout_for(inst)):
-            return jsonify({"error": {"message": "model launched but did not become healthy in time"}}), 500
-        with instances_lock:
-            if inst_id in instances:
-                instances[inst_id]["status"] = "healthy"
-
-    # Admission control (#178): these routes used to skip the instance gate
-    # entirely, while proxy/__init__.py's sidecar gated them - the two entry
-    # points disagreed. max_concurrent was unenforced on the direct path, and
-    # an embedding request didn't count as in-flight, so the idle reaper
-    # could sleep its worker mid-request and a saturated embedding node
-    # advertised its full capacity as free to the cluster. Same gate as the
-    # chat paths (an embedding instance's gate only ever sees embeddings -
-    # the chat routes 422 embedding models anyway).
-    gate = get_gate(inst_id)
-    if gate:
-        from api.cluster import acquire_or_overflow, rejection_status
-        acquired, overflow, reason = acquire_or_overflow(gate, model_name)
-        if overflow is not None:
-            return overflow
-        if not acquired:
-            status, msg = rejection_status(reason)
-            return jsonify({"error": {"message": msg}}), status
-    gate = track_inflight(inst_id, gate)
-
-    handle = None
-    try:
-        handle = record_request(
-            body,
-            endpoint=endpoint,
-            path=request.path,
-            inst_id=inst_id,
-            model=model_name,
-        )
-
-        try:
-            resp = request_local_worker(
-                f"http://{server_host}:{server_port}{upstream_path}",
-                json=upstream_body(body, inst),
-            )
-        except Exception as e:
-            if handle:
-                handle.set_error(502, str(e))
-            return jsonify({"error": {"message": str(e)}}), 502
-
-        _touch_instance(inst_id)
-        try:
-            data = resp.json()
-        except ValueError:
-            # Not JSON (e.g. an older llama-server's plain 404): pass it through as an error.
-            text = resp.text or f"upstream returned {resp.status_code}"
-            status = resp.status_code if resp.status_code >= 400 else 502
-            if handle:
-                handle.set_error(status, text[:500])
-            return jsonify({"error": {"message": text}}), status
-        if handle:
-            # A TEI-style rerank ("texts" in the request) answers with a bare list.
-            handle.set_response(text=json.dumps(data, separators=(",", ":")),
-                                usage=data.get("usage") if isinstance(data, dict) else None,
-                                status_code=resp.status_code)
-        return jsonify(data), resp.status_code
-    finally:
-        if gate:
-            gate.release()
-        if handle:
-            finalize_async(handle, streamed=False)
+    llama-server registers go to its /v1/rerank."""
+    return _serve(_RERANK)
 
 
 def _touch_instance(inst_id: str):

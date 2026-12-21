@@ -85,7 +85,7 @@ Quando um modelo não pode ser servido, as rotas Ollama retornam `{"error": "<me
 | `503` | `wake_timeout` | O modelo não ficou healthy a tempo |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) foi atingido e nada pode ser desalojado |
 
-Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `500` nas rotas Ollama e `503` nas rotas OpenAI, sem código. Uma requisição encaminhada que expira em um peer retorna `504`. Um modelo que foi lançado ou já estava carregando, mas nunca fica pronto, retorna `500`, sem código, e a requisição não tenta outro membro.
+Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `500` nas rotas Ollama e `503` nas rotas OpenAI, sem código. Uma requisição encaminhada que expira em um peer retorna `504`. Um modelo que foi lançado ou já estava carregando, mas nunca fica pronto, retorna `500`, sem código, e a requisição não tenta outro membro. Quando o próprio modelo recusa uma requisição, por exemplo com um prompt maior que o seu contexto, todas as rotas repassam o status e a mensagem do modelo.
 
 <a id="settings-system-request-log"></a>
 ## Configurações, sistema, log de requisições

@@ -82,7 +82,7 @@ Wenn ein Modell nicht bedient werden kann, geben die Ollama-Routen `{"error": "<
 | `503` | `wake_timeout` | Das Modell wurde nicht rechtzeitig healthy |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) ist erreicht und nichts kann verdrängt werden |
 
-Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück (als `500` auf Ollama-Routen und `503` auf OpenAI-Routen, ohne Code). Eine weitergeleitete Anfrage, die auf einem Peer in ein Timeout läuft, gibt `504` zurück. Ein Modell, das gestartet wurde oder bereits geladen wurde, aber nie bereit wird, gibt `500` ohne Code zurück, und die Anfrage versucht kein anderes Mitglied.
+Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück (als `500` auf Ollama-Routen und `503` auf OpenAI-Routen, ohne Code). Eine weitergeleitete Anfrage, die auf einem Peer in ein Timeout läuft, gibt `504` zurück. Ein Modell, das gestartet wurde oder bereits geladen wurde, aber nie bereit wird, gibt `500` ohne Code zurück, und die Anfrage versucht kein anderes Mitglied. Wenn das Modell selbst eine Anfrage ablehnt, etwa weil der Prompt länger als sein Kontext ist, gibt jede Route den Status und die Meldung des Modells weiter.
 
 ## Einstellungen, System und Request-Log
 
