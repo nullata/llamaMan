@@ -79,7 +79,7 @@ When a model can't be served, the Ollama routes return `{"error": "<message>"}` 
 | `503` | `wake_timeout` | The model didn't become healthy in time |
 | `503` | `model_limit` | The model limit is reached and nothing can be evicted |
 
-A model that simply isn't known returns `model '<name>' not found`, as `500` on Ollama routes and `503` on OpenAI routes, with no code. A forwarded request that times out on a peer returns `504`. A model that was launched or was already loading but never becomes ready returns `500`, with no code, and the request doesn't try another member.
+A model that simply isn't known returns `model '<name>' not found`, as `500` on Ollama routes and `503` on OpenAI routes, with no code. A forwarded request that times out on a peer returns `504`. A model that was launched or was already loading but never becomes ready returns `500`, with no code, and the request doesn't try another member. When the model itself refuses a request, for example with a prompt longer than its context, every route passes the model's status and message on.
 
 ## Settings, System, Request log
 
