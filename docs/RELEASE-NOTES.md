@@ -1,3 +1,24 @@
+## [2.5.0.3] - 2026-12-21
+
+### Changed
+- **One request pipeline for every model API route.** The Ollama, OpenAI chat, completions (with `/completion` and System One), and embeddings and rerank routes each had their own copy of the steps between a request and the model, and the copies had drifted apart. They now share one, so a fix to one route reaches all of them. #200
+- **A model that's waking up no longer holds up other models.** While a sleeping or stopped model loaded for a request, any request that needed a different model started or woken waited for that load to finish. Now it waits only until the waking model has claimed its port and slot. #200
+
+### Fixed
+Where the routes disagreed, they now behave the same. #200
+- An error from the model, such as 400 for a prompt that's too long, is passed on with its status and message. The Ollama routes answered 500.
+- Embeddings and rerank: when the model's server dies, queued requests move to another node that has the model, as on the other routes.
+- An answer from the model that isn't JSON is passed on as an error with its status, or 502 if it claimed success, on every route.
+- The instance request counter now counts embeddings, rerank, System One, and Ollama streams that produced no tokens.
+- The instance's load time is recorded when embeddings or rerank wake the model.
+- `"model": null`, a model that isn't a string, or a body that's a list gets a 400 "model is required" instead of a 500 crash on the Ollama and OpenAI chat routes.
+- A broken PDF on the Ollama routes is refused right away instead of after the model loads.
+- An unexpected error on embeddings or rerank returns a JSON 500 instead of an HTML page.
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.5.0.2] - 2026-12-19
 
 ### Fixed
