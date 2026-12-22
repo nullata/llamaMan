@@ -182,7 +182,7 @@ core/engines/
   | | |
   |---|---|
   | образ | **Default Strata image** (Settings → Docker Images) (иначе компилирания, след това изтеглен Strata образ) |
-  | entrypoint | `sh -c ENTRY_SCRIPT` (`core/engines/strata.py`), под init на Docker; не собствения на образа (вижте 2.) |
+  | entrypoint | `sh -c` с `core/engines/strata_scripts/entry.sh`, под init на Docker; не собствения на образа (вижте 2.) |
   | команда | няма (скриптът чете само променливи на средата) |
   | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `GGUF_DIR=/models`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `ROUTE_TAIL_SKIP` (семейства Flash-Next; записва се в `env` на run config като `STRATA_ROUTE_TAIL_SKIP`), `CONV_CACHE_MIB`? / `CONV_CACHE_SLOTS`? (Conversation Cache / Conversations Kept; записват се в `user_args` на run config от `CONV_CACHE_SCRIPT`), `STRATA_ALLOWED_HOSTS`, `SERVE_PORT=8081`, `RELAY_SCRIPT`, `CONV_CACHE_SCRIPT`, `REINSTALL=1`?, `PARALLEL`? (само за семейства със собствен път; заявки едновременно; setup на Inkling-2-Mini го получава и като `--parallel`) |
   | ulimits | `memlock=-1` |
