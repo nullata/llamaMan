@@ -175,7 +175,7 @@ core/engines/
   | | |
   |---|---|
   | image | **Default Strata image** (else the built, then a pulled Strata image) |
-  | entrypoint | `sh -c ENTRY_SCRIPT` (`core/engines/strata.py`), under Docker's init; not the image's own (see 2.) |
+  | entrypoint | `sh -c` with `core/engines/strata_scripts/entry.sh`, under Docker's init; not the image's own (see 2.) |
   | command | none (the script reads env vars only) |
   | env | `FAMILY`, `MODEL`, `CONTEXT`, `VISION`, `HOST=0.0.0.0`, `PORT=8080`, `LOW_RAM`, `KV`?, `GPU`/`GPUS`?, `LAYER_SPLIT`?, `GGUF_DIR=/models`?, `STRATA_WATCHDOG_S`? / `STRATA_WATCHDOG_IO_S`? (Hang Watchdog / Slow-Storage Allowance), `ROUTE_TAIL_SKIP` (Flash-Next families; written into the run config's `env` as `STRATA_ROUTE_TAIL_SKIP`), `CONV_CACHE_MIB`? / `CONV_CACHE_SLOTS`? (Conversation Cache / Conversations Kept; written into the run config's `user_args` by `CONV_CACHE_SCRIPT`), `STRATA_ALLOWED_HOSTS`, `SERVE_PORT=8081`, `RELAY_SCRIPT`, `CONV_CACHE_SCRIPT`, `REINSTALL=1`?, `PARALLEL`? (own-path families only; requests at once. Inkling-2-Mini's setup also gets it as `--parallel`) |
   | ulimits | `memlock=-1` |
