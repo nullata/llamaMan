@@ -1,3 +1,13 @@
+## [2.5.0.4] - 2026-12-22
+
+### Changed
+- **Strata's container scripts are now their own files.** The five scripts llamaMan runs inside Strata containers (the entrypoint, the port relay, the conversation cache settings, the catalogue dump and the cleanup) were stored as text inside the code. They now live in `core/engines/strata_scripts/`, where they're linted and checked like the rest of the code. What the containers receive is exactly the same. #205
+- Dependency update: pypdf 7.4.0 → 7.4.1. #204
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.5.0.3] - 2026-12-21
 
 ### Changed
