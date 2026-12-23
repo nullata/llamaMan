@@ -18,6 +18,8 @@
 | `GET` / `POST` | `/api/api-keys` | API キーの一覧表示 / 作成 |
 | `DELETE` | `/api/api-keys/<id>` | 失効 |
 
+**キー一覧** (`GET /api/api-keys`): 各キーの `id`、`name`、`prefix`、`created_at`、`last_used_on` を返します。`last_used_on` はキーがどこかで最後に受け付けられた UTC の日付 (`YYYY-MM-DD`) で (モデル API、インスタンスのポート、管理 API、ナレッジベースの MCP エンドポイント)、一度も使われていなければ `null` です。保存はキーごとに 1 日 1 回までなので、時刻ではなく日付です。キー本体とそのハッシュは返されません。
+
 ## インスタンス
 
 | メソッド | エンドポイント | 説明 |

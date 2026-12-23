@@ -19,6 +19,8 @@ Tous les endpoints renvoient / acceptent du JSON. Les endpoints d'administration
 | `GET` / `POST` | `/api/api-keys` | Lister / créer des clés API |
 | `DELETE` | `/api/api-keys/<id>` | Révoquer |
 
+**Liste des clés** (`GET /api/api-keys`) : pour chaque clé, `id`, `name`, `prefix`, `created_at` et `last_used_on`, la date UTC (`YYYY-MM-DD`) à laquelle la clé a été acceptée pour la dernière fois, où que ce soit (API des modèles, port d'une instance, API de gestion, endpoint MCP de la base de connaissances), ou `null` si elle n'a jamais servi. Elle est enregistrée au plus une fois par jour et par clé : c'est un jour, pas une heure. La clé elle-même et son hash ne sont jamais renvoyés.
+
 ## Instances
 
 | Méthode | Endpoint | Description |

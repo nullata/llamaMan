@@ -19,6 +19,8 @@ Todos os endpoints retornam / aceitam JSON. Os endpoints de gestão precisam de 
 | `GET` / `POST` | `/api/api-keys` | Listar / criar chaves API |
 | `DELETE` | `/api/api-keys/<id>` | Revogar |
 
+**Lista de chaves** (`GET /api/api-keys`): de cada chave, `id`, `name`, `prefix`, `created_at` e `last_used_on`, a data UTC (`YYYY-MM-DD`) em que a chave foi aceita pela última vez em qualquer lugar (API de modelos, a porta de uma instância, API de gerenciamento, endpoint MCP da base de conhecimento), ou `null` se nunca foi usada. É gravada no máximo uma vez por dia por chave, então é um dia, não um horário. A chave em si e o hash dela nunca são retornados.
+
 <a id="instances"></a>
 ## Instâncias
 
