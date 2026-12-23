@@ -169,5 +169,20 @@ class ApiList(unittest.TestCase):
         self.assertIsNone(self.listed()["k2"]["last_used_on"])
 
 
+
+class Docs(unittest.TestCase):
+    """Every language's API.md describes the field under the key list."""
+
+    LANGS = ("en", "bg", "de", "es", "fr", "ja", "pt-BR", "ru", "zh-CN")
+
+    def test_api_docs_describe_last_used_on(self):
+        for lang in self.LANGS:
+            with open(os.path.join(REPO_ROOT, "docs", lang, "API.md"), encoding="utf-8") as f:
+                text = f.read()
+            keys = text[text.find("`/api/api-keys`"):text.find("\n## ", text.find("`/api/api-keys`"))]
+            for needle in ("`GET /api/api-keys`", "`last_used_on`", "`YYYY-MM-DD`", "`null`"):
+                self.assertTrue(needle in keys, f"{lang}/API.md: no {needle} under Auth & keys")
+
+
 if __name__ == "__main__":
     unittest.main()
