@@ -20,6 +20,7 @@ from config import (
     logger,
 )
 from core import runtime_settings as rs
+from core.api_errors import error_payload
 from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
@@ -362,26 +363,29 @@ class ModelUnavailable(str):
         return self
 
 
-def _model_error_response(err: str, payload: dict, default_status: int):
-    resp = jsonify(payload)
-    resp.status_code = getattr(err, "http_status", default_status)
+class ModelNotFound(str):
+    """_ensure_model_running's error when no model has that name. Carries no
+    status: Ollama and OpenAI answer it like any other plain error, and only
+    the Anthropic API says 404."""
+
+
+# The status of a model error that doesn't carry its own.
+_MODEL_ERROR_STATUS = {"ollama": 500, "openai": 503, "anthropic": 503}
+
+
+def _model_error_response(err: str, family: str):
+    default = _MODEL_ERROR_STATUS[family]
+    if family == "anthropic" and isinstance(err, ModelNotFound):
+        default = 404
+    status = getattr(err, "http_status", default)
+    resp = jsonify(error_payload(family, str(err), status, code=getattr(err, "code", None)))
+    resp.status_code = status
     if getattr(err, "retry_elsewhere", False):
         from api.cluster import RETRY_ELSEWHERE_HEADER, _request_hops
         # Only for a forwarding peer; a client has no "elsewhere" to try.
         if _request_hops() >= 1:
             resp.headers[RETRY_ELSEWHERE_HEADER] = "1"
     return resp
-
-
-def _ollama_model_error(err: str):
-    return _model_error_response(err, {"error": str(err)}, 500)
-
-
-def _openai_model_error(err: str):
-    error = {"message": str(err)}
-    if getattr(err, "code", None):
-        error["code"] = err.code
-    return _model_error_response(err, {"error": error}, 503)
 
 
 # Which member of a group serves its alias: never a sleeper while a sibling is
@@ -721,7 +725,7 @@ def _ensure_model_running(
             return None, ModelUnavailable(unroutable["code"], unroutable["message"],
                                           http_status=unroutable["http_status"], retry_elsewhere=False)
     if model is None:
-        return None, f"model '{model_name}' not found"
+        return None, ModelNotFound(f"model '{model_name}' not found")
 
     # Fast path: model is already healthy - no lock needed
     inst = _find_running_instance_for_model(model["path"])
@@ -1562,7 +1566,7 @@ def _upstream_failure(resp) -> tuple[int, str]:
 @dataclass(frozen=True)
 class _Route:
     endpoint: str                      # request-log label
-    ollama: bool                       # Ollama error shape and eviction, else OpenAI
+    family: str                        # "ollama", "openai" or "anthropic": error shape, eviction
     prepare: Callable                  # (body, inst) -> (body to log, body to forward)
     forward: Callable                  # (call, stream) -> (response, streamed)
     stream: Callable = lambda body: False
@@ -1571,15 +1575,15 @@ class _Route:
     log_returns: bool = False          # log each non-streamed answer (chat routes)
 
     def error(self, message: str, status: int):
-        payload = {"error": message} if self.ollama else {"error": {"message": message}}
-        return jsonify(payload), status
+        return jsonify(error_payload(self.family, message, status)), status
 
     def model_error(self, err: str):
-        return _ollama_model_error(err) if self.ollama else _openai_model_error(err)
+        return _model_error_response(err, self.family)
 
     def ensure_kwargs(self) -> dict:
-        # The Ollama API may evict; the OpenAI API follows its own toggle.
-        if self.ollama:
+        # The Ollama API may evict; the OpenAI and Anthropic APIs follow the
+        # OpenAI API's toggle.
+        if self.family == "ollama":
             return {}
         evict = _openai_can_evict_admin_instances()
         return {"allow_eviction": evict, "can_evict_admin": evict}
@@ -1772,10 +1776,10 @@ def _ollama_generate_unload(body: dict, model_name: str):
     return None
 
 
-_OLLAMA_CHAT = _Route(endpoint="ollama_chat", ollama=True, prepare=_ollama_prepare,
+_OLLAMA_CHAT = _Route(endpoint="ollama_chat", family="ollama", prepare=_ollama_prepare,
                       forward=_ollama_forwarder("chat"), stream=_ollama_stream,
                       check=_generation_check("handle chat completions"), log_returns=True)
-_OLLAMA_GENERATE = _Route(endpoint="ollama_generate", ollama=True, prepare=_ollama_prepare,
+_OLLAMA_GENERATE = _Route(endpoint="ollama_generate", family="ollama", prepare=_ollama_prepare,
                           forward=_ollama_forwarder("generate"), stream=_ollama_stream,
                           check=_generation_check("handle chat completions"),
                           early=_ollama_generate_unload, log_returns=True)
@@ -2229,7 +2233,7 @@ def _embedding_check(inst: dict, model_name: str):
 
 
 _OPENAI_CHAT = _Route(
-    endpoint="openai_chat", ollama=False, prepare=_openai_chat_prepare, stream=_openai_stream,
+    endpoint="openai_chat", family="openai", prepare=_openai_chat_prepare, stream=_openai_stream,
     forward=_openai_forwarder("/v1/chat/completions", _chat_reply_text,
                               lambda data: data.get("usage", {})),
     check=_generation_check("handle chat completions"), log_returns=True)
@@ -2237,12 +2241,12 @@ _OPENAI_CHAT = _Route(
 # The raw completion endpoints: the body goes to llama-server unchanged in
 # shape (no chat template, no schema translation); it serves them natively.
 _OPENAI_COMPLETIONS = _Route(
-    endpoint="openai_completions", ollama=False, prepare=_completion_prepare("max_tokens"),
+    endpoint="openai_completions", family="openai", prepare=_completion_prepare("max_tokens"),
     stream=_openai_stream, check=_generation_check("generate completions"),
     forward=_openai_forwarder("/v1/completions", _extract_completion_text, _completion_usage,
                               upstream_mimetype=True))
 _LLAMACPP_COMPLETION = _Route(
-    endpoint="llamacpp_completion", ollama=False, prepare=_completion_prepare("n_predict"),
+    endpoint="llamacpp_completion", family="openai", prepare=_completion_prepare("n_predict"),
     stream=_openai_stream, check=_generation_check("generate completions"),
     forward=_openai_forwarder("/completion", _extract_completion_text, _completion_usage,
                               upstream_mimetype=True))
@@ -2251,18 +2255,18 @@ _LLAMACPP_COMPLETION = _Route(
 # answers 501 for a model that isn't a decision model); the log records the
 # answers.
 _SYSTEMONE = _Route(
-    endpoint="systemone", ollama=False, prepare=_as_sent, stream=_openai_stream,
+    endpoint="systemone", family="openai", prepare=_as_sent, stream=_openai_stream,
     forward=_openai_forwarder("/v1/systemone", _decision_answers_text, _completion_usage,
                               upstream_mimetype=True))
 
 # Never streamed. A dead worker is a 502 here, as before (#182 kept it).
 _EMBEDDINGS = _Route(
-    endpoint="openai_embed", ollama=False, prepare=_as_sent, check=_embedding_check,
+    endpoint="openai_embed", family="openai", prepare=_as_sent, check=_embedding_check,
     forward=_openai_forwarder("/v1/embeddings", _json_text, _json_usage, unreachable_status=502))
 # No llamaman-side check that the instance is a reranker: llama-server answers
 # 501 with its own message when it isn't, and that is passed on.
 _RERANK = _Route(
-    endpoint="rerank", ollama=False, prepare=_as_sent,
+    endpoint="rerank", family="openai", prepare=_as_sent,
     forward=_openai_forwarder("/v1/rerank", _json_text, _json_usage, unreachable_status=502))
 
 
