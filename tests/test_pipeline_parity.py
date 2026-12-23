@@ -7,6 +7,7 @@ request pipeline in api/llamaman.py became one (#182), and kept since:
   OpenAI chat  /v1/chat/completions
   completions  /v1/completions, /completion, /v1/systemone
   JSON         /v1/embeddings, /v1/rerank (+ 2 aliases)
+  Anthropic    /v1/messages, /v1/messages/count_tokens (#201)
 
 Everything here goes through HTTP (Flask test client) against a fake model
 server, so it pins what a client sees and what the node records, not how the
@@ -60,17 +61,29 @@ ROUTES = {
                             "body": {"model": "m", "query": "q", "documents": ["a"]}, "label": "rerank"},
     "rerank_bare": {"path": "/rerank", "family": "openai", "upstream": "/v1/rerank",
                     "body": {"model": "m", "query": "q", "documents": ["a"]}, "label": "rerank"},
+    "anthropic_messages": {"path": "/v1/messages", "family": "anthropic", "upstream": "/v1/messages",
+                           "body": {"model": "m", "max_tokens": 64, "messages": CHAT_MESSAGES}},
+    "anthropic_count_tokens": {"path": "/v1/messages/count_tokens", "family": "anthropic",
+                               "upstream": "/v1/messages/count_tokens",
+                               "body": {"model": "m", "messages": CHAT_MESSAGES}},
 }
 
 OLLAMA = ("ollama_chat", "ollama_generate")
+ANTHROPIC = ("anthropic_messages", "anthropic_count_tokens")
 STREAMING = ("ollama_chat", "ollama_generate", "openai_chat",
-             "openai_completions", "llamacpp_completion")
-JSON_ONLY = ("openai_embed", "rerank", "rerank_v1_reranking", "rerank_bare")
+             "openai_completions", "llamacpp_completion", "anthropic_messages")
+JSON_ONLY = ("openai_embed", "rerank", "rerank_v1_reranking", "rerank_bare",
+             "anthropic_count_tokens")
+GENERATION = ("ollama_chat", "ollama_generate", "openai_chat",
+              "openai_completions", "llamacpp_completion", "anthropic_messages")
 
 CHAT_REPLY = {"choices": [{"message": {"role": "assistant", "content": "ok"},
                            "finish_reason": "stop"}],
               "usage": {"prompt_tokens": 1, "completion_tokens": 2}}
 TEXT_REPLY = {"choices": [{"text": "ok"}], "usage": {"prompt_tokens": 1, "completion_tokens": 2}}
+MESSAGES_REPLY = {"id": "msg_1", "type": "message", "role": "assistant", "model": "m",
+                  "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+                  "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 2}}
 REPLIES = {
     "ollama_chat": CHAT_REPLY, "ollama_generate": CHAT_REPLY, "openai_chat": CHAT_REPLY,
     "openai_completions": TEXT_REPLY, "llamacpp_completion": TEXT_REPLY,
@@ -78,6 +91,7 @@ REPLIES = {
     "openai_embed": {"data": [{"embedding": [0.1]}]},
     "rerank": {"results": [{"index": 0}]}, "rerank_v1_reranking": {"results": [{"index": 0}]},
     "rerank_bare": {"results": [{"index": 0}]},
+    "anthropic_messages": MESSAGES_REPLY, "anthropic_count_tokens": {"input_tokens": 3},
 }
 
 SSE_CHAT = [
@@ -91,6 +105,25 @@ SSE_TEXT = [
     b'data: {"choices":[{"text":"k"}]}\n\n',
     b"data: [DONE]\n\n",
 ]
+
+
+def _sse_event(data: dict) -> bytes:
+    return f"event: {data['type']}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+SSE_MESSAGES = [_sse_event(e) for e in (
+    {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant",
+                                          "content": [], "model": "m", "stop_reason": None,
+                                          "stop_sequence": None,
+                                          "usage": {"input_tokens": 1, "output_tokens": 1}}},
+    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "o"}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "k"}},
+    {"type": "content_block_stop", "index": 0},
+    {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+     "usage": {"output_tokens": 2}},
+    {"type": "message_stop"},
+)]
 
 
 class FakeUpstream:
@@ -241,6 +274,8 @@ class _Case(unittest.TestCase):
         if not stream:
             return FakeUpstream(payload=REPLIES[route])
         chunks = SSE_TEXT if route in ("openai_completions", "llamacpp_completion") else SSE_CHAT
+        if route in ANTHROPIC:
+            chunks = SSE_MESSAGES
         return FakeUpstream(chunks=chunks, content_type="text/event-stream")
 
     def error_message(self, route, r):
@@ -248,7 +283,13 @@ class _Case(unittest.TestCase):
         if ROUTES[route]["family"] == "ollama":
             self.assertIsInstance(body["error"], str)
             return body["error"]
+        if ROUTES[route]["family"] == "anthropic":
+            self.assertEqual(body["type"], "error")
+            self.assertIsInstance(body["error"]["type"], str)
         return body["error"]["message"]
+
+    def error_type(self, r):
+        return r.get_json()["error"]["type"]
 
     def label(self, route):
         return ROUTES[route].get("label", route)
@@ -298,13 +339,15 @@ class SharedBehaviour(_Case):
                 self.assertEqual(r.status_code, 200)
                 self.assertTrue(worker.call_args.kwargs["json"].get("_engine"))
 
-    def test_plain_model_not_found_is_500_on_ollama_503_on_openai(self):
+    def test_model_not_found_is_500_on_ollama_503_on_openai_404_on_anthropic(self):
+        not_found = llamaman.ModelNotFound("model 'm' not found")
         for route in ROUTES:
             with self.subTest(route=route):
                 self.use(route)
-                self.ensure.side_effect = lambda *a, **kw: (None, "model 'm' not found")
+                self.ensure.side_effect = lambda *a, **kw: (None, not_found)
                 r, worker = self.post(route)
-                self.assertEqual(r.status_code, 500 if route in OLLAMA else 503)
+                self.assertEqual(r.status_code,
+                                 500 if route in OLLAMA else 404 if route in ANTHROPIC else 503)
                 self.assertEqual(self.error_message(route, r), "model 'm' not found")
                 worker.assert_not_called()
                 self.ensure.side_effect = lambda *a, **kw: (self.inst, None)
@@ -317,11 +360,14 @@ class SharedBehaviour(_Case):
                 self.ensure.side_effect = lambda *a, **kw: (None, err)
                 r, _ = self.post(route)
                 self.assertEqual(r.status_code, 503)
-                if route not in OLLAMA:
+                if route in ANTHROPIC:
+                    self.assertEqual(self.error_type(r), "overloaded_error")
+                    self.assertEqual(r.get_json()["error"]["details"], {"error_code": "model_limit"})
+                elif route not in OLLAMA:
                     self.assertEqual(r.get_json()["error"]["code"], "model_limit")
                 self.ensure.side_effect = lambda *a, **kw: (self.inst, None)
 
-    def test_ollama_may_evict_openai_follows_its_toggle(self):
+    def test_ollama_may_evict_openai_and_anthropic_follow_the_openai_toggle(self):
         for route in ROUTES:
             with self.subTest(route=route):
                 self.use(route)
@@ -344,6 +390,8 @@ class SharedBehaviour(_Case):
                 r, worker = self.post(route)
                 self.assertEqual(r.status_code, 504)
                 self.assertEqual(self.error_message(route, r), "request timed out waiting for capacity")
+                if route in ANTHROPIC:
+                    self.assertEqual(self.error_type(r), "timeout_error")
                 worker.assert_not_called()
                 self.assertEqual(self.handles, [])
                 gate.release()
@@ -386,8 +434,7 @@ class SharedBehaviour(_Case):
                 self.assertEqual(instances[INST]["status"], "healthy")
 
     def test_embedding_model_is_refused_by_the_generation_routes(self):
-        for route in ("ollama_chat", "ollama_generate", "openai_chat",
-                      "openai_completions", "llamacpp_completion"):
+        for route in GENERATION:
             with self.subTest(route=route):
                 self.use(route, embedding_model=True)
                 r, worker = self.post(route)
@@ -396,8 +443,7 @@ class SharedBehaviour(_Case):
                 worker.assert_not_called()
 
     def test_decision_model_is_refused_by_the_generation_routes(self):
-        for route in ("ollama_chat", "ollama_generate", "openai_chat",
-                      "openai_completions", "llamacpp_completion"):
+        for route in GENERATION:
             with self.subTest(route=route), \
                     patch.object(llamaman, "model_decision_type", return_value="yes_no"):
                 self.use(route)
@@ -441,8 +487,7 @@ class SharedBehaviour(_Case):
                                  route in applies)
 
     def test_upstream_unreachable_drains_the_gate_on_generation_routes(self):
-        for route in ("ollama_chat", "ollama_generate", "openai_chat",
-                      "openai_completions", "llamacpp_completion", "systemone"):
+        for route in GENERATION + ("systemone",):
             with self.subTest(route=route):
                 self.use(route)
                 gate = self.gate()
@@ -487,7 +532,7 @@ class Streaming(_Case):
 
     def test_stream_content_types(self):
         expected = {"ollama_chat": "application/x-ndjson", "ollama_generate": "application/x-ndjson",
-                    "openai_chat": "text/event-stream"}
+                    "openai_chat": "text/event-stream", "anthropic_messages": "text/event-stream"}
         for route, mimetype in expected.items():
             with self.subTest(route=route):
                 self.use(route)
@@ -530,7 +575,7 @@ class Streaming(_Case):
                 self.assertNotIn("stream", worker.call_args.kwargs)
 
     def test_loop_detection_cuts_the_stream_with_the_family_terminator(self):
-        for route in STREAMING:
+        for route in [r for r in STREAMING if r not in ANTHROPIC]:
             with self.subTest(route=route), \
                     patch.object(llamaman, "_loop_detect_attach", return_value=object()), \
                     patch.object(llamaman, "_loop_detect_feed", return_value=True), \
@@ -554,7 +599,8 @@ class KeptDifferences(_Case):
     def test_stream_upstream_http_error_is_a_200_stream(self):
         # A streaming request whose upstream answers 400 gets a 200 response:
         # Ollama with one error line, the OpenAI routes with the upstream body.
-        for route in STREAMING:
+        # (The Anthropic route keeps the status: AnthropicMessages.)
+        for route in [r for r in STREAMING if r not in ANTHROPIC]:
             with self.subTest(route=route):
                 self.use(route)
                 up = FakeUpstream(status=400, chunks=[b'{"error":{"message":"too long"}}'],
@@ -590,6 +636,107 @@ class KeptDifferences(_Case):
         self.assertTrue(r.get_json()["done"])
         self.ensure.assert_not_called()
         worker.assert_not_called()
+
+
+class AnthropicMessages(_Case):
+    """What only the Anthropic routes do (#201)."""
+
+    def test_answer_comes_back_unchanged(self):
+        for route in ANTHROPIC:
+            with self.subTest(route=route):
+                self.use(route)
+                r, _ = self.post(route)
+                self.assertEqual(r.get_json(), REPLIES[route])
+
+    def test_body_is_forwarded_as_sent(self):
+        body = {"model": "m", "max_tokens": 64, "system": "be brief",
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]},
+                             {"role": "assistant", "content": [
+                                 {"type": "tool_use", "id": "t1", "name": "f", "input": {"a": 1}}]},
+                             {"role": "user", "content": [
+                                 {"type": "tool_result", "tool_use_id": "t1", "content": "2"}]}],
+                "tools": [{"name": "f", "input_schema": {"type": "object"}}],
+                "tool_choice": {"type": "auto"}, "stop_sequences": ["END"],
+                "temperature": 0.3, "metadata": {"user_id": "u"}}
+        for route in ANTHROPIC:
+            with self.subTest(route=route):
+                self.use(route)
+                r, worker = self.post(route, body=body)
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(worker.call_args.kwargs["json"], body)
+
+    def test_thinking_and_token_limits_apply_to_messages_only(self):
+        with patch.object(llamaman, "apply_anthropic_thinking",
+                          side_effect=lambda b, cfg: {**b, "_thinking": True}), \
+                patch.object(llamaman, "apply_anthropic_token_limits",
+                             side_effect=lambda b, cfg: {**b, "_limits": b.get("_thinking")}):
+            for route in ANTHROPIC:
+                with self.subTest(route=route):
+                    self.use(route)
+                    r, worker = self.post(route)
+                    sent = worker.call_args.kwargs["json"]
+                    applies = route == "anthropic_messages"
+                    self.assertEqual(sent.get("_thinking", False), applies)
+                    # Token limits after thinking, as on the proxy port.
+                    self.assertEqual(sent.get("_limits", False), applies)
+
+    def test_answer_logs_its_text_blocks(self):
+        reply = {**MESSAGES_REPLY, "content": [
+            {"type": "thinking", "thinking": "hmm", "signature": "s"},
+            {"type": "text", "text": "a"},
+            {"type": "tool_use", "id": "t1", "name": "f", "input": {}},
+            {"type": "text", "text": "b"}]}
+        self.use("anthropic_messages")
+        self.post("anthropic_messages", upstream=FakeUpstream(payload=reply))
+        self.assertEqual(self.handles[0].response["text"], "ab")
+
+    def test_usage_is_logged_in_openai_names_and_the_rate_uses_output_tokens(self):
+        reply = {**MESSAGES_REPLY, "usage": {"input_tokens": 1, "cache_read_input_tokens": 4,
+                                             "output_tokens": 7}}
+        self.use("anthropic_messages")
+        with patch.object(llamaman, "update_instance_stats") as stats:
+            self.post("anthropic_messages", upstream=FakeUpstream(payload=reply))
+        usage = self.handles[0].response["usage"]
+        self.assertEqual((usage["prompt_tokens"], usage["completion_tokens"]), (5, 7))
+        self.assertGreater(stats.call_args.kwargs["tokens_per_sec"], 0)
+
+    def test_count_tokens_takes_any_model(self):
+        with patch.object(llamaman, "model_decision_type", return_value="yes_no"):
+            self.use("anthropic_count_tokens", embedding_model=True)
+            r, _ = self.post("anthropic_count_tokens")
+        self.assertEqual(r.get_json(), {"input_tokens": 3})
+
+    def test_upstream_error_is_reshaped_with_its_status(self):
+        for route in ANTHROPIC:
+            with self.subTest(route=route):
+                self.use(route)
+                up = FakeUpstream(status=400, payload={"error": {
+                    "code": 400, "message": "too long", "type": "invalid_request_error"}})
+                r, _ = self.post(route, upstream=up)
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.get_json(), {"type": "error", "error": {
+                    "type": "invalid_request_error", "message": "too long"}})
+
+    def test_stream_upstream_http_error_keeps_its_status(self):
+        # Not a 200 stream as on the OpenAI routes: the Anthropic SDK reads the
+        # error from the status before any event.
+        self.use("anthropic_messages")
+        gate = self.gate()
+        up = FakeUpstream(status=400, payload={"error": {"message": "too long"}})
+        r, _ = self.post("anthropic_messages", stream=True, upstream=up)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.mimetype, "application/json")
+        self.assertEqual(self.error_message("anthropic_messages", r), "too long")
+        self.assertTrue(up.closed)
+        self.assertEqual(gate.active, 0)
+        self.assertEqual(self.handles[-1].error[0], 400)
+        proxy.remove_gate(INST)
+
+    def test_stream_is_relayed_as_it_came(self):
+        self.use("anthropic_messages")
+        r, _ = self.post("anthropic_messages", stream=True)
+        self.assertEqual(r.get_data(), b"".join(SSE_MESSAGES))
+        self.assertEqual(self.handles[0].response["text"], "ok")
 
 
 class ChangedByUnifying(_Case):
