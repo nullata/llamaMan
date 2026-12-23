@@ -147,6 +147,8 @@ class AgainstTheModelAPI(unittest.TestCase):
 
     def setUp(self):
         self.text = "Hello from the fake model."
+        self.stop = "end_turn"
+        self.sent = []
         self.calls_tools = True
         self.thinks = True
         self.require_auth = True
@@ -155,7 +157,7 @@ class AgainstTheModelAPI(unittest.TestCase):
                 "started_at": 0, "model_path": "/models/m.gguf", "stats": {}, "config": {}}
 
         def ensure(name, *a, **kw):
-            if name == "m":
+            if name in ("m", "strata/m"):    # the second as Strata's names for a file
                 return inst, None
             return None, llamaman.ModelNotFound(f"model '{name}' not found")
 
@@ -200,9 +202,10 @@ class AgainstTheModelAPI(unittest.TestCase):
         self.check = _load()
 
     def upstream(self, url, *, method="POST", json=None, data=None, headers=None, stream=False):
+        self.sent.append((url, json))
         if url.endswith("/v1/messages/count_tokens"):
             return _Upstream(payload={"input_tokens": 5})
-        content, stop = [{"type": "text", "text": self.text}], "end_turn"
+        content, stop = [{"type": "text", "text": self.text}], self.stop
         last = json["messages"][-1]["content"]
         answering_a_tool = isinstance(last, list) and last[0].get("type") == "tool_result"
         if json.get("tools") and self.calls_tools and not answering_a_tool:
@@ -215,8 +218,8 @@ class AgainstTheModelAPI(unittest.TestCase):
                    "usage": {"input_tokens": 7, "output_tokens": 9}}
         return _Upstream(chunks=_sse(message)) if json.get("stream") else _Upstream(payload=message)
 
-    def rows(self):
-        return {name: status for status, name, _detail in self.check.run(self.base, "m", GOOD)}
+    def rows(self, model="m"):
+        return {name: status for status, name, _detail in self.check.run(self.base, model, GOOD)}
 
     def main(self):
         out = io.StringIO()
@@ -251,6 +254,27 @@ class AgainstTheModelAPI(unittest.TestCase):
         code, out = self.main()
         self.assertEqual(code, 1)
         self.assertIn("FAIL  streamed chat", out)
+
+    def test_the_chat_checks_leave_room_for_a_model_that_thinks_first(self):
+        self.rows()
+        limits = [body["max_tokens"] for url, body in self.sent if url.endswith("/v1/messages")]
+        self.assertTrue(limits)
+        self.assertGreaterEqual(min(limits), 1024)
+
+    def test_a_reply_cut_by_max_tokens_before_any_text_is_info(self):
+        self.text = ""
+        self.stop = "max_tokens"
+        rows = self.rows()
+        for name in ("chat, key in x-api-key", "chat, key as Bearer", "streamed chat"):
+            self.assertEqual(rows[name], "INFO", name)
+
+    def test_a_name_the_list_doesnt_show_is_info_and_the_rest_still_runs(self):
+        # Strata's names for a file (strata/<tag>) reach its instance, but
+        # /v1/models lists the file's own name.
+        rows = self.rows("strata/m")
+        self.assertEqual(rows["models list and lookup"], "INFO")
+        self.assertEqual({n: s for n, s in rows.items() if n != "models list and lookup"},
+                         {n: "PASS" for n in CHECKS[1:]})
 
     def test_the_wrong_key_check_is_info_when_require_auth_is_off(self):
         self.require_auth = False
