@@ -27,6 +27,9 @@ PROXY_SAMPLING_PATHS = frozenset({
     "/chat/completions",
 })
 
+# The Messages API takes only temperature, top_p and top_k (#201).
+ANTHROPIC_SAMPLING_PATHS = frozenset({"/v1/messages"})
+
 
 def parse_proxy_sampling_config(body: dict) -> tuple[dict, str | None]:
     enabled = bool(body.get("proxy_sampling_override_enabled", False))
@@ -102,6 +105,18 @@ def parse_proxy_sampling_config(body: dict) -> tuple[dict, str | None]:
 
 def proxy_sampling_overrides_enabled(config: dict | None) -> bool:
     return bool((config or {}).get("proxy_sampling_override_enabled", False))
+
+
+def apply_anthropic_sampling_overrides(body: dict, config: dict | None) -> dict:
+    """The overrides on a Messages API body: the three sampling fields that
+    API has. No presence or repeat penalty."""
+    if not proxy_sampling_overrides_enabled(config):
+        return body
+    updated = dict(body)
+    updated["temperature"] = float(config.get("proxy_sampling_temperature", DEFAULT_PROXY_SAMPLING_TEMPERATURE))
+    updated["top_k"] = int(config.get("proxy_sampling_top_k", DEFAULT_PROXY_SAMPLING_TOP_K))
+    updated["top_p"] = float(config.get("proxy_sampling_top_p", DEFAULT_PROXY_SAMPLING_TOP_P))
+    return updated
 
 
 def apply_proxy_sampling_overrides(body: dict, config: dict | None) -> dict:

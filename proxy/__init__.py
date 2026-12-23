@@ -19,7 +19,10 @@ from core.loop_detect import (
     feed as _loop_detect_feed,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
-from core.proxy_sampling import PROXY_SAMPLING_PATHS, apply_proxy_sampling_overrides
+from core.proxy_sampling import (
+    ANTHROPIC_SAMPLING_PATHS, PROXY_SAMPLING_PATHS,
+    apply_anthropic_sampling_overrides, apply_proxy_sampling_overrides,
+)
 from core.thinking import THINKING_PATHS, apply_thinking_for_path
 from core.token_limits import TOKEN_LIMITS_PATHS, apply_token_limits_for_path
 from core.request_log import record_request, SSEAccumulator
@@ -395,6 +398,8 @@ def _apply_proxy_sampling_request_overrides(req_data: bytes, path: str, config: 
     updated_body = body
     if path in PROXY_SAMPLING_PATHS:
         updated_body = apply_proxy_sampling_overrides(updated_body, config)
+    elif path in ANTHROPIC_SAMPLING_PATHS:
+        updated_body = apply_anthropic_sampling_overrides(updated_body, config)
     updated_body = apply_thinking_for_path(updated_body, path, config)
     # After the thinking pass on purpose: token_limits reads "did the client
     # choose" off this body, which is safe because thinking only writes

@@ -37,7 +37,7 @@ from core.loop_detect import (
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
 from core.engines import load_timeout_for, upstream_body
-from core.proxy_sampling import apply_proxy_sampling_overrides
+from core.proxy_sampling import apply_anthropic_sampling_overrides, apply_proxy_sampling_overrides
 from core.thinking import apply_anthropic_thinking, apply_openai_thinking, ollama_think_to_openai
 from core.token_limits import (
     apply_anthropic_token_limits, apply_completions_token_limits, apply_openai_chat_token_limits,
@@ -2291,11 +2291,13 @@ _RERANK = _Route(
 
 # --- Anthropic: /v1/messages, /v1/messages/count_tokens ----------------------
 # llama-server and Strata serve the Messages API themselves, so the body goes
-# as sent, with Thinking and token limits on Anthropic's own fields.
+# as sent, with sampling overrides, Thinking and token limits on Anthropic's
+# own fields.
 
 def _anthropic_prepare(body: dict, inst: dict):
     from api.cluster import effective_inference_config
     inference_config = effective_inference_config(inst)
+    body = apply_anthropic_sampling_overrides(body, inference_config)
     body = apply_anthropic_thinking(body, inference_config)
     # After thinking, as on the proxy port: token limits read whether the
     # client turned thinking on.
