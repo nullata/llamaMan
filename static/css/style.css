@@ -446,6 +446,13 @@ header span {
   transform: none;
 }
 
+/* No room above (e.g. near the top of the launch form's scrolling pane, under
+   its top bar): open under the icon instead. Set by boot.js. */
+.info-tip.tip-below::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
 .toggle-row {
   display: inline-flex;
   align-items: center;
