@@ -2007,8 +2007,20 @@ def _openai_group_entry(group: dict) -> dict:
     return entry
 
 
-@bp.route("/v1/models", methods=["GET"])
-def llamaman_v1_models():
+def _with_anthropic_fields(entry: dict) -> dict:
+    """An OpenAI model entry that an Anthropic client can read too (#201):
+    Anthropic's names for the same facts, next to OpenAI's. Each SDK reads its
+    own fields and ignores the rest."""
+    created = entry.get("created") or 0
+    entry["type"] = "model"
+    entry["display_name"] = entry["id"]
+    entry["created_at"] = datetime.fromtimestamp(created, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if entry.get("context_length"):
+        entry["max_input_tokens"] = entry["context_length"]
+    return entry
+
+
+def _v1_model_entries() -> list[dict]:
     from api.cluster_library import advertise_tag, openai_remote_entry, self_tag, tagged
     models = _advertised_library()
     data = [_openai_model_entry(m) for m in models]
@@ -2018,7 +2030,27 @@ def llamaman_v1_models():
     taken = {e["id"].lower() for e in data}
     data.extend(_remote_library_entries(taken, openai_remote_entry))
     data.extend(_cluster_group_entries(taken, _openai_group_entry))
-    return jsonify({"object": "list", "data": data})
+    return [_with_anthropic_fields(e) for e in data]
+
+
+@bp.route("/v1/models", methods=["GET"])
+def llamaman_v1_models():
+    data = _v1_model_entries()
+    # OpenAI's list, with Anthropic's paging fields: it is all one page.
+    return jsonify({"object": "list", "data": data, "has_more": False,
+                    "first_id": data[0]["id"] if data else None,
+                    "last_id": data[-1]["id"] if data else None})
+
+
+@bp.route("/v1/models/<path:model_id>", methods=["GET"])
+def llamaman_v1_model(model_id: str):
+    for entry in _v1_model_entries():
+        if entry["id"] == model_id:
+            return jsonify(entry)
+    # A GET has no path of its own to go by: the Anthropic SDK always sends
+    # anthropic-version.
+    family = "anthropic" if request.headers.get("anthropic-version") else "openai"
+    return jsonify(error_payload(family, f"model '{model_id}' not found", 404)), 404
 
 
 def _extract_completion_text(data) -> str:
