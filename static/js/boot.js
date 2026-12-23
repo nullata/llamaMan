@@ -124,10 +124,11 @@ if (launchNodeSel) launchNodeSel.addEventListener('change', () => {
 const downloadNodeSel = document.getElementById('d-node');
 if (downloadNodeSel) downloadNodeSel.addEventListener('change', refreshDownloadDiskSpace);
 
-// Info-tip clipping fallback: when a centered tooltip would extend past the
-// viewport or a clipping ancestor, switch to anchoring it on the icon's right (or left) edge. The
-// half-width has to match the CSS max-width in style.css - .info-tip::after
-// is 240px (halfMax 120), .info-tip-wide bumps that to 360px (halfMax 180).
+// Info-tip placement: a tooltip opens centered above its icon. When that would
+// cross an edge it is anchored on the icon's right (or left) edge, and when it
+// doesn't fit above it opens below (infoTipPlacement, info_tip_place.js). The
+// width used sideways has to match the CSS max-width in style.css -
+// .info-tip::after is 240px, .info-tip-wide bumps that to 360px.
 //
 // The left bound isn't the viewport edge - it's the right edge of any
 // left-side layout column that visually holds content the tooltip would
@@ -138,32 +139,35 @@ if (downloadNodeSel) downloadNodeSel.addEventListener('change', refreshDownloadD
 // might have shifted between opens - sidebar can collapse, etc).
 function updateInfoTipClipping(tip) {
   const rect = tip.getBoundingClientRect();
-  const center = rect.left + rect.width / 2;
-  const halfMax = tip.classList.contains('info-tip-wide') ? 180 : 120;
-  let leftBound = 0;
+  const width = tip.classList.contains('info-tip-wide') ? 360 : 240;
+  // The tooltip is laid out while hidden, so its height can be read before it
+  // shows; 0 (stay above) when the browser can't tell.
+  const height = parseFloat(getComputedStyle(tip, '::after').height) || 0;
+  const bounds = { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
   const sidebar = document.querySelector('.rail');
   if (sidebar) {
     const sr = sidebar.getBoundingClientRect();
     // Only treat the sidebar as an obstacle when the tip itself is to the
     // right of it - a tip that's inside the sidebar (there shouldn't be any,
     // but be defensive) shouldn't get force-anchored based on its own container.
-    if (sr.right > leftBound && rect.left >= sr.right) leftBound = sr.right;
+    if (sr.right > bounds.left && rect.left >= sr.right) bounds.left = sr.right;
   }
   // Clipping ancestors (e.g. the launcher pane's scrolling body) cut the
   // tooltip at their own edges, not the viewport's, so narrow the bounds to
   // every ancestor that doesn't let overflow show.
-  let rightBound = window.innerWidth;
   for (let el = tip.parentElement; el && el !== document.body; el = el.parentElement) {
     const cs = getComputedStyle(el);
     if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
     const r = el.getBoundingClientRect();
-    if (r.left > leftBound) leftBound = r.left;
-    if (r.right < rightBound) rightBound = r.right;
+    if (r.left > bounds.left) bounds.left = r.left;
+    if (r.right < bounds.right) bounds.right = r.right;
+    if (r.top > bounds.top) bounds.top = r.top;
+    if (r.bottom < bounds.bottom) bounds.bottom = r.bottom;
   }
-  const overflowsRight = center + halfMax > rightBound;
-  const overflowsLeft = center - halfMax < leftBound;
-  tip.classList.toggle('clip-right', overflowsRight);
-  tip.classList.toggle('clip-left', !overflowsRight && overflowsLeft);
+  const place = infoTipPlacement(rect, { width, height }, bounds);
+  tip.classList.toggle('clip-right', place.horizontal === 'right');
+  tip.classList.toggle('clip-left', place.horizontal === 'left');
+  tip.classList.toggle('tip-below', place.below);
 }
 document.addEventListener('mouseover', (e) => {
   const tip = e.target.closest && e.target.closest('.info-tip');
