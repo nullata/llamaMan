@@ -1,3 +1,15 @@
+## [2.6.1] - 2026-12-24
+
+### Added
+- **API keys show when they were last used.** Settings → API keys has a new **Last used** column: Today, Yesterday, "5 days ago" or Never, with the date on hover. A key counts as used wherever it's accepted: the model API, an instance's own port, the management API and the knowledge base MCP endpoint. A wrong key isn't counted. It shows the day, not the time: each key's date is saved at most once a day. #211
+- `GET /api/api-keys` returns each key's `last_used_on` (a UTC date, `YYYY-MM-DD`), or `null` if it was never used. #211
+
+### Notes
+- On MariaDB, migration 5 adds a `last_used_on` column to the `api_keys` table. It runs by itself at startup. JSON storage needs no change.
+- Keys show Never until their first use after the upgrade.
+- In a cluster, nodes still on an older version keep working with the new column, but they don't record uses. A key used only through those nodes keeps its older date.
+
+
 ## [2.6.0] - 2026-12-24
 
 ### Added
