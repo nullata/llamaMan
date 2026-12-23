@@ -193,6 +193,55 @@ class TaggedRoutingTests(_Case):
         self.assertEqual(resp.status_code, 503)
         self.assertIn("could not take", resp.get_json()["error"]["message"])
 
+    def test_errors_on_v1_messages_are_anthropic_shaped(self):
+        # #201: an Anthropic client gets the cluster's refusals in its shape.
+        def refuse(n, m, p, **k):
+            return Mock(status_code=429, headers={}, close=Mock())
+
+        def time_out(n, m, p, **k):
+            import requests
+            raise requests.ReadTimeout("slow")
+
+        for case, online, side_effect, status, kind, text in (
+            ("offline", False, None, 503, "overloaded_error", "node b is offline"),
+            ("refusing", True, refuse, 503, "overloaded_error", "could not take"),
+            ("read timeout", True, time_out, 504, "timeout_error", "did not respond"),
+        ):
+            with self.subTest(case=case):
+                self.nodes = [_peer("b", [_model("/models/same.gguf")], online=online)]
+                with patch("core.cluster.cluster_request",
+                           side_effect=side_effect or self._cluster_request):
+                    _, resp, _ = self.route("same@b", path="/v1/messages")
+                self.assertEqual(resp.status_code, status)
+                body = resp.get_json()
+                self.assertEqual(body["type"], "error")
+                self.assertEqual(body["error"]["type"], kind)
+                self.assertIn(text, body["error"]["message"])
+
+    def test_errors_elsewhere_keep_their_shape(self):
+        self.nodes = [_peer("b", [_model("/models/same.gguf")], online=False)]
+        _, resp, _ = self.route("same@b", path="/api/chat")
+        self.assertIsInstance(resp.get_json()["error"], str)
+        _, resp, _ = self.route("same@b")
+        self.assertEqual(set(resp.get_json()), {"error"})
+
+    def test_forward_carries_the_anthropic_headers(self):
+        self.nodes = [_peer("b", [_model("/models/same.gguf")])]
+        sent = {}
+
+        def capture(n, m, p, **k):
+            sent.update(path=p, headers=k["headers"])
+            return Mock(status_code=200, headers={"Content-Type": "application/json"}, content=b"{}")
+
+        with patch("core.cluster.cluster_request", side_effect=capture):
+            self.route("same@b", path="/v1/messages?beta=true",
+                       headers={"x-api-key": "llm-k", "anthropic-version": "2023-06-01",
+                                "anthropic-beta": "b1"})
+        self.assertEqual(sent["path"], "/v1/messages?beta=true")
+        for name, value in (("x-api-key", "llm-k"), ("anthropic-version", "2023-06-01"),
+                            ("anthropic-beta", "b1")):
+            self.assertEqual(sent["headers"].get(name), value, name)
+
     def test_an_unknown_tag_is_part_of_the_name(self):
         served, resp, body = self.route("me@home")
         self.assertEqual((served, resp, body["model"]), ("me@home", None, "me@home"))
@@ -307,6 +356,8 @@ class SurfaceTests(_Case):
         ("/v1/completions", {"model": "only-b", "prompt": "hi"}),
         ("/v1/embeddings", {"model": "only-b", "input": "hi"}),
         ("/v1/rerank", {"model": "only-b", "query": "q", "documents": ["a"]}),
+        ("/v1/messages", {"model": "only-b", "max_tokens": 64, **CHAT}),
+        ("/v1/messages/count_tokens", {"model": "only-b", **CHAT}),
         ("/api/show", {"model": "only-b"}),
     )
 
