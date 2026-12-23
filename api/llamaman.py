@@ -29,11 +29,13 @@ from core.helpers import (
     request_local_worker,
 )
 from core.loop_detect import (
+    AnthropicStreamTracker as _LoopDetectAnthropicTracker,
     SSETextExtractor as _LoopDetectSSEExtractor,
     attach as _loop_detect_attach,
     detach as _loop_detect_detach,
     feed as _loop_detect_feed,
     make_ollama_terminator as _loop_detect_ollama_terminator,
+    make_anthropic_sse_terminator as _loop_detect_anthropic_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
 from core.engines import load_timeout_for, upstream_body
@@ -2069,6 +2071,9 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
     # proxy/__init__.py's sidecar).
     loop_buf = _loop_detect_attach(inst_id, call.inst.get("config", {}))
     extractor = _LoopDetectSSEExtractor() if loop_buf is not None else None
+    # An Anthropic stream is ended in its own events, so follow its blocks.
+    tracker = (_LoopDetectAnthropicTracker()
+               if loop_buf is not None and call.route.family == "anthropic" else None)
 
     def _relay():
         acc = SSEAccumulator() if handle else None
@@ -2077,16 +2082,19 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
                 if acc is not None and acc.feed(chunk):
                     handle.mark_first_token()
                 yield chunk
-                # Loop detected: send an OpenAI-shaped end and stop relaying;
+                # Loop detected: send the family's end and stop relaying;
                 # the finally closes upstream, which stops llama-server.
                 if loop_buf is not None and extractor is not None and chunk:
                     try:
+                        if tracker is not None:
+                            tracker.feed(chunk)
                         new_text = extractor.extract(chunk)
                         if new_text and _loop_detect_feed(loop_buf, new_text):
                             try:
-                                yield _loop_detect_openai_terminator(model_name)
+                                yield (_loop_detect_anthropic_terminator(tracker) if tracker is not None
+                                       else _loop_detect_openai_terminator(model_name))
                             except Exception as e:
-                                logger.warning("loop_detect: openai terminator emit failed: %s", e)
+                                logger.warning("loop_detect: terminator emit failed: %s", e)
                             break
                     except Exception as e:
                         logger.warning("loop_detect: fork in %s failed: %s", call.route.endpoint, e)

@@ -475,6 +475,15 @@ class SSETextExtractor:
                 text = c0.get("text")  # legacy /v1/completions
                 if isinstance(text, str) and text:
                     out_parts.append(text)
+            elif obj.get("type") == "content_block_delta":
+                # Anthropic Messages: text and thinking deltas; tool input
+                # and signatures aren't text the model could loop in.
+                delta = obj.get("delta")
+                if isinstance(delta, dict):
+                    for key in ("text", "thinking"):
+                        v = delta.get(key)
+                        if isinstance(v, str) and v:
+                            out_parts.append(v)
             else:
                 # llama.cpp native /completion: top-level content
                 c = obj.get("content")
@@ -517,6 +526,87 @@ def make_openai_sse_terminator(model_name: str = "") -> bytes:
         f"data: {json.dumps(delta_obj)}\n\n"
         "data: [DONE]\n\n"
     ).encode("utf-8")
+
+
+class AnthropicStreamTracker:
+    """Follows an Anthropic Messages SSE stream as it is relayed: which
+    content block is open and the output count so far, so a loop cut can end
+    the stream the way the client expects (make_anthropic_sse_terminator).
+    Line-buffered like SSETextExtractor."""
+
+    __slots__ = ("_buf", "open_index", "open_type", "next_index", "output_tokens")
+
+    def __init__(self):
+        self._buf = b""
+        self.open_index: int | None = None
+        self.open_type: str | None = None
+        self.next_index = 0
+        self.output_tokens = 0
+
+    def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+        self._buf += chunk
+        while b"\n" in self._buf:
+            line, self._buf = self._buf.split(b"\n", 1)
+            line = line.rstrip(b"\r").strip()
+            if not line.startswith(b"data:"):
+                continue
+            try:
+                obj = json.loads(line[5:].strip())
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if isinstance(obj, dict):
+                self._event(obj)
+
+    def _event(self, obj: dict) -> None:
+        kind = obj.get("type")
+        index = obj.get("index")
+        if kind == "content_block_start" and isinstance(index, int):
+            block = obj.get("content_block")
+            self.open_index = index
+            self.open_type = block.get("type") if isinstance(block, dict) else None
+            self.next_index = max(self.next_index, index + 1)
+        elif kind == "content_block_stop" and index == self.open_index:
+            self.open_index = None
+            self.open_type = None
+        elif kind in ("message_start", "message_delta"):
+            usage = obj.get("usage")
+            if kind == "message_start":
+                message = obj.get("message")
+                usage = message.get("usage") if isinstance(message, dict) else None
+            if isinstance(usage, dict) and isinstance(usage.get("output_tokens"), int):
+                self.output_tokens = usage["output_tokens"]
+
+
+def _anthropic_event(data: dict) -> str:
+    return f"event: {data['type']}\ndata: {json.dumps(data)}\n\n"
+
+
+def make_anthropic_sse_terminator(tracker: AnthropicStreamTracker) -> bytes:
+    """The end of an Anthropic Messages stream cut for a loop: the open block
+    closed (the notice goes in it when it is text, else in a new text block),
+    then message_delta with end_turn and message_stop."""
+    def text_delta(index):
+        return {"type": "content_block_delta", "index": index,
+                "delta": {"type": "text_delta", "text": LOOP_TERMINATION_MESSAGE}}
+
+    events = []
+    index = tracker.open_index
+    if index is not None and tracker.open_type == "text":
+        events += [text_delta(index), {"type": "content_block_stop", "index": index}]
+    else:
+        if index is not None:
+            events.append({"type": "content_block_stop", "index": index})
+        index = tracker.next_index
+        events += [{"type": "content_block_start", "index": index,
+                    "content_block": {"type": "text", "text": ""}},
+                   text_delta(index), {"type": "content_block_stop", "index": index}]
+    events += [{"type": "message_delta",
+                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "usage": {"output_tokens": tracker.output_tokens}},
+               {"type": "message_stop"}]
+    return "".join(_anthropic_event(e) for e in events).encode("utf-8")
 
 
 def make_ollama_terminator(model_name: str = "", mode: str = "chat") -> str:

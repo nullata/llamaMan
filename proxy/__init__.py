@@ -13,10 +13,12 @@ from config import logger
 from core import runtime_settings as rs
 from core.helpers import iter_response_chunks, model_name_from_path, request_local_worker
 from core.loop_detect import (
+    AnthropicStreamTracker as _LoopDetectAnthropicTracker,
     SSETextExtractor as _LoopDetectSSEExtractor,
     attach as _loop_detect_attach,
     detach as _loop_detect_detach,
     feed as _loop_detect_feed,
+    make_anthropic_sse_terminator as _loop_detect_anthropic_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
 from core.proxy_sampling import (
@@ -696,6 +698,7 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
             loop_buf = None
             loop_extractor = None
             loop_client_is_openai = False
+            loop_tracker = None
             if is_sse:
                 inst_config = effective_inst.get("config", {}) if effective_inst else {}
                 loop_buf = _loop_detect_attach(effective_id, inst_config)
@@ -709,6 +712,10 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                         "/v1/chat/completions" in _p
                         or "/v1/completions" in _p
                     )
+                    # An Anthropic stream is ended in its own events, so
+                    # follow its blocks (#201).
+                    if _p == "/v1/messages":
+                        loop_tracker = _LoopDetectAnthropicTracker()
 
             def _relay_and_close():
                 acc = SSEAccumulator() if (handle and is_sse) else None
@@ -733,11 +740,20 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                         # can never break the stream.
                         if loop_buf is not None and loop_extractor is not None and chunk:
                             try:
+                                if loop_tracker is not None:
+                                    loop_tracker.feed(chunk)
                                 new_text = loop_extractor.extract(chunk)
                                 if new_text and _loop_detect_feed(loop_buf, new_text):
                                     # Detected. Synthesize terminator and stop
                                     # relaying.
-                                    if loop_client_is_openai:
+                                    if loop_tracker is not None:
+                                        try:
+                                            yield _loop_detect_anthropic_terminator(loop_tracker)
+                                        except Exception as e:
+                                            logger.warning(
+                                                "loop_detect: anthropic terminator emit failed: %s", e,
+                                            )
+                                    elif loop_client_is_openai:
                                         try:
                                             model_name_hint = (
                                                 effective_inst.get("model_name", "")
