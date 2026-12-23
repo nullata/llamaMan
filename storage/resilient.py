@@ -431,6 +431,8 @@ class ResilientBackend(StorageBackend):
             primary.save_api_key(rec["entry"])
         elif op == "apikey.delete":
             primary.delete_api_key(rec["id"])
+        elif op == "apikey.touch":
+            primary.touch_api_key(rec["id"], rec["day"])
         elif op == "settings.merge":
             primary.merge_settings(rec["patch"])
         elif op == "settings.list_edit":
@@ -803,6 +805,16 @@ class ResilientBackend(StorageBackend):
             self._journal.append({"op": "apikey.delete", "id": key_id})
         self._mirror_call("delete_api_key", key_id)
 
+    def touch_api_key(self, key_id: str, day: str) -> None:
+        if not self._enabled:
+            return self._primary.touch_api_key(key_id, day)
+        try:
+            self._primary_call("touch_api_key", key_id, day)
+        except _PrimaryDown:
+            # Safe to replay at any time: it only ever moves the date forward.
+            self._journal.append({"op": "apikey.touch", "id": key_id, "day": day})
+        self._mirror_call("touch_api_key", key_id, day)
+
     def verify_api_key(self, raw_key: str) -> bool:
         return self._read("verify_api_key", raw_key)
 
@@ -1014,3 +1026,6 @@ class ResilientBackend(StorageBackend):
 
     def apply_migration_003_node_scoped_state(self) -> None:
         return self._primary.apply_migration_003_node_scoped_state()
+
+    def apply_migration_005_api_key_last_used(self) -> None:
+        return self._primary.apply_migration_005_api_key_last_used()

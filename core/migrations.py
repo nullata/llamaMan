@@ -22,7 +22,7 @@ import logging
 logger = logging.getLogger("llamaman")
 
 
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 
 
 def _migrate_001_timestamps(storage) -> None:
@@ -56,11 +56,17 @@ def _migrate_004_adopt_model_files(storage) -> None:
                     adopted)
 
 
+def _migrate_005_api_key_last_used(storage) -> None:
+    """Add api_keys.last_used_on (fixed-schema backends), #211."""
+    storage.apply_migration_005_api_key_last_used()
+
+
 MIGRATIONS = {
     1: _migrate_001_timestamps,
     2: _migrate_002_request_metrics,
     3: _migrate_003_node_scoped_state,
     4: _migrate_004_adopt_model_files,
+    5: _migrate_005_api_key_last_used,
 }
 
 
