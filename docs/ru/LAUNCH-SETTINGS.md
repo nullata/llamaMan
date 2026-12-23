@@ -150,7 +150,7 @@
 **Output loop detection (жёсткий, постфактум).** Когда DRY не хватает — модель всё равно застревает в устойчивом аттракторе — прокси llamaman следит за видимым текстом ответа ассистента (content + reasoning), пока он стримится клиенту. С каждым циклом сканирования (по умолчанию: инлайн каждые 64 чанка, плюс фоновый воркер-запасной на 10 с) последние `min_chunk_chars` буфера проверяются на повторение. Если они встречаются ≥ `min_repetitions` раз, ход завершается:
 
 - **Исходящее соединение к llama-server закрывается** — stop-on-client-disconnect у llama-server останавливает генерацию, освобождая модель следующему запросу.
-- **В поток клиента инжектируется синтетический терминатор** — OpenAI-клиенты видят финальный delta с `finish_reason=stop` и содержимым `[llamaman: output loop detected, ending turn]`; Ollama-клиенты видят `done_reason: "loop_detected"` на строке `done: true`.
+- **В поток клиента инжектируется синтетический терминатор** — OpenAI-клиенты видят финальный delta с `finish_reason=stop` и содержимым `[llamaman: output loop detected, ending turn]`; Ollama-клиенты видят `done_reason: "loop_detected"` на строке `done: true`; Anthropic-клиенты (`/v1/messages`) получают то же уведомление в текстовом блоке, затем `message_delta` со `stop_reason: "end_turn"` и `message_stop`.
 
 *Output Loop Detection* (на стороне прокси; обновляется из пресета живо — следующий запрос подхватит новые пороги):
 
@@ -163,7 +163,7 @@
 | Fallback scan (seconds) | `10` | Фоновый воркер для стримов, которые выдают токены слишком медленно, чтобы попасть на инлайн-порог |
 
 **Где следит:**
-- **Compat-маршруты на `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`) — всегда, когда переключатель включён для пресета целевого инстанса.
+- **Compat-маршруты на `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`; Anthropic `/v1/messages`) — всегда, когда переключатель включён для пресета целевого инстанса.
 - **Порты инстансов (`8000-8020`)** — только когда sidecar-прокси для этого инстанса уже есть (т.е. также включены Idle Timeout, Max Concurrent или Proxy Sampling Overrides). Loop detection сам по себе sidecar-прокси не порождает — включите один из других трёх, чтобы следить и за прямыми попаданиями.
 
 **Настройка:**

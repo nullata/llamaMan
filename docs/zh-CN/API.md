@@ -2,11 +2,11 @@
 
 > **注意：** 本文为译文，可能落后于[英文版](../en/API.md)；以英文版为准。
 
-所有 endpoint 均接收 / 返回 JSON。管理类 endpoint 需要 session cookie（浏览器登录）或 `Authorization: Bearer <key>`。当开启 `require_auth` 时（默认开启），模型服务类 endpoint 同样需要 bearer token。认证详情参见：[认证](CONFIGURATION.md#authentication-detail)。
+所有 endpoint 均接收 / 返回 JSON。管理类 endpoint 需要 session cookie（浏览器登录）或 `Authorization: Bearer <key>`。当开启 `require_auth` 时（默认开启），模型服务类 endpoint 同样需要 API key：`Authorization: Bearer <key>`，或 Anthropic 客户端发送的 `x-api-key: <key>`。认证详情参见：[认证](CONFIGURATION.md#authentication-detail)。
 
 ## 目录
 
-- [认证与密钥](#认证与密钥) · [实例](#实例) · [下载、模型、预设](#下载模型预设) · [推理路由上的模型错误](#model-errors-on-inference-routes) · [设置、系统、请求日志](#设置系统请求日志) · [Ollama 与 OpenAI 兼容](#ollama-与-openai-兼容)
+- [认证与密钥](#认证与密钥) · [实例](#实例) · [下载、模型、预设](#下载模型预设) · [推理路由上的模型错误](#model-errors-on-inference-routes) · [设置、系统、请求日志](#设置系统请求日志) · [Ollama、OpenAI 与 Anthropic 兼容](#ollama--openai-compat)
 
 ## 认证与密钥
 
@@ -70,7 +70,7 @@
 <a id="model-errors-on-inference-routes"></a>
 ## 推理路由上的模型错误
 
-当模型无法提供服务时，Ollama 路由返回 `{"error": "<message>"}`，OpenAI 路由返回 `{"error": {"message": "<message>", "code": "<code>"}}`。
+当模型无法提供服务时，Ollama 路由返回 `{"error": "<message>"}`，OpenAI 路由返回 `{"error": {"message": "<message>", "code": "<code>"}}`。Anthropic 路由返回 `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}`，type 取决于状态码：`invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503)、`timeout_error` (504)。
 
 | 状态码 | 错误码 | 含义 |
 |---|---|---|
@@ -82,7 +82,7 @@
 | `503` | `wake_timeout` | 模型未能及时变为 healthy |
 | `503` | `model_limit` | 已达到 **Max models loaded at once** (Settings → Node & limits)，且没有可逐出的模型 |
 
-仅仅是未知的模型会返回 `model '<name>' not found`，在 Ollama 路由上为 `500`，在 OpenAI 路由上为 `503`，不带错误码。转发的请求在对等节点上超时会返回 `504`。已启动或已在加载、但始终未就绪的模型会返回不带错误码的 `500`，且该请求不会尝试其他成员。当模型本身拒绝请求时（例如 prompt 超出其上下文长度），每个路由都会原样返回模型的状态码和消息。
+仅仅是未知的模型会返回 `model '<name>' not found`，在 Ollama 路由上为 `500`，在 OpenAI 路由上为 `503`，在 Anthropic 路由上为 `404`（`not_found_error`），不带错误码。转发的请求在对等节点上超时会返回 `504`。已启动或已在加载、但始终未就绪的模型会返回不带错误码的 `500`，且该请求不会尝试其他成员。当模型本身拒绝请求时（例如 prompt 超出其上下文长度），每个路由都会原样返回模型的状态码和消息。
 
 ## 设置、系统、请求日志
 
@@ -96,10 +96,13 @@
 | `GET` | `/api/request-log/conversations/<id>` | 单个对话的所有记录轮次，按时间从旧到新排列 |
 | `GET` | `/api/request-log/stats` | 聚合指标（token 数、平均/峰值 token/s、TTFT、延迟、错误、流式请求数）。可选 `inst_id` + `window_hours` |
 
-## Ollama 与 OpenAI 兼容
+<a id="ollama--openai-compat"></a>
+## Ollama、OpenAI 与 Anthropic 兼容
 
 Ollama：`/api/tags`、`/api/version`、`/api/show`、`/api/ps`、`/api/chat`、`/api/generate`（chat/generate 会自动按需启动）。
 OpenAI：`/v1/models`、`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`（chat 会自动按需启动）。在集群中，`/v1/embeddings` 与其他推理路由一样在节点间路由。
+Anthropic：`/v1/messages`（自动按需启动）和 `/v1/messages/count_tokens`，与 OpenAI 路由一样按 `model` 路由，集群中亦然。key 可以放在 `x-api-key` 中。采样覆盖只设置 `temperature`、`top_p` 和 `top_k`；Thinking 和 token 上限的作用与实例端口上相同。Anthropic 客户端遵循 OpenAI API 的逐出开关。
+`/v1/models` 同时带有 OpenAI 的字段和 Anthropic 的字段 (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`)，因此两种 SDK 读取的是同一个列表。`/v1/models/<id>` 返回单个模型。
 Rerank：`/v1/rerank`（也可用 `/rerank`、`/v1/reranking`），与 `/v1/embeddings` 一样按 `model` 路由并自动启动。实例必须以 `--reranking` 运行 llama-server（例如在 Extra Args 中加入 `--reranking`）；否则会返回 llama-server 自身的 501 错误。
 决策模型：`/v1/systemone`（自动启动）- 参见[决策模型](MODELS.md#decision-models)。
 知识库：`/api/kb/*`（仅限管理员）及 MCP endpoint `/mcp/knowledge` - 参见[知识库与 MCP](KNOWLEDGE-BASE.md)。集群节点间 endpoint 使用 `X-Cluster-Secret` - 参见[集群](CLUSTERING.md)。

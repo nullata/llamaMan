@@ -1,10 +1,10 @@
 # REST API
 
-All endpoints return / accept JSON. Management endpoints need a session cookie (browser login) or `Authorization: Bearer <key>`. Model-serving endpoints also require a bearer when `require_auth` is on (default). Auth details: [Authentication](CONFIGURATION.md#authentication-detail).
+All endpoints return / accept JSON. Management endpoints need a session cookie (browser login) or `Authorization: Bearer <key>`. Model-serving endpoints also require an API key when `require_auth` is on (default): `Authorization: Bearer <key>`, or `x-api-key: <key>` as Anthropic clients send it. Auth details: [Authentication](CONFIGURATION.md#authentication-detail).
 
 ## Contents
 
-- [Auth & keys](#auth--keys) · [Instances](#instances) · [Downloads, Models, Presets](#downloads-models-presets) · [Model errors on inference routes](#model-errors-on-inference-routes) · [Settings, System, Request log](#settings-system-request-log) · [Ollama & OpenAI compat](#ollama--openai-compat)
+- [Auth & keys](#auth--keys) · [Instances](#instances) · [Downloads, Models, Presets](#downloads-models-presets) · [Model errors on inference routes](#model-errors-on-inference-routes) · [Settings, System, Request log](#settings-system-request-log) · [Ollama, OpenAI & Anthropic compat](#ollama--openai-compat)
 
 ## Auth & keys
 
@@ -67,7 +67,7 @@ Instances and presets take an optional `engine` (`llamacpp` default, or `strata`
 
 ## Model errors on inference routes
 
-When a model can't be served, the Ollama routes return `{"error": "<message>"}` and the OpenAI routes return `{"error": {"message": "<message>", "code": "<code>"}}`.
+When a model can't be served, the Ollama routes return `{"error": "<message>"}` and the OpenAI routes return `{"error": {"message": "<message>", "code": "<code>"}}`. The Anthropic routes return `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}`, with the type from the status: `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503) and `timeout_error` (504).
 
 | Status | Code | Meaning |
 |---|---|---|
@@ -79,7 +79,7 @@ When a model can't be served, the Ollama routes return `{"error": "<message>"}` 
 | `503` | `wake_timeout` | The model didn't become healthy in time |
 | `503` | `model_limit` | The model limit is reached and nothing can be evicted |
 
-A model that simply isn't known returns `model '<name>' not found`, as `500` on Ollama routes and `503` on OpenAI routes, with no code. A forwarded request that times out on a peer returns `504`. A model that was launched or was already loading but never becomes ready returns `500`, with no code, and the request doesn't try another member. When the model itself refuses a request, for example with a prompt longer than its context, every route passes the model's status and message on.
+A model that simply isn't known returns `model '<name>' not found`, as `500` on Ollama routes, `503` on OpenAI routes and `404` (`not_found_error`) on Anthropic routes, with no code. A forwarded request that times out on a peer returns `504`. A model that was launched or was already loading but never becomes ready returns `500`, with no code, and the request doesn't try another member. When the model itself refuses a request, for example with a prompt longer than its context, every route passes the model's status and message on.
 
 ## Settings, System, Request log
 
@@ -93,10 +93,13 @@ A model that simply isn't known returns `model '<name>' not found`, as `500` on 
 | `GET` | `/api/request-log/conversations/<id>` | All recorded turns for one conversation, oldest first |
 | `GET` | `/api/request-log/stats` | Aggregate metrics (tokens, avg/peak tokens/s, TTFT, latency, errors, streamed counts). Optional `inst_id` + `window_hours` |
 
-## Ollama & OpenAI compat
+<a id="ollama--openai-compat"></a>
+## Ollama, OpenAI & Anthropic compat
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate auto-start).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat auto-starts). In a cluster, `/v1/embeddings` routes across nodes like the other inference routes.
+Anthropic: `/v1/messages` (auto-starts) and `/v1/messages/count_tokens`, routed by `model` like the OpenAI routes, across a cluster too. The key can come in `x-api-key`. Sampling overrides set only `temperature`, `top_p` and `top_k`; Thinking and token limits apply as on the instance port. Anthropic clients follow the OpenAI API's eviction toggle.
+`/v1/models` carries OpenAI's fields and Anthropic's (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), so both SDKs read the same list. `/v1/models/<id>` returns one model.
 Rerank: `/v1/rerank` (also `/rerank`, `/v1/reranking`), routed by `model` like `/v1/embeddings` and auto-started. The instance must run llama-server with `--reranking` (e.g. Extra Args `--reranking`); otherwise llama-server's own 501 error is returned.
 Decision models: `/v1/systemone` (auto-starts) - see [Decision Models](MODELS.md#decision-models).
 Knowledge base: `/api/kb/*` (admin-only) and the MCP endpoint `/mcp/knowledge` - see [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Cluster node-to-node endpoints use `X-Cluster-Secret` - see [Clustering](CLUSTERING.md).

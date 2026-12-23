@@ -65,13 +65,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | Първо управляваните от Ollama (LRU), след това стартираните от администратор | - |
 | **Ollama API** | Управляваните от Ollama (LRU) | Стартираните от администратор *(по подразбиране)* |
-| **OpenAI API** | Нищо *(по подразбиране; връща 503, когато е пълно)* | Всичко *(по подразбиране)* |
+| **OpenAI / Anthropic API** | Нищо *(по подразбиране; връща 503, когато е пълно)* | Всичко *(по подразбиране)* |
 
 Три превключвателя в **Settings → App Settings** смекчават тези стойности по подразбиране:
 
 - **Enforce the model limit for admin UI launches** - безшумно LRU изместване преди стартиране (първо управляваните от Ollama). Изключено по подразбиране → UI първо пита.
 - **Allow Ollama API to evict admin-launched models** - резервен вариант, когато няма налични модели, управлявани от Ollama. Изключено по подразбиране.
-- **Allow OpenAI API to evict admin-launched models** - дава на OpenAI API същото LRU изместване като на Ollama. Изключено по подразбиране.
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - дава и на двата API същото LRU изместване като на Ollama. Изключено по подразбиране.
 
 Други подробности:
 

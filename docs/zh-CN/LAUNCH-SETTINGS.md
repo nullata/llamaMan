@@ -148,7 +148,7 @@
 **输出循环检测（硬性控制，事后检测）**。当 DRY 不足以解决问题 —— 模型仍然陷入稳定的吸引子时 —— llamaman 的 proxy 会在流式传输给客户端时监控助手的可见输出文本（正文 + 思考过程）。在每个扫描周期（默认：每 64 个 chunk 内联扫描一次，辅以 10 秒 worker 回退机制），系统会检查缓冲区最后 `min_chunk_chars` 个字符是否存在重复。如果出现次数 ≥ `min_repetitions`，则终止当前轮次：
 
 - **关闭与 llama-server 的上游连接** —— llama-server 的客户端断开即停机制会终止生成，为下一个请求释放模型。
-- **向客户端流中注入人工合成的终止符** —— OpenAI 客户端会收到最后一个带有 `finish_reason=stop` 且内容为 `[llamaman: output loop detected, ending turn]` 的增量 delta；Ollama 客户端会在 `done: true` 行收到 `done_reason: "loop_detected"`。
+- **向客户端流中注入人工合成的终止符** —— OpenAI 客户端会收到最后一个带有 `finish_reason=stop` 且内容为 `[llamaman: output loop detected, ending turn]` 的增量 delta；Ollama 客户端会在 `done: true` 行收到 `done_reason: "loop_detected"`；Anthropic 客户端（`/v1/messages`）会在一个文本块中收到同样的提示，随后是带 `stop_reason: "end_turn"` 的 `message_delta` 和 `message_stop`。
 
 *输出循环检测*（Proxy 侧；从预设实时更新 —— 下一个请求即可应用新阈值）：
 
@@ -161,7 +161,7 @@
 | Fallback scan (seconds) | `10` | 针对 token 生成过慢而未达到内联阈值的流的后台 worker 扫描间隔 |
 
 **监控范围：**
-- **`:42069` 上的兼容路由**（Ollama `/api/chat`, `/api/generate`；OpenAI `/v1/chat/completions`, `/v1/completions`）—— 只要目标实例预设开启了该开关，始终进行监控。
+- **`:42069` 上的兼容路由**（Ollama `/api/chat`, `/api/generate`；OpenAI `/v1/chat/completions`, `/v1/completions`；Anthropic `/v1/messages`）—— 只要目标实例预设开启了该开关，始终进行监控。
 - **每实例端口（`8000-8020`）** —— 仅当该实例已存在 sidecar proxy 时有效（即 Idle Timeout、Max Concurrent 或 Proxy Sampling Overrides 也处于开启状态）。循环检测本身不会派生 sidecar proxy —— 需同时开启其余三项之一才能对直接请求进行监控。
 
 **参数调优：**

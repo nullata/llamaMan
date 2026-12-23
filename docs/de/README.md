@@ -5,7 +5,7 @@
 <h3 align="center">Ein Endpunkt für alle Ihre lokalen Modelle.</h3>
 
 <p align="center">
-  Startet <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>- und <a href="STRATA.md">Strata</a>-Container auf einem Rechner oder einem ganzen Cluster, legt sie schlafen, weckt und verdrängt sie,<br>hinter einer einzigen Ollama- und OpenAI-kompatiblen API, gesteuert über ein Browser-UI.
+  Startet <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>- und <a href="STRATA.md">Strata</a>-Container auf einem Rechner oder einem ganzen Cluster, legt sie schlafen, weckt und verdrängt sie,<br>hinter einer einzigen Ollama-, OpenAI- und Anthropic-kompatiblen API, gesteuert über ein Browser-UI.
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ ein Ablauf für NVIDIA, AMD (ROCm), Intel Arc, CPU; Hersteller wird automatisch 
 </td>
 <td width="50%" valign="top">
 
-**🔌 Ollama + OpenAI Proxy auf `:42069`**<br>
+**🔌 Ollama, OpenAI + Anthropic Proxy auf `:42069`**<br>
 Open WebUI lässt sich direkt anbinden; Modelle starten bei Bedarf automatisch und werden per LRU verdrängt, sobald **Max models loaded at once** (Settings → Node & limits) erreicht ist
 
 </td>
@@ -181,7 +181,7 @@ Modell-Limit, Timeouts, GPU-Typ und -Geräte, Standard-Images und Strata-Optione
 1. **Modell besorgen.** Entweder eine `.gguf` in Ihr Modellverzeichnis legen, oder das UI öffnen, ein HuggingFace-Repository unter **Models → Download** wählen und llamaMan es ziehen lassen.
 2. **Starten.** Auf dem Dashboard **Launch** klicken, das Modell in der Bibliothek wählen und starten. llamaMan spawnt einen llama-server-Container, und die Instanz erscheint mit einem Status-Badge. Die Defaults (4096 ctx, automatische GPU-Layer) funktionieren für die meisten Modelle; **Save Preset** merkt sich Ihre Einstellungen. Jedes Launch-Feld ist in [Launch settings](LAUNCH-SETTINGS.md) dokumentiert.
 3. **API-Key anlegen.** Unter **API Keys** einen anlegen (`llm-xxxxxxxxxx`). Modell-Endpoints verlangen standardmäßig ein Bearer-Token.
-4. **Client darauf zeigen.** Jeder OpenAI- oder Ollama-Client funktioniert gegen `:42069`. Für Open WebUI:
+4. **Client darauf zeigen.** Jeder OpenAI-, Ollama- oder Anthropic-Client funktioniert gegen `:42069` (das Anthropic-SDK sendet an `/v1/messages`). Für Open WebUI:
 
 ```yaml
 open-webui:
@@ -193,7 +193,7 @@ open-webui:
 
 Open WebUI listet Ihre Modelle über `/api/tags` (nach GGUF-Dateinamen-Stem, sofern Sie keinen **Display Name** setzen); die Auswahl startet es automatisch, wartet bis healthy und proxyt dann. Setzen Sie pro Modell einen **Display Name**, um einen freundlichen Namen statt des rohen Quant-Dateinamens zu zeigen.
 
-> **Cap-Hinweis:** Das Modell-Limit ist standardmäßig 1 (**Settings → Node & limits**). Mit gesetztem Cap verdrängt die Ollama-Verbindung bei vollen Slots das LRU-Modell, die OpenAI-Verbindung (`OPENAI_API_BASE_URLS`) liefert jedoch standardmäßig **503** - wählen Sie einen der beiden Wege oder erhöhen Sie das Cap. Regeln: [Modell-Eviction](MODELS.md#model-eviction).
+> **Cap-Hinweis:** Das Modell-Limit ist standardmäßig 1 (**Settings → Node & limits**). Mit gesetztem Cap verdrängt die Ollama-Verbindung bei vollen Slots das LRU-Modell, die OpenAI-Verbindung (`OPENAI_API_BASE_URLS`) liefert jedoch, wie ein Anthropic-Client, standardmäßig **503** - wählen Sie einen der beiden Wege oder erhöhen Sie das Cap. Regeln: [Modell-Eviction](MODELS.md#model-eviction).
 
 Wenn etwas schiefgeht, deckt [Fehlerbehebung](#-fehlerbehebung) unten die häufigsten Erststart-Fehler ab.
 
@@ -278,7 +278,7 @@ Wie es im Detail funktioniert - Request-Flow, Queue-bewusstes Dispatching, Fehle
 | GPU-Stats nicht verfügbar | NVIDIA: den Block `deploy.resources.reservations` einkommentieren. AMD/Intel: sicherstellen, dass `/sys/class/drm:ro` gemountet ist. Intel Arc zeigt VRAM als n/a: zusätzlich `/dev/dri` als Gerät an den llamaMan-Container übergeben (`devices:`, nicht als Volume) und für Karten der A-Serie oder Kernel vor 6.18 die Capability `PERFMON` hinzufügen |
 | Modell erscheint nicht in OpenWebUI | Sicherstellen, dass `OLLAMA_BASE_URL=http://llamaman:42069`. Prüfen, ob `/api/tags` Modelle liefert |
 | OpenWebUI bekommt 401 | `require_auth` ist aktiv (Standard). API-Key anlegen und `OPENAI_API_KEYS` in OpenWebUI setzen |
-| OpenAI-Client bekommt 503, wenn Modelle voll sind | **Max models loaded at once**-Cap erreicht und die OpenAI-API kann standardmäßig nicht verdrängen. Cap erhöhen oder Eviction-Umschalter aktivieren: [Modell-Eviction](MODELS.md#model-eviction) |
+| OpenAI- oder Anthropic-Client bekommt 503, wenn Modelle voll sind | **Max models loaded at once**-Cap erreicht und die OpenAI- und Anthropic-API können standardmäßig nicht verdrängen. Cap erhöhen oder Eviction-Umschalter aktivieren: [Modell-Eviction](MODELS.md#model-eviction) |
 | Portkonflikt | Das Formular schlägt automatisch einen freien Port vor; bei Bedarf anpassen |
 
 Vollständige Tabelle: [Troubleshooting](TROUBLESHOOTING.md).

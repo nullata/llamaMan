@@ -29,7 +29,7 @@
 | 端口冲突 | 表单会自动建议未使用的端口；如有需要可手动调整 |
 | 模型未在 OpenWebUI 中显示 | 确保 `OLLAMA_BASE_URL=http://llamaman:42069`。检查 `/api/tags` 是否能返回模型 |
 | OpenWebUI 收到 401 | `require_auth` 处于开启状态（默认）。创建一个 API key 并在 OpenWebUI 中设置 `OPENAI_API_KEYS` |
-| 模型满载时 OpenAI 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 默认不执行逐出。提高上限或启用逐出开关：[Model Eviction](MODELS.md#model-eviction) |
+| 模型满载时 OpenAI 或 Anthropic 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 和 Anthropic API 默认不执行逐出。提高上限或启用逐出开关：[Model Eviction](MODELS.md#model-eviction) |
 | 停止后容器未被清理 | llamaMan 在停止时会删除容器。若崩溃后残留孤儿容器：执行 `docker ps --filter name=llamaman-`，或重启 llamaMan（启动时会自动执行孤儿容器认领机制） |
 | 客户端（Hermes / OpenWebUI 等）报告模型训练的 context 窗口而非预设上限 | 升级到 1.1.2+。`/api/ps` 现已包含设置为实例启动时运行时 ctx 的 `context_length`，并且 `/api/show` 的 `model_info["<arch>.context_length"]` 会被实际有效上限覆盖 |
 | 客户端查询队列分组名称时获取到自身默认 ctx（例如 128k）而非实际部署的 ctx | `/api/show` 和 `/v1/models` 现在可以在任何集群节点上对队列分组进行响应 —— 即使本地没有该成员 —— 使用来自共享状态的对等节点运行时 ctx。多成员分组报告所有活跃成员中的最小值，确保宣告的值对任何调度目标都是安全的。参见 [Clustering](CLUSTERING.md) |

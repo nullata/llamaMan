@@ -385,11 +385,11 @@
               </div>
               <div class="set-row">
                 <div class="set-text">
-                  <label for="s-allow-openai-override-admin">Allow the OpenAI API to evict admin-launched models</label>
-                  <p class="set-help">Off: the OpenAI API only loads a model when a slot is free, otherwise 503. On: it may evict the least recently used models (Ollama-managed first, then admin-launched).</p>
+                  <label for="s-allow-openai-override-admin">Allow the OpenAI and Anthropic APIs to evict admin-launched models</label>
+                  <p class="set-help">Off: the OpenAI and Anthropic APIs only load a model when a slot is free, otherwise 503. On: they may evict the least recently used models (Ollama-managed first, then admin-launched).</p>
                 </div>
                 <div class="set-control">
-                  <label class="toggle-switch" for="s-allow-openai-override-admin" aria-label="Allow OpenAI API to evict admin-launched models">
+                  <label class="toggle-switch" for="s-allow-openai-override-admin" aria-label="Allow the OpenAI and Anthropic APIs to evict admin-launched models">
                     <input id="s-allow-openai-override-admin" type="checkbox" />
                     <span class="toggle-slider"></span>
                   </label>

@@ -20,7 +20,7 @@ Requests for a model that isn't running start or wake it on demand, and when you
 - 📚 **Model library + downloader** - scans `/models` for GGUF, pulls from HuggingFace with speed limits, resume, auto-retry, and republish detection with atomic re-pull
 - 🚀 **One-click launch + presets** - per-model launch settings with live updates for the fields that don't need a relaunch (idle-timeout, gates, sampling overrides)
 - 📈 **Instance management** - stop / restart / logs / stats; per-GPU VRAM, container CPU% + RAM, and per-instance throughput / TTFT / latency rolled up from the request log
-- 🔌 **Ollama + OpenAI proxy on `:42069`** - Open WebUI drops in, auto-starts models on demand, LRU-evicts once the model limit is hit
+- 🔌 **Ollama, OpenAI + Anthropic proxy on `:42069`** - Open WebUI drops in, auto-starts models on demand, LRU-evicts once the model limit is hit
 - 🎯 **Decision models** - typed-question models (Jev-style System One) served on `POST /v1/systemone` with auto-start and cluster routing; chat endpoints refuse them. See the [Decision Models docs on GitHub](https://github.com/nullata/llamaman/blob/main/docs/en/MODELS.md#decision-models)
 - ⚙️ **Flash Attention + KV cache quant + reasoning format + load mode** - `--flash-attn`, `--cache-type-k/v`, `--reasoning-format`, `--load-mode` (mmap/mlock/dio) all exposed; UI enforces the quantized-V-requires-FA-On constraint
 - 🔁 **Anti-Loop** - DRY sampler (soft, sampling-time) + proxy-side output loop detection that watches the streamed text and hard-kills the turn when a large chunk repeats often enough. Both off by default, tuned per preset
@@ -186,9 +186,9 @@ The model limit (**Settings → Node & limits**, default 1) caps concurrent **ch
 |---|---|---|
 | **Admin UI** | Ollama-managed first, then admin-launched | - |
 | **Ollama API** | Ollama-managed (LRU) | Admin-launched (by default) |
-| **OpenAI API** | Nothing (by default; 503 when full) | Everything (by default) |
+| **OpenAI / Anthropic API** | Nothing (by default; 503 when full) | Everything (by default) |
 
-Three toggles under **Settings → App Settings** relax these defaults ("Enforce cap for admin UI launches", "Allow Ollama API to evict admin-launched", "Allow OpenAI API to evict admin-launched").
+Three toggles under **Settings → App Settings** relax these defaults ("Enforce cap for admin UI launches", "Allow Ollama API to evict admin-launched", "Allow the OpenAI and Anthropic APIs to evict admin-launched").
 
 ## 📋 Requirements
 

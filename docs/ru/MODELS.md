@@ -65,13 +65,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | Сначала Ollama-managed (LRU), затем admin-launched | - |
 | **Ollama API** | Ollama-managed (LRU) | Admin-launched *(по умолчанию)* |
-| **OpenAI API** | Ничего *(по умолчанию; 503 при заполненном лимите)* | Всё *(по умолчанию)* |
+| **OpenAI / Anthropic API** | Ничего *(по умолчанию; 503 при заполненном лимите)* | Всё *(по умолчанию)* |
 
 Три переключателя в **Settings → App Settings** ослабляют эти дефолты:
 
 - **Enforce the model limit for admin UI launches** — молчаливое LRU-вытеснение перед запуском (сначала Ollama-managed). По умолчанию выкл → UI сначала спрашивает.
 - **Allow Ollama API to evict admin-launched models** — fallback, когда Ollama-managed моделей нет. По умолчанию выкл.
-- **Allow OpenAI API to evict admin-launched models** — даёт OpenAI API то же LRU-вытеснение, что Ollama. По умолчанию выкл.
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** — даёт обоим API то же LRU-вытеснение, что Ollama. По умолчанию выкл.
 
 Прочие детали:
 

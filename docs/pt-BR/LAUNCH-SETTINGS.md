@@ -150,7 +150,7 @@ Dois controles independentes na seção **Anti-Loop** do formulário de lançame
 **Output loop detection (hard, a posteriori)**. Quando o DRY não basta — o modelo ainda fica preso num atrator estável — o proxy do llamaman vigia o texto de saída visível do assistente (content + reasoning) enquanto ele transmite ao cliente. A cada cadência de varredura (padrão: inline a cada 64 chunks, mais um fallback de worker de 10s), os últimos `min_chunk_chars` do buffer são conferidos quanto a repetição. Se eles aparecem ≥ `min_repetitions` vezes, o turno é encerrado:
 
 - **A conexão upstream ao llama-server é fechada** — o stop-on-client-disconnect do llama-server interrompe a geração, liberando o modelo para a próxima requisição.
-- **Um terminador sintético é injetado no stream do cliente** — clientes OpenAI veem um último delta com `finish_reason=stop` e conteúdo `[llamaman: output loop detected, ending turn]`; clientes Ollama veem `done_reason: "loop_detected"` numa linha `done: true`.
+- **Um terminador sintético é injetado no stream do cliente** — clientes OpenAI veem um último delta com `finish_reason=stop` e conteúdo `[llamaman: output loop detected, ending turn]`; clientes Ollama veem `done_reason: "loop_detected"` numa linha `done: true`; clientes Anthropic (`/v1/messages`) recebem o mesmo aviso num bloco de texto, depois `message_delta` com `stop_reason: "end_turn"` e `message_stop`.
 
 *Output Loop Detection* (no proxy; atualizado ao vivo do preset — a próxima requisição pega os novos limiares):
 
@@ -163,7 +163,7 @@ Dois controles independentes na seção **Anti-Loop** do formulário de lançame
 | Fallback scan (seconds) | `10` | Worker em segundo plano para streams que emitem tokens devagar demais para atingir o limiar inline |
 
 **Onde ele vigia:**
-- **Rotas de compatibilidade em `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`) — sempre que o toggle está ligado para o preset da instância alvo.
+- **Rotas de compatibilidade em `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`; Anthropic `/v1/messages`) — sempre que o toggle está ligado para o preset da instância alvo.
 - **Portas por instância (`8000-8020`)** — só quando um proxy sidecar já está presente para aquela instância (isto é, Idle Timeout, Max Concurrent, ou Proxy Sampling Overrides também ligados). A loop detection não spawna um proxy sidecar por si só — habilite um dos outros três para também vigiar acessos diretos.
 
 **Ajuste fino:**

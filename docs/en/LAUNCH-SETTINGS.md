@@ -143,7 +143,7 @@ Two independent controls in the **Anti-Loop** section of the launch form, both o
 **Output loop detection (hard, post-hoc)**. When DRY isn't enough — the model still gets stuck in a stable attractor — llamaman's proxy watches the assistant-visible output text (content + reasoning) as it streams to the client. Every scan cadence (default: inline every 64 chunks, plus a 10s worker fallback), the last `min_chunk_chars` of the buffer are checked for repetition. If they appear ≥ `min_repetitions` times, the turn is terminated:
 
 - **The upstream connection to llama-server is closed** — llama-server's stop-on-client-disconnect halts generation, freeing the model for the next request.
-- **A synthetic terminator is injected into the client's stream** — OpenAI clients see one final delta with `finish_reason=stop` and content `[llamaman: output loop detected, ending turn]`; Ollama clients see `done_reason: "loop_detected"` on a `done: true` line.
+- **A synthetic terminator is injected into the client's stream** — OpenAI clients see one final delta with `finish_reason=stop` and content `[llamaman: output loop detected, ending turn]`; Ollama clients see `done_reason: "loop_detected"` on a `done: true` line; Anthropic clients (`/v1/messages`) get the same notice in a text block, then `message_delta` with `stop_reason: "end_turn"` and `message_stop`.
 
 *Output Loop Detection* (proxy-side; live-updated from preset — next request picks up new thresholds):
 
@@ -156,7 +156,7 @@ Two independent controls in the **Anti-Loop** section of the launch form, both o
 | Fallback scan (seconds) | `10` | Background worker for streams that emit tokens too slowly to hit the inline threshold |
 
 **Where it watches:**
-- **Compat routes on `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`) — always, whenever the toggle is on for the target instance's preset.
+- **Compat routes on `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`; Anthropic `/v1/messages`) — always, whenever the toggle is on for the target instance's preset.
 - **Per-instance ports (`8000-8020`)** — only when a sidecar proxy is already present for that instance (i.e. Idle Timeout, Max Concurrent, or Proxy Sampling Overrides also on). Loop detection does not, by itself, spawn a sidecar proxy — enable one of the other three to also watch direct hits.
 
 **Tuning:**

@@ -6,7 +6,7 @@
 
 <p align="center">
   Launch, sleep, wake and evict <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> and <a href="docs/en/STRATA.md">Strata</a> containers on one machine or a whole cluster,<br>
-  behind a single Ollama- and OpenAI-compatible API, driven from a browser UI.
+  behind a single Ollama-, OpenAI- and Anthropic-compatible API, driven from a browser UI.
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@ NVIDIA, AMD (ROCm), Intel Arc or CPU, detected automatically. Vulkan is opt-in i
 </td>
 <td width="50%" valign="top">
 
-**🔌 Ollama + OpenAI proxy on `:42069`**<br>
+**🔌 Ollama, OpenAI + Anthropic proxy on `:42069`**<br>
 Open WebUI drops in. Models auto-start on demand and LRU-evict once the model limit is hit.
 
 </td>
@@ -180,7 +180,7 @@ The model limit, timeouts, GPU type and devices, default images and Strata optio
 1. **Get a model.** Either drop a `.gguf` into your models directory, or open **Models → Download** in the UI, pick a Hugging Face repo, and let llamaMan pull it.
 2. **Launch it.** Click **Launch** on the dashboard, pick the model in the library, and launch. llamaMan spawns a llama-server container and the instance appears with a status badge. Defaults (4096 ctx, auto GPU layers) work for most models; **Save Preset** remembers your settings. Every launch field is documented in [Launch settings](docs/en/LAUNCH-SETTINGS.md).
 3. **Create an API key.** Under **API Keys**, create one (`llm-xxxxxxxxxx`). Model endpoints require a bearer token by default.
-4. **Point your client at it.** Any OpenAI or Ollama client works against `:42069`. For Open WebUI:
+4. **Point your client at it.** Any OpenAI, Ollama or Anthropic client works against `:42069` (Anthropic's SDK posts to `/v1/messages`). For Open WebUI:
 
 ```yaml
 open-webui:
@@ -192,7 +192,7 @@ open-webui:
 
 Open WebUI lists your models via `/api/tags` (by GGUF filename stem unless you set a **Display Name**); picking one auto-starts it, waits until healthy, then proxies. Set a per-model **Display Name** to show a friendly name instead of the raw quant filename.
 
-> **Cap caveat:** the model limit defaults to 1 (**Settings → Node & limits**). With a cap set, the Ollama connection evicts the LRU model when full, but the OpenAI connection (`OPENAI_API_BASE_URLS`) returns **503** by default - pick one path or raise the cap. Rules: [Model Eviction](docs/en/MODELS.md#model-eviction).
+> **Cap caveat:** the model limit defaults to 1 (**Settings → Node & limits**). With a cap set, the Ollama connection evicts the LRU model when full, but the OpenAI connection (`OPENAI_API_BASE_URLS`), like an Anthropic client, returns **503** by default - pick one path or raise the cap. Rules: [Model Eviction](docs/en/MODELS.md#model-eviction).
 
 If something goes wrong, [Troubleshooting](#-troubleshooting) below covers the common first-run failures.
 
@@ -277,7 +277,7 @@ How it works in depth - request flow, queue-aware dispatch, failure behavior, de
 | GPU stats unavailable | NVIDIA: uncomment the `deploy.resources.reservations` block. AMD/Intel: ensure `/sys/class/drm:ro` is mounted. Intel Arc VRAM shows n/a: also pass `/dev/dri` to the llamaMan container as a device (`devices:`, not a volume), and add the `PERFMON` capability for A-series cards or kernels before 6.18 |
 | Model not showing in OpenWebUI | Ensure `OLLAMA_BASE_URL=http://llamaman:42069`. Check `/api/tags` returns models |
 | OpenWebUI gets 401 | `require_auth` is on (default). Create an API key and set `OPENAI_API_KEYS` in OpenWebUI |
-| OpenAI client gets 503 when models are full | Model limit reached and the OpenAI API can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](docs/en/MODELS.md#model-eviction) |
+| OpenAI or Anthropic client gets 503 when models are full | Model limit reached and the OpenAI and Anthropic APIs can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](docs/en/MODELS.md#model-eviction) |
 | Port conflict | The form auto-suggests an unused port; adjust if needed |
 
 Full table: [Troubleshooting](docs/en/TROUBLESHOOTING.md).

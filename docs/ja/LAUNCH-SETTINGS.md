@@ -148,7 +148,7 @@
 **出力ループ検出（ハード、事後検出）**。DRY で十分でない場合（モデルが安定したアトラクターにはまり続ける場合）、llamaman のプロキシはクライアントにストリーミングされるアシスタント可視の出力テキスト（コンテンツ + 思考プロセス）を監視します。スキャンの周期ごと（デフォルト: インラインで 64 チャンクごと、および 10 秒のワーカーフォールバック）に、バッファの最後の `min_chunk_chars` 文字が反復されていないかチェックされます。`min_repetitions` 回以上現れた場合、ターンは強制終了されます:
 
 - **llama-server への上流接続が切断されます** — llama-server のクライアント切断時停止機能が生成を中断し、次のリクエストのためにモデルを解放します。
-- **合成終端マーカーがクライアントのストリームに注入されます** — OpenAI クライアントには `finish_reason=stop` かつ内容が `[llamaman: output loop detected, ending turn]` である最後のデルタが1つ届きます。Ollama クライアントには `done: true` 行に `done_reason: "loop_detected"` が表示されます。
+- **合成終端マーカーがクライアントのストリームに注入されます** — OpenAI クライアントには `finish_reason=stop` かつ内容が `[llamaman: output loop detected, ending turn]` である最後のデルタが1つ届きます。Ollama クライアントには `done: true` 行に `done_reason: "loop_detected"` が表示されます。Anthropic クライアント（`/v1/messages`）には同じ通知がテキストブロックで届き、続いて `stop_reason: "end_turn"` の `message_delta` と `message_stop` が届きます。
 
 *出力ループ検出*（プロキシ側。プリセットからリアルタイム更新 — 次のリクエストから新しいしきい値を適用）:
 
@@ -161,7 +161,7 @@
 | Fallback scan (seconds) | `10` | トークンの出力が遅すぎてインラインしきい値に達しないストリームのためのバックグラウンドワーカー |
 
 **監視場所:**
-- **`:42069` 上の互換ルート**（Ollama `/api/chat`、`/api/generate`; OpenAI `/v1/chat/completions`、`/v1/completions`）— 対象インスタンスのプリセットでトグルがオンになっている限り常に監視。
+- **`:42069` 上の互換ルート**（Ollama `/api/chat`、`/api/generate`; OpenAI `/v1/chat/completions`、`/v1/completions`; Anthropic `/v1/messages`）— 対象インスタンスのプリセットでトグルがオンになっている限り常に監視。
 - **インスタンスごとのポート（`8000-8020`）** — そのインスタンスにサイドカープロキシがすでに存在する場合のみ（つまり Idle Timeout、Max Concurrent、または Proxy Sampling Overrides のいずれかもオンになっている場合）。ループ検出自体はサイドカープロキシを起動しないため、直接アクセスも監視するには他の3つのいずれかを有効にしてください。
 
 **チューニング:**

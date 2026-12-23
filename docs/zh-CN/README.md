@@ -5,7 +5,7 @@
 <h3 align="center">一个端点，接入你所有的本地模型。</h3>
 
 <p align="center">
-  在单机或整个集群上启动、休眠、唤醒和驱逐 <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> 与 <a href="STRATA.md">Strata</a> 容器，<br>统一置于一个兼容 Ollama 和 OpenAI 的 API 之后，通过浏览器界面管理。
+  在单机或整个集群上启动、休眠、唤醒和驱逐 <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> 与 <a href="STRATA.md">Strata</a> 容器，<br>统一置于一个兼容 Ollama、OpenAI 和 Anthropic 的 API 之后，通过浏览器界面管理。
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ llamaMan 是一个面向本地推理服务器的编排引擎。它在单台或�
 </td>
 <td width="50%" valign="top">
 
-**🔌 `:42069` 上的 Ollama + OpenAI proxy**<br>
+**🔌 `:42069` 上的 Ollama、OpenAI + Anthropic proxy**<br>
 Open WebUI 直接接入；模型按需自动启动，达到 **Max models loaded at once** (Settings → Node & limits) 时按 LRU 逐出
 
 </td>
@@ -181,7 +181,7 @@ llamaMan 会检测 GPU 并选择对应的 llama.cpp 镜像（CUDA、ROCm、SYCL 
 1. **获取模型。** 将 `.gguf` 文件放入你的模型目录，或者打开 UI，在 **Models → Download** 下选择 HuggingFace 仓库由 llamaMan 进行拉取。
 2. **启动模型。** 在仪表盘点击 **Launch**，在模型库中选择模型并启动。llamaMan 会生成一个 llama-server 容器，实例随之显示状态徽章。默认设置（4096 ctx，自动 GPU 层数）适用于大多数模型；点击 **Save Preset** 可保存你的设置。每个启动字段的说明均收录在[启动设置](LAUNCH-SETTINGS.md)中。
 3. **创建 API key。** 在 **API Keys** 下创建一个密钥（`llm-xxxxxxxxxx`）。模型 endpoint 默认需要 bearer token。
-4. **配置客户端。** 任何 OpenAI 或 Ollama 客户端均可请求 `:42069`。对于 Open WebUI：
+4. **配置客户端。** 任何 OpenAI、Ollama 或 Anthropic 客户端均可请求 `:42069`（Anthropic 的 SDK 发送到 `/v1/messages`）。对于 Open WebUI：
 
 ```yaml
 open-webui:
@@ -193,7 +193,7 @@ open-webui:
 
 Open WebUI 通过 `/api/tags` 列出你的模型（按 GGUF 文件名主干显示，除非你设置了 **Display Name**）；选中某个模型会自动按需启动，等待其健康上线后进行 proxy 转发。设置按模型的 **Display Name** 可展示友好名称，而非原始量化文件名。
 
-> **配额限制注意：** 模型上限默认为 1（**Settings → Node & limits**）。设置了上限后，Ollama 连接在满载时会逐出 LRU 模型，但 OpenAI 连接（`OPENAI_API_BASE_URLS`）默认返回 **503** —— 请选择其一或提高配额上限。规则参见：[模型逐出](MODELS.md#model-eviction)。
+> **配额限制注意：** 模型上限默认为 1（**Settings → Node & limits**）。设置了上限后，Ollama 连接在满载时会逐出 LRU 模型，但 OpenAI 连接（`OPENAI_API_BASE_URLS`）和 Anthropic 客户端一样，默认返回 **503** —— 请选择其一或提高配额上限。规则参见：[模型逐出](MODELS.md#model-eviction)。
 
 如果遇到问题，下方的[故障排除](#-故障排除)涵盖了常见的首次运行故障。
 
@@ -278,7 +278,7 @@ flowchart LR
 | GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro`。Intel Arc 显存显示为 n/a：还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷），并为 A 系列显卡或 6.18 之前的内核添加 `PERFMON` 权能 |
 | 模型未在 OpenWebUI 中显示 | 确保 `OLLAMA_BASE_URL=http://llamaman:42069`。检查 `/api/tags` 是否能返回模型 |
 | OpenWebUI 收到 401 | `require_auth` 处于开启状态（默认）。创建一个 API key 并在 OpenWebUI 中设置 `OPENAI_API_KEYS` |
-| 模型满载时 OpenAI 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 默认不执行逐出。提高上限或启用逐出开关：[模型逐出](MODELS.md#model-eviction) |
+| 模型满载时 OpenAI 或 Anthropic 客户端收到 503 | 已达到 **Max models loaded at once** (Settings → Node & limits) 上限，且 OpenAI API 和 Anthropic API 默认不执行逐出。提高上限或启用逐出开关：[模型逐出](MODELS.md#model-eviction) |
 | 端口冲突 | 表单会自动建议未使用的端口；如有需要可手动调整 |
 
 完整速查表：[故障排除](TROUBLESHOOTING.md)。
