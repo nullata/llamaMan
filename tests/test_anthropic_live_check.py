@@ -135,6 +135,12 @@ class _Storage:
     def verify_api_key(self, raw_key):
         return raw_key == GOOD
 
+    def get_api_key_id(self, raw_key):
+        return "k1" if raw_key == GOOD else None
+
+    def touch_api_key(self, key_id, day):
+        pass
+
     def get_api_keys(self):
         return [{"id": "k1"}]
 
