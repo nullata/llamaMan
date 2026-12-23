@@ -475,11 +475,13 @@ class SharedBehaviour(_Case):
                 self.assertEqual(r.status_code, 200)
 
     def test_sampling_overrides_apply_to_generation_only(self):
-        applies = {"ollama_chat", "ollama_generate", "openai_chat",
-                   "openai_completions", "llamacpp_completion"}
+        applies = set(GENERATION)
         for route in ROUTES:
+            # The Anthropic route writes only the fields that API has (#201).
+            which = ("apply_anthropic_sampling_overrides" if route in ANTHROPIC
+                     else "apply_proxy_sampling_overrides")
             with self.subTest(route=route), \
-                    patch.object(llamaman, "apply_proxy_sampling_overrides",
+                    patch.object(llamaman, which,
                                  side_effect=lambda b, cfg: {**b, "_sampled": True}):
                 self.use(route)
                 r, worker = self.post(route)
