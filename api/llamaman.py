@@ -38,11 +38,11 @@ from core.loop_detect import (
 )
 from core.engines import load_timeout_for, upstream_body
 from core.proxy_sampling import apply_proxy_sampling_overrides
-from core.thinking import apply_openai_thinking, ollama_think_to_openai
+from core.thinking import apply_anthropic_thinking, apply_openai_thinking, ollama_think_to_openai
 from core.token_limits import (
-    apply_completions_token_limits, apply_openai_chat_token_limits,
+    apply_anthropic_token_limits, apply_completions_token_limits, apply_openai_chat_token_limits,
 )
-from core.request_log import record_request, finalize_async, SSEAccumulator
+from core.request_log import record_request, finalize_async, normalize_usage, SSEAccumulator
 from api.models import (
     cached_library,
     detect_quant,
@@ -2105,9 +2105,21 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
     return Response(_relay(), mimetype=mimetype, headers={"Cache-Control": "no-cache"})
 
 
+def _anthropic_upstream_error(call: _Call, resp):
+    """An upstream error on an Anthropic route: its status, in Anthropic's
+    shape, whatever shape the engine answered in."""
+    _touch_instance(call.inst_id)
+    status, message = _upstream_failure(resp)
+    if call.handle:
+        call.handle.set_error(status, message[:500])
+    return call.route.error(message, status)
+
+
 def _openai_answer(call: _Call, resp, t_start: float, log_text: Callable, usage_of: Callable):
     """A non-streamed upstream answer, passed on with its status."""
     inst_id, handle = call.inst_id, call.handle
+    if call.route.family == "anthropic" and resp.status_code >= 400:
+        return _anthropic_upstream_error(call, resp)
     _touch_instance(inst_id)
     try:
         data = resp.json()
@@ -2150,6 +2162,13 @@ def _openai_forwarder(upstream_path: str, log_text: Callable, usage_of: Callable
             if call.handle:
                 call.handle.set_error(unreachable_status, str(e))
             return call.route.error(str(e), unreachable_status), False
+        if stream and call.route.family == "anthropic" and resp.status_code >= 400:
+            # Not a 200 stream: the Anthropic SDK reads an error from the
+            # status, before any event.
+            try:
+                return _anthropic_upstream_error(call, resp), False
+            finally:
+                resp.close()
         if stream:
             mimetype = "text/event-stream"
             if upstream_mimetype:
@@ -2268,6 +2287,50 @@ _EMBEDDINGS = _Route(
 _RERANK = _Route(
     endpoint="rerank", family="openai", prepare=_as_sent,
     forward=_openai_forwarder("/v1/rerank", _json_text, _json_usage, unreachable_status=502))
+
+
+# --- Anthropic: /v1/messages, /v1/messages/count_tokens ----------------------
+# llama-server and Strata serve the Messages API themselves, so the body goes
+# as sent, with Thinking and token limits on Anthropic's own fields.
+
+def _anthropic_prepare(body: dict, inst: dict):
+    from api.cluster import effective_inference_config
+    inference_config = effective_inference_config(inst)
+    body = apply_anthropic_thinking(body, inference_config)
+    # After thinking, as on the proxy port: token limits read whether the
+    # client turned thinking on.
+    body = apply_anthropic_token_limits(body, inference_config)
+    return body, upstream_body(body, inst)
+
+
+def _anthropic_reply_text(data) -> str:
+    blocks = data.get("content") if isinstance(data, dict) else None
+    return "".join(b.get("text") or "" for b in blocks or []
+                   if isinstance(b, dict) and b.get("type") == "text")
+
+
+def _anthropic_usage(data):
+    return normalize_usage(data.get("usage")) if isinstance(data, dict) else None
+
+
+_ANTHROPIC_MESSAGES = _Route(
+    endpoint="anthropic_messages", family="anthropic", prepare=_anthropic_prepare,
+    stream=_openai_stream, check=_generation_check("handle messages"), log_returns=True,
+    forward=_openai_forwarder("/v1/messages", _anthropic_reply_text, _anthropic_usage))
+_ANTHROPIC_COUNT_TOKENS = _Route(
+    endpoint="anthropic_count_tokens", family="anthropic", prepare=_as_sent,
+    forward=_openai_forwarder("/v1/messages/count_tokens", _json_text, _json_usage,
+                              unreachable_status=502))
+
+
+@bp.route("/v1/messages", methods=["POST"])
+def llamaman_v1_messages():
+    return _serve(_ANTHROPIC_MESSAGES)
+
+
+@bp.route("/v1/messages/count_tokens", methods=["POST"])
+def llamaman_v1_messages_count_tokens():
+    return _serve(_ANTHROPIC_COUNT_TOKENS)
 
 
 @bp.route("/v1/chat/completions", methods=["POST"])
