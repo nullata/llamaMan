@@ -4,6 +4,7 @@ from flask import Blueprint, g, jsonify, make_response, redirect, render_templat
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import logger
+from core.api_key_usage import record_use
 from storage import get_storage
 
 bp = Blueprint("auth", __name__)
@@ -37,7 +38,9 @@ def verify_bearer_token(auth_header: str, strict: bool = False) -> str | None:
         # Bearer is for clients only - an API key. The cluster secret is NOT a
         # client credential; peers authenticate via the X-Cluster-Secret header
         # (see is_cluster_peer_request / before_request).
-        if storage.verify_api_key(token):
+        key_id = storage.get_api_key_id(token)
+        if key_id:
+            record_use(storage, key_id)     # the key's Last used (#211)
             return None
         return "Invalid API key"
 
@@ -158,7 +161,9 @@ def init_auth(app):
                 header = request.headers.get("Authorization", "")
                 key_id = None
                 if header.startswith("Bearer "):
-                    key_id = get_storage().get_api_key_id(header[7:])
+                    storage = get_storage()
+                    key_id = storage.get_api_key_id(header[7:])
+                    record_use(storage, key_id)
                 if not key_id:
                     return jsonify({"error": "Invalid API key"
                                     if header.startswith("Bearer ")
