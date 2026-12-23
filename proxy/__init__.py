@@ -451,7 +451,9 @@ def _check_proxy_auth(environ, start_response):
 
     start_response("401 Unauthorized",
                    [("Content-Type", "application/json")])
-    return [json.dumps(auth_error_payload(environ.get("PATH_INFO", ""), error)).encode()]
+    payload = auth_error_payload(environ.get("PATH_INFO", ""), error,
+                                 environ.get("HTTP_ANTHROPIC_VERSION", ""))
+    return [json.dumps(payload).encode()]
 
 
 def _peek_inference_body(environ: dict) -> dict | None:

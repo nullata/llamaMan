@@ -62,10 +62,12 @@ def verify_client_token(headers) -> str | None:
     return verify_bearer_token(auth_header, strict=True)
 
 
-def auth_error_payload(path: str, error: str) -> dict:
-    """A 401 body: Anthropic's shape on /v1/messages, the plain one elsewhere."""
+def auth_error_payload(path: str, error: str, anthropic_version: str = "") -> dict:
+    """A 401 body: Anthropic's shape on /v1/messages, or anywhere the client
+    sends `anthropic-version` (the Anthropic SDK always does, on /v1/models
+    too); the plain one elsewhere."""
     from core.api_errors import error_payload, family_for_path
-    if family_for_path(path) == "anthropic":
+    if anthropic_version or family_for_path(path) == "anthropic":
         return error_payload("anthropic", error, 401)
     return {"error": error}
 
@@ -125,7 +127,9 @@ def init_auth(app):
                 return
             error = verify_client_token(request.headers)
             if error:
-                return jsonify(auth_error_payload(request.path, error)), 401
+                payload = auth_error_payload(request.path, error,
+                                             request.headers.get("anthropic-version", ""))
+                return jsonify(payload), 401
             return
 
         # MCP endpoint (kb-mcp blueprint): see docs/kb-mcp-plan.md §6.2/§7.
