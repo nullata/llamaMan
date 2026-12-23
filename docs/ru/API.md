@@ -2,11 +2,11 @@
 
 > **Примечание:** это перевод, он может отставать от [английской версии](../en/API.md), которая является основной.
 
-Все эндпоинты возвращают / принимают JSON. Управленческим эндпоинтам нужен cookie-сессии (браузерный вход) или `Authorization: Bearer <key>`. Эндпоинты обслуживания моделей также требуют bearer, когда `require_auth` включён (по умолчанию). Подробности аутентификации: [Authentication](CONFIGURATION.md#authentication-detail).
+Все эндпоинты возвращают / принимают JSON. Управленческим эндпоинтам нужен cookie-сессии (браузерный вход) или `Authorization: Bearer <key>`. Эндпоинты обслуживания моделей также требуют API-ключ, когда `require_auth` включён (по умолчанию): `Authorization: Bearer <key>` или `x-api-key: <key>`, как его отправляют клиенты Anthropic. Подробности аутентификации: [Authentication](CONFIGURATION.md#authentication-detail).
 
 ## Содержание
 
-- [Аутентификация и ключи](#auth--keys) · [Инстансы](#instances) · [Загрузки, модели, пресеты](#downloads-models-presets) · [Ошибки моделей на маршрутах инференса](#model-errors-on-inference-routes) · [Настройки, система, журнал запросов](#settings-system-request-log) · [Совместимость с Ollama и OpenAI](#ollama--openai-compat)
+- [Аутентификация и ключи](#auth--keys) · [Инстансы](#instances) · [Загрузки, модели, пресеты](#downloads-models-presets) · [Ошибки моделей на маршрутах инференса](#model-errors-on-inference-routes) · [Настройки, система, журнал запросов](#settings-system-request-log) · [Совместимость с Ollama, OpenAI и Anthropic](#ollama--openai-compat)
 
 <a id="auth--keys"></a>
 ## Аутентификация и ключи
@@ -73,7 +73,7 @@
 <a id="model-errors-on-inference-routes"></a>
 ## Ошибки моделей на маршрутах инференса
 
-Когда модель не может быть обслужена, маршруты Ollama возвращают `{"error": "<message>"}`, а маршруты OpenAI — `{"error": {"message": "<message>", "code": "<code>"}}`.
+Когда модель не может быть обслужена, маршруты Ollama возвращают `{"error": "<message>"}`, а маршруты OpenAI — `{"error": {"message": "<message>", "code": "<code>"}}`. Маршруты Anthropic возвращают `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}`, тип зависит от статуса: `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503) и `timeout_error` (504).
 
 | Статус | Код | Значение |
 |---|---|---|
@@ -85,7 +85,7 @@
 | `503` | `wake_timeout` | Модель не стала healthy вовремя |
 | `503` | `model_limit` | Достигнут **Max models loaded at once** (Settings → Node & limits), и вытеснить нечего |
 
-Просто неизвестная модель возвращает `model '<name>' not found`: `500` на маршрутах Ollama и `503` на маршрутах OpenAI, без кода. Пересланный запрос, превысивший тайм-аут на пире, возвращает `504`. Модель, которая была запущена или уже загружалась, но так и не стала готовой, возвращает `500` без кода, и запрос не пробует другого члена группы. Когда сама модель отклоняет запрос, например из-за промпта длиннее её контекста, каждый маршрут передаёт статус и сообщение модели как есть.
+Просто неизвестная модель возвращает `model '<name>' not found`: `500` на маршрутах Ollama, `503` на маршрутах OpenAI и `404` (`not_found_error`) на маршрутах Anthropic, без кода. Пересланный запрос, превысивший тайм-аут на пире, возвращает `504`. Модель, которая была запущена или уже загружалась, но так и не стала готовой, возвращает `500` без кода, и запрос не пробует другого члена группы. Когда сама модель отклоняет запрос, например из-за промпта длиннее её контекста, каждый маршрут передаёт статус и сообщение модели как есть.
 
 <a id="settings-system-request-log"></a>
 ## Настройки, система, журнал запросов
@@ -101,10 +101,12 @@
 | `GET` | `/api/request-log/stats` | Сводные метрики (токены, средние/пиковые токены/с, TTFT, задержка, ошибки, счётчики стриминга). Опционально `inst_id` + `window_hours` |
 
 <a id="ollama--openai-compat"></a>
-## Совместимость с Ollama и OpenAI
+## Совместимость с Ollama, OpenAI и Anthropic
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate автозапускаются).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat автозапускается). В кластере `/v1/embeddings` маршрутизируется между узлами, как и другие маршруты инференса.
+Anthropic: `/v1/messages` (автозапускается) и `/v1/messages/count_tokens`, маршрутизируются по `model`, как маршруты OpenAI, в том числе в кластере. Ключ можно передать в `x-api-key`. Переопределения сэмплинга задают только `temperature`, `top_p` и `top_k`; Thinking и лимиты токенов применяются так же, как на порту инстанса. Клиенты Anthropic следуют переключателю вытеснения OpenAI API.
+`/v1/models` содержит поля OpenAI и поля Anthropic (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), поэтому оба SDK читают один и тот же список. `/v1/models/<id>` возвращает одну модель.
 Rerank: `/v1/rerank` (а также `/rerank`, `/v1/reranking`), маршрутизируется по `model`, как `/v1/embeddings`, и автозапускается. Инстанс должен запускать llama-server с `--reranking` (например, Extra Args `--reranking`); иначе возвращается собственная ошибка 501 от llama-server.
 Модели решений: `/v1/systemone` (автозапускается) — см. [Decision-модели](MODELS.md#decision-models).
 База знаний: `/api/kb/*` (только для админов) и MCP-эндпоинт `/mcp/knowledge` — см. [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Межузловые эндпоинты кластера используют `X-Cluster-Secret` — см. [Clustering](CLUSTERING.md).

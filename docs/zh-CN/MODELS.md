@@ -62,13 +62,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | 优先逐出 Ollama 管理的实例（LRU），随后逐出管理员启动的实例 | - |
 | **Ollama API** | Ollama 管理的实例（LRU） | 管理员启动的实例 *(默认情况下)* |
-| **OpenAI API** | 不执行逐出 *(默认情况下；满载时返回 503)* | 所有实例 *(默认情况下)* |
+| **OpenAI / Anthropic API** | 不执行逐出 *(默认情况下；满载时返回 503)* | 所有实例 *(默认情况下)* |
 
 在 **Settings → App Settings** 下的三个开关可以放宽这些默认行为：
 
 - **Enforce the model limit for admin UI launches** - 在启动前静默执行 LRU 逐出（优先逐出 Ollama 管理的实例）。默认关闭 → UI 先弹窗提示。
 - **Allow Ollama API to evict admin-launched models** - 当没有 Ollama 管理的模型可用时的回退方案。默认关闭。
-- **Allow OpenAI API to evict admin-launched models** - 赋予 OpenAI API 与 Ollama 相同的 LRU 逐出权限。默认关闭。
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - 赋予 OpenAI API 和 Anthropic API 与 Ollama 相同的 LRU 逐出权限。默认关闭。
 
 其他细节：
 

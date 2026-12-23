@@ -2,11 +2,11 @@
 
 > **注:** これは翻訳であり、[英語版](../en/API.md)より内容が古い場合があります。英語版が正式な内容です。
 
-すべてのエンドポイントは JSON を返却 / 受信します。管理エンドポイントにはセッション Cookie（ブラウザログイン）または `Authorization: Bearer <key>` が必要です。`require_auth` がオン（デフォルト）の場合、モデル配信エンドポイントにも Bearer トークンが必要です。認証の詳細: [Authentication](CONFIGURATION.md#authentication-detail)。
+すべてのエンドポイントは JSON を返却 / 受信します。管理エンドポイントにはセッション Cookie（ブラウザログイン）または `Authorization: Bearer <key>` が必要です。`require_auth` がオン（デフォルト）の場合、モデル配信エンドポイントにも API キーが必要です: `Authorization: Bearer <key>`、または Anthropic クライアントが送る形の `x-api-key: <key>`。認証の詳細: [Authentication](CONFIGURATION.md#authentication-detail)。
 
 ## 目次
 
-- [認証とキー](#認証とキー) · [インスタンス](#インスタンス) · [ダウンロード、モデル、プリセット](#ダウンロードモデルプリセット) · [推論ルートのモデルエラー](#model-errors-on-inference-routes) · [設定、システム、リクエストログ](#設定システムリクエストログ) · [Ollama と OpenAI の互換性](#ollama-と-openai-の互換性)
+- [認証とキー](#認証とキー) · [インスタンス](#インスタンス) · [ダウンロード、モデル、プリセット](#ダウンロードモデルプリセット) · [推論ルートのモデルエラー](#model-errors-on-inference-routes) · [設定、システム、リクエストログ](#設定システムリクエストログ) · [Ollama・OpenAI・Anthropic の互換性](#ollama--openai-compat)
 
 ## 認証とキー
 
@@ -70,7 +70,7 @@
 <a id="model-errors-on-inference-routes"></a>
 ## 推論ルートのモデルエラー
 
-モデルを提供できない場合、Ollama ルートは `{"error": "<message>"}` を、OpenAI ルートは `{"error": {"message": "<message>", "code": "<code>"}}` を返します。
+モデルを提供できない場合、Ollama ルートは `{"error": "<message>"}` を、OpenAI ルートは `{"error": {"message": "<message>", "code": "<code>"}}` を返します。Anthropic ルートは `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}` を返し、type はステータスに従います: `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503)、`timeout_error` (504)。
 
 | ステータス | コード | 意味 |
 |---|---|---|
@@ -82,7 +82,7 @@
 | `503` | `wake_timeout` | モデルが時間内に正常な状態になりませんでした |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) に達しており、エビクションできるものがありません |
 
-単に不明なモデルは `model '<name>' not found` を返します（Ollama ルートでは `500`、OpenAI ルートでは `503`、コードなし）。転送されたリクエストがピアでタイムアウトした場合は `504` を返します。起動された、またはすでにロード中のモデルが準備完了にならない場合は、コードなしの `500` を返し、そのリクエストは他のメンバーを試しません。モデル自体がリクエストを拒否した場合（たとえばプロンプトがコンテキストより長い場合）、どのルートもモデルのステータスとメッセージをそのまま返します。
+単に不明なモデルは `model '<name>' not found` を返します（Ollama ルートでは `500`、OpenAI ルートでは `503`、Anthropic ルートでは `404`（`not_found_error`）、コードなし）。転送されたリクエストがピアでタイムアウトした場合は `504` を返します。起動された、またはすでにロード中のモデルが準備完了にならない場合は、コードなしの `500` を返し、そのリクエストは他のメンバーを試しません。モデル自体がリクエストを拒否した場合（たとえばプロンプトがコンテキストより長い場合）、どのルートもモデルのステータスとメッセージをそのまま返します。
 
 ## 設定、システム、リクエストログ
 
@@ -96,10 +96,13 @@
 | `GET` | `/api/request-log/conversations/<id>` | 1つの会話のすべての記録されたターン（古い順） |
 | `GET` | `/api/request-log/stats` | 集約メトリクス（トークン数、平均/ピークのトークン/秒、TTFT、レイテンシ、エラー、ストリーム回数）。オプションで `inst_id` + `window_hours` |
 
-## Ollama と OpenAI の互換性
+<a id="ollama--openai-compat"></a>
+## Ollama・OpenAI・Anthropic の互換性
 
 Ollama: `/api/tags`、`/api/version`、`/api/show`、`/api/ps`、`/api/chat`、`/api/generate`（chat/generate は自動起動）。
 OpenAI: `/v1/models`、`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`（chat は自動起動）。クラスタでは、`/v1/embeddings` も他の推論ルートと同様にノード間でルーティングされます。
+Anthropic: `/v1/messages`（自動起動）と `/v1/messages/count_tokens`。OpenAI ルートと同様に `model` でルーティングされ、クラスタでも同じです。キーは `x-api-key` でも送れます。サンプリングのオーバーライドが設定するのは `temperature`、`top_p`、`top_k` のみです。Thinking とトークン上限はインスタンスのポートと同様に適用されます。Anthropic クライアントは OpenAI API のエビクショントグルに従います。
+`/v1/models` は OpenAI のフィールドと Anthropic のフィールド (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`) の両方を持つため、どちらの SDK も同じ一覧を読めます。`/v1/models/<id>` はモデルを 1 つ返します。
 Rerank: `/v1/rerank`（`/rerank`、`/v1/reranking` も可）は `/v1/embeddings` と同様に `model` でルーティングされ、自動起動します。インスタンスは `--reranking` 付きで llama-server を実行している必要があります（例: Extra Args に `--reranking`）。そうでない場合は llama-server 自身の 501 エラーが返されます。
 意思決定モデル: `/v1/systemone`（自動起動）- [Decision Models](MODELS.md#decision-models) を参照。
 ナレッジベース: `/api/kb/*`（管理者専用）および MCP エンドポイント `/mcp/knowledge` - [Knowledge Base & MCP](KNOWLEDGE-BASE.md) を参照。クラスタのノード間エンドポイントは `X-Cluster-Secret` を使用 - [Clustering](CLUSTERING.md) を参照。

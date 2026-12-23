@@ -58,13 +58,13 @@ The model limit (**Settings -> Node & limits**, default 1; formerly `LLAMAMAN_MA
 |---|---|---|
 | **Admin UI** | Ollama-managed first (LRU), then admin-launched | - |
 | **Ollama API** | Ollama-managed (LRU) | Admin-launched *(by default)* |
-| **OpenAI API** | Nothing *(by default; returns 503 when full)* | Everything *(by default)* |
+| **OpenAI / Anthropic API** | Nothing *(by default; returns 503 when full)* | Everything *(by default)* |
 
 Three toggles under **Settings → App Settings** relax these defaults:
 
 - **Enforce the model limit for admin UI launches** - silent LRU-evict before launch (Ollama-managed first). Off by default → UI prompts first.
 - **Allow Ollama API to evict admin-launched models** - fallback when no Ollama-managed models are available. Off by default.
-- **Allow OpenAI API to evict admin-launched models** - grants OpenAI API the same LRU eviction as Ollama. Off by default.
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - grants both the same LRU eviction as Ollama. Off by default.
 
 Other details:
 

@@ -188,7 +188,10 @@ class ProxyPortTests(unittest.TestCase):
         out = self.rewrite("/v1/chat/completions", CHAT, config)
         self.assertEqual(out["temperature"], 0.3)
         self.assertEqual(out["reasoning_effort"], "none")
-        self.assertNotIn("temperature", self.rewrite("/v1/messages", CHAT, config))
+        # /v1/messages gets the override too, on Anthropic's fields only (#201).
+        messages = self.rewrite("/v1/messages", CHAT, config)
+        self.assertEqual(messages["temperature"], 0.3)
+        self.assertNotIn("presence_penalty", messages)
 
 
 class _InstancesCase(unittest.TestCase):

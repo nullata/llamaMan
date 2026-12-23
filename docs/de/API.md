@@ -2,11 +2,11 @@
 
 > **Hinweis:** Dies ist eine Übersetzung und kann hinter der [englischen Fassung](../en/API.md) zurückliegen; maßgeblich ist die englische Fassung.
 
-Alle Endpoints akzeptieren / liefern JSON. Verwaltungs-Endpoints erfordern ein Session-Cookie (Browser-Login) oder `Authorization: Bearer <key>`. Modellbereitstellende Endpoints erfordern ebenfalls ein Bearer-Token, wenn `require_auth` aktiv ist (Standard). Authentifizierungsdetails: [Authentication](CONFIGURATION.md#authentication-detail).
+Alle Endpoints akzeptieren / liefern JSON. Verwaltungs-Endpoints erfordern ein Session-Cookie (Browser-Login) oder `Authorization: Bearer <key>`. Modellbereitstellende Endpoints erfordern ebenfalls einen API-Key, wenn `require_auth` aktiv ist (Standard): `Authorization: Bearer <key>` oder `x-api-key: <key>`, wie ihn Anthropic-Clients senden. Authentifizierungsdetails: [Authentication](CONFIGURATION.md#authentication-detail).
 
 ## Inhalt
 
-- [Authentifizierung und Keys](#authentifizierung-und-keys) · [Instanzen](#instanzen) · [Downloads, Modelle und Presets](#downloads-modelle-und-presets) · [Modellfehler auf Inferenz-Routen](#model-errors-on-inference-routes) · [Einstellungen, System und Request-Log](#einstellungen-system-und-request-log) · [Ollama und OpenAI-Kompatibilität](#ollama-und-openai-kompatibilität)
+- [Authentifizierung und Keys](#authentifizierung-und-keys) · [Instanzen](#instanzen) · [Downloads, Modelle und Presets](#downloads-modelle-und-presets) · [Modellfehler auf Inferenz-Routen](#model-errors-on-inference-routes) · [Einstellungen, System und Request-Log](#einstellungen-system-und-request-log) · [Ollama-, OpenAI- und Anthropic-Kompatibilität](#ollama--openai-compat)
 
 ## Authentifizierung und Keys
 
@@ -70,7 +70,7 @@ Instanzen und Presets akzeptieren ein optionales `engine` (`llamacpp` als Standa
 <a id="model-errors-on-inference-routes"></a>
 ## Modellfehler auf Inferenz-Routen
 
-Wenn ein Modell nicht bedient werden kann, geben die Ollama-Routen `{"error": "<message>"}` zurück und die OpenAI-Routen `{"error": {"message": "<message>", "code": "<code>"}}`.
+Wenn ein Modell nicht bedient werden kann, geben die Ollama-Routen `{"error": "<message>"}` zurück und die OpenAI-Routen `{"error": {"message": "<message>", "code": "<code>"}}`. Die Anthropic-Routen geben `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}` zurück; der Typ folgt dem Status: `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503) und `timeout_error` (504).
 
 | Status | Code | Bedeutung |
 |---|---|---|
@@ -82,7 +82,7 @@ Wenn ein Modell nicht bedient werden kann, geben die Ollama-Routen `{"error": "<
 | `503` | `wake_timeout` | Das Modell wurde nicht rechtzeitig healthy |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) ist erreicht und nichts kann verdrängt werden |
 
-Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück (als `500` auf Ollama-Routen und `503` auf OpenAI-Routen, ohne Code). Eine weitergeleitete Anfrage, die auf einem Peer in ein Timeout läuft, gibt `504` zurück. Ein Modell, das gestartet wurde oder bereits geladen wurde, aber nie bereit wird, gibt `500` ohne Code zurück, und die Anfrage versucht kein anderes Mitglied. Wenn das Modell selbst eine Anfrage ablehnt, etwa weil der Prompt länger als sein Kontext ist, gibt jede Route den Status und die Meldung des Modells weiter.
+Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück (als `500` auf Ollama-Routen, `503` auf OpenAI-Routen und `404` (`not_found_error`) auf Anthropic-Routen, ohne Code). Eine weitergeleitete Anfrage, die auf einem Peer in ein Timeout läuft, gibt `504` zurück. Ein Modell, das gestartet wurde oder bereits geladen wurde, aber nie bereit wird, gibt `500` ohne Code zurück, und die Anfrage versucht kein anderes Mitglied. Wenn das Modell selbst eine Anfrage ablehnt, etwa weil der Prompt länger als sein Kontext ist, gibt jede Route den Status und die Meldung des Modells weiter.
 
 ## Einstellungen, System und Request-Log
 
@@ -96,10 +96,13 @@ Ein Modell, das schlicht unbekannt ist, gibt `model '<name>' not found` zurück 
 | `GET` | `/api/request-log/conversations/<id>` | Alle aufgezeichneten Turns einer Konversation, älteste zuerst |
 | `GET` | `/api/request-log/stats` | Aggregierte Metriken (Token, durchschn./Peak-Token/s, TTFT, Latenz, Fehler, Stream-Anzahl). Optional `inst_id` + `window_hours` |
 
-## Ollama und OpenAI-Kompatibilität
+<a id="ollama--openai-compat"></a>
+## Ollama-, OpenAI- und Anthropic-Kompatibilität
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate starten automatisch).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat startet automatisch). In einem Cluster wird `/v1/embeddings` wie die anderen Inferenz-Routen über die Nodes geroutet.
+Anthropic: `/v1/messages` (startet automatisch) und `/v1/messages/count_tokens`, nach `model` geroutet wie die OpenAI-Routen, auch im Cluster. Der Key kann in `x-api-key` kommen. Sampling-Overrides setzen nur `temperature`, `top_p` und `top_k`; Thinking und Token-Limits gelten wie auf dem Instanz-Port. Anthropic-Clients folgen dem Eviction-Umschalter der OpenAI-API.
+`/v1/models` enthält die Felder von OpenAI und die von Anthropic (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), sodass beide SDKs dieselbe Liste lesen. `/v1/models/<id>` liefert ein Modell.
 Rerank: `/v1/rerank` (auch `/rerank`, `/v1/reranking`), per `model` geroutet wie `/v1/embeddings` und automatisch gestartet. Die Instanz muss llama-server mit `--reranking` ausführen (z. B. Extra Args `--reranking`); sonst kommt der eigene 501-Fehler von llama-server zurück.
 Entscheidungsmodelle: `/v1/systemone` (startet automatisch) – siehe [Entscheidungsmodelle](MODELS.md#decision-models).
 Knowledge Base: `/api/kb/*` (nur Administratoren) und der MCP-Endpoint `/mcp/knowledge` – siehe [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Node-zu-Node-Endpoints im Cluster nutzen `X-Cluster-Secret` – siehe [Clustering](CLUSTERING.md).

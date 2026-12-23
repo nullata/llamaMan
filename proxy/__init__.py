@@ -13,13 +13,18 @@ from config import logger
 from core import runtime_settings as rs
 from core.helpers import iter_response_chunks, model_name_from_path, request_local_worker
 from core.loop_detect import (
+    AnthropicStreamTracker as _LoopDetectAnthropicTracker,
     SSETextExtractor as _LoopDetectSSEExtractor,
     attach as _loop_detect_attach,
     detach as _loop_detect_detach,
     feed as _loop_detect_feed,
+    make_anthropic_sse_terminator as _loop_detect_anthropic_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
-from core.proxy_sampling import PROXY_SAMPLING_PATHS, apply_proxy_sampling_overrides
+from core.proxy_sampling import (
+    ANTHROPIC_SAMPLING_PATHS, PROXY_SAMPLING_PATHS,
+    apply_anthropic_sampling_overrides, apply_proxy_sampling_overrides,
+)
 from core.thinking import THINKING_PATHS, apply_thinking_for_path
 from core.token_limits import TOKEN_LIMITS_PATHS, apply_token_limits_for_path
 from core.request_log import record_request, SSEAccumulator
@@ -395,6 +400,8 @@ def _apply_proxy_sampling_request_overrides(req_data: bytes, path: str, config: 
     updated_body = body
     if path in PROXY_SAMPLING_PATHS:
         updated_body = apply_proxy_sampling_overrides(updated_body, config)
+    elif path in ANTHROPIC_SAMPLING_PATHS:
+        updated_body = apply_anthropic_sampling_overrides(updated_body, config)
     updated_body = apply_thinking_for_path(updated_body, path, config)
     # After the thinking pass on purpose: token_limits reads "did the client
     # choose" off this body, which is safe because thinking only writes
@@ -424,23 +431,29 @@ def _apply_upstream_model_name(req_data: bytes, inst: dict | None) -> bytes:
 
 
 def _check_proxy_auth(environ, start_response):
-    """Enforce bearer token auth on proxy ports when require_auth is enabled.
+    """Enforce API key auth on proxy ports when require_auth is enabled. The
+    key comes in `Authorization: Bearer` or, from the Anthropic SDK, `x-api-key`.
 
-    Returns True if the request should be blocked (response already sent),
-    False if the request is allowed to proceed.
+    Returns the 401 body to send if the request is blocked (its status already
+    started), or None if the request is allowed to proceed.
     """
-    from api.auth import is_require_auth_enabled, verify_bearer_token
+    from api.auth import auth_error_payload, is_require_auth_enabled, verify_client_token
 
     if not is_require_auth_enabled():
-        return False
+        return None
 
-    error = verify_bearer_token(environ.get("HTTP_AUTHORIZATION", ""), strict=True)
+    error = verify_client_token({
+        "Authorization": environ.get("HTTP_AUTHORIZATION", ""),
+        "x-api-key": environ.get("HTTP_X_API_KEY", ""),
+    })
     if not error:
-        return False
+        return None
 
     start_response("401 Unauthorized",
                    [("Content-Type", "application/json")])
-    return True
+    payload = auth_error_payload(environ.get("PATH_INFO", ""), error,
+                                 environ.get("HTTP_ANTHROPIC_VERSION", ""))
+    return [json.dumps(payload).encode()]
 
 
 def _peek_inference_body(environ: dict) -> dict | None:
@@ -508,8 +521,9 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
         from api.instances import relaunch_inactive_instance
 
         # Auth check - blocks the request if token is missing/invalid
-        if _check_proxy_auth(environ, start_response):
-            return [json.dumps({"error": "API key required"}).encode()]
+        refused = _check_proxy_auth(environ, start_response)
+        if refused:
+            return refused
 
         # Parse body once for inference endpoints; used for both model
         # extraction and (optionally) the recording pipeline.
@@ -686,6 +700,7 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
             loop_buf = None
             loop_extractor = None
             loop_client_is_openai = False
+            loop_tracker = None
             if is_sse:
                 inst_config = effective_inst.get("config", {}) if effective_inst else {}
                 loop_buf = _loop_detect_attach(effective_id, inst_config)
@@ -699,6 +714,10 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                         "/v1/chat/completions" in _p
                         or "/v1/completions" in _p
                     )
+                    # An Anthropic stream is ended in its own events, so
+                    # follow its blocks (#201).
+                    if _p == "/v1/messages":
+                        loop_tracker = _LoopDetectAnthropicTracker()
 
             def _relay_and_close():
                 acc = SSEAccumulator() if (handle and is_sse) else None
@@ -723,11 +742,20 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
                         # can never break the stream.
                         if loop_buf is not None and loop_extractor is not None and chunk:
                             try:
+                                if loop_tracker is not None:
+                                    loop_tracker.feed(chunk)
                                 new_text = loop_extractor.extract(chunk)
                                 if new_text and _loop_detect_feed(loop_buf, new_text):
                                     # Detected. Synthesize terminator and stop
                                     # relaying.
-                                    if loop_client_is_openai:
+                                    if loop_tracker is not None:
+                                        try:
+                                            yield _loop_detect_anthropic_terminator(loop_tracker)
+                                        except Exception as e:
+                                            logger.warning(
+                                                "loop_detect: anthropic terminator emit failed: %s", e,
+                                            )
+                                    elif loop_client_is_openai:
                                         try:
                                             model_name_hint = (
                                                 effective_inst.get("model_name", "")

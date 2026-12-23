@@ -771,10 +771,12 @@ def _forward_inference(node: dict, path: str, body: bytes, content_type: str | N
     }
     if content_type:
         headers["Content-Type"] = content_type
-    # Forward the client's API key so the peer authenticates it as a normal client.
-    auth = request.headers.get("Authorization")
-    if auth:
-        headers["Authorization"] = auth
+    # Forward the client's API key so the peer authenticates it as a normal
+    # client, and the Anthropic SDK's version headers (#201).
+    for name in ("Authorization", "x-api-key", "anthropic-version", "anthropic-beta"):
+        value = request.headers.get(name)
+        if value:
+            headers[name] = value
     # Count the in-flight forward BEFORE the call (rolled back on failure). With
     # stream=True, cluster_request() doesn't return until the peer's first byte -
     # the model's time-to-first-token on a slow node. Incrementing only after
@@ -803,9 +805,8 @@ def _forward_inference(node: dict, path: str, body: bytes, content_type: str | N
                        name, rs.request_timeout(), e)
         msg = (f"peer {name} accepted the request but did not respond within "
                f"the request timeout ({rs.request_timeout()}s); it may still be processing")
-        # Ollama's surface carries the error as a plain string, OpenAI's nested.
-        error = msg if request.path.startswith("/api/") else {"message": msg}
-        return Response(_json.dumps({"error": error}),
+        from core.api_errors import error_payload, family_for_path
+        return Response(_json.dumps(error_payload(family_for_path(request.path), msg, 504)),
                         status=504, mimetype="application/json")
     except Exception as e:
         _inflight_dec(nid)

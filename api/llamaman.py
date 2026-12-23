@@ -20,6 +20,7 @@ from config import (
     logger,
 )
 from core import runtime_settings as rs
+from core.api_errors import error_payload
 from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
@@ -28,20 +29,22 @@ from core.helpers import (
     request_local_worker,
 )
 from core.loop_detect import (
+    AnthropicStreamTracker as _LoopDetectAnthropicTracker,
     SSETextExtractor as _LoopDetectSSEExtractor,
     attach as _loop_detect_attach,
     detach as _loop_detect_detach,
     feed as _loop_detect_feed,
     make_ollama_terminator as _loop_detect_ollama_terminator,
+    make_anthropic_sse_terminator as _loop_detect_anthropic_terminator,
     make_openai_sse_terminator as _loop_detect_openai_terminator,
 )
 from core.engines import load_timeout_for, upstream_body
-from core.proxy_sampling import apply_proxy_sampling_overrides
-from core.thinking import apply_openai_thinking, ollama_think_to_openai
+from core.proxy_sampling import apply_anthropic_sampling_overrides, apply_proxy_sampling_overrides
+from core.thinking import apply_anthropic_thinking, apply_openai_thinking, ollama_think_to_openai
 from core.token_limits import (
-    apply_completions_token_limits, apply_openai_chat_token_limits,
+    apply_anthropic_token_limits, apply_completions_token_limits, apply_openai_chat_token_limits,
 )
-from core.request_log import record_request, finalize_async, SSEAccumulator
+from core.request_log import record_request, finalize_async, normalize_usage, SSEAccumulator
 from api.models import (
     cached_library,
     detect_quant,
@@ -362,26 +365,29 @@ class ModelUnavailable(str):
         return self
 
 
-def _model_error_response(err: str, payload: dict, default_status: int):
-    resp = jsonify(payload)
-    resp.status_code = getattr(err, "http_status", default_status)
+class ModelNotFound(str):
+    """_ensure_model_running's error when no model has that name. Carries no
+    status: Ollama and OpenAI answer it like any other plain error, and only
+    the Anthropic API says 404."""
+
+
+# The status of a model error that doesn't carry its own.
+_MODEL_ERROR_STATUS = {"ollama": 500, "openai": 503, "anthropic": 503}
+
+
+def _model_error_response(err: str, family: str):
+    default = _MODEL_ERROR_STATUS[family]
+    if family == "anthropic" and isinstance(err, ModelNotFound):
+        default = 404
+    status = getattr(err, "http_status", default)
+    resp = jsonify(error_payload(family, str(err), status, code=getattr(err, "code", None)))
+    resp.status_code = status
     if getattr(err, "retry_elsewhere", False):
         from api.cluster import RETRY_ELSEWHERE_HEADER, _request_hops
         # Only for a forwarding peer; a client has no "elsewhere" to try.
         if _request_hops() >= 1:
             resp.headers[RETRY_ELSEWHERE_HEADER] = "1"
     return resp
-
-
-def _ollama_model_error(err: str):
-    return _model_error_response(err, {"error": str(err)}, 500)
-
-
-def _openai_model_error(err: str):
-    error = {"message": str(err)}
-    if getattr(err, "code", None):
-        error["code"] = err.code
-    return _model_error_response(err, {"error": error}, 503)
 
 
 # Which member of a group serves its alias: never a sleeper while a sibling is
@@ -721,7 +727,7 @@ def _ensure_model_running(
             return None, ModelUnavailable(unroutable["code"], unroutable["message"],
                                           http_status=unroutable["http_status"], retry_elsewhere=False)
     if model is None:
-        return None, f"model '{model_name}' not found"
+        return None, ModelNotFound(f"model '{model_name}' not found")
 
     # Fast path: model is already healthy - no lock needed
     inst = _find_running_instance_for_model(model["path"])
@@ -1562,7 +1568,7 @@ def _upstream_failure(resp) -> tuple[int, str]:
 @dataclass(frozen=True)
 class _Route:
     endpoint: str                      # request-log label
-    ollama: bool                       # Ollama error shape and eviction, else OpenAI
+    family: str                        # "ollama", "openai" or "anthropic": error shape, eviction
     prepare: Callable                  # (body, inst) -> (body to log, body to forward)
     forward: Callable                  # (call, stream) -> (response, streamed)
     stream: Callable = lambda body: False
@@ -1571,15 +1577,15 @@ class _Route:
     log_returns: bool = False          # log each non-streamed answer (chat routes)
 
     def error(self, message: str, status: int):
-        payload = {"error": message} if self.ollama else {"error": {"message": message}}
-        return jsonify(payload), status
+        return jsonify(error_payload(self.family, message, status)), status
 
     def model_error(self, err: str):
-        return _ollama_model_error(err) if self.ollama else _openai_model_error(err)
+        return _model_error_response(err, self.family)
 
     def ensure_kwargs(self) -> dict:
-        # The Ollama API may evict; the OpenAI API follows its own toggle.
-        if self.ollama:
+        # The Ollama API may evict; the OpenAI and Anthropic APIs follow the
+        # OpenAI API's toggle.
+        if self.family == "ollama":
             return {}
         evict = _openai_can_evict_admin_instances()
         return {"allow_eviction": evict, "can_evict_admin": evict}
@@ -1772,10 +1778,10 @@ def _ollama_generate_unload(body: dict, model_name: str):
     return None
 
 
-_OLLAMA_CHAT = _Route(endpoint="ollama_chat", ollama=True, prepare=_ollama_prepare,
+_OLLAMA_CHAT = _Route(endpoint="ollama_chat", family="ollama", prepare=_ollama_prepare,
                       forward=_ollama_forwarder("chat"), stream=_ollama_stream,
                       check=_generation_check("handle chat completions"), log_returns=True)
-_OLLAMA_GENERATE = _Route(endpoint="ollama_generate", ollama=True, prepare=_ollama_prepare,
+_OLLAMA_GENERATE = _Route(endpoint="ollama_generate", family="ollama", prepare=_ollama_prepare,
                           forward=_ollama_forwarder("generate"), stream=_ollama_stream,
                           check=_generation_check("handle chat completions"),
                           early=_ollama_generate_unload, log_returns=True)
@@ -2001,8 +2007,20 @@ def _openai_group_entry(group: dict) -> dict:
     return entry
 
 
-@bp.route("/v1/models", methods=["GET"])
-def llamaman_v1_models():
+def _with_anthropic_fields(entry: dict) -> dict:
+    """An OpenAI model entry that an Anthropic client can read too (#201):
+    Anthropic's names for the same facts, next to OpenAI's. Each SDK reads its
+    own fields and ignores the rest."""
+    created = entry.get("created") or 0
+    entry["type"] = "model"
+    entry["display_name"] = entry["id"]
+    entry["created_at"] = datetime.fromtimestamp(created, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if entry.get("context_length"):
+        entry["max_input_tokens"] = entry["context_length"]
+    return entry
+
+
+def _v1_model_entries() -> list[dict]:
     from api.cluster_library import advertise_tag, openai_remote_entry, self_tag, tagged
     models = _advertised_library()
     data = [_openai_model_entry(m) for m in models]
@@ -2012,7 +2030,27 @@ def llamaman_v1_models():
     taken = {e["id"].lower() for e in data}
     data.extend(_remote_library_entries(taken, openai_remote_entry))
     data.extend(_cluster_group_entries(taken, _openai_group_entry))
-    return jsonify({"object": "list", "data": data})
+    return [_with_anthropic_fields(e) for e in data]
+
+
+@bp.route("/v1/models", methods=["GET"])
+def llamaman_v1_models():
+    data = _v1_model_entries()
+    # OpenAI's list, with Anthropic's paging fields: it is all one page.
+    return jsonify({"object": "list", "data": data, "has_more": False,
+                    "first_id": data[0]["id"] if data else None,
+                    "last_id": data[-1]["id"] if data else None})
+
+
+@bp.route("/v1/models/<path:model_id>", methods=["GET"])
+def llamaman_v1_model(model_id: str):
+    for entry in _v1_model_entries():
+        if entry["id"] == model_id:
+            return jsonify(entry)
+    # A GET has no path of its own to go by: the Anthropic SDK always sends
+    # anthropic-version.
+    family = "anthropic" if request.headers.get("anthropic-version") else "openai"
+    return jsonify(error_payload(family, f"model '{model_id}' not found", 404)), 404
 
 
 def _extract_completion_text(data) -> str:
@@ -2065,6 +2103,9 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
     # proxy/__init__.py's sidecar).
     loop_buf = _loop_detect_attach(inst_id, call.inst.get("config", {}))
     extractor = _LoopDetectSSEExtractor() if loop_buf is not None else None
+    # An Anthropic stream is ended in its own events, so follow its blocks.
+    tracker = (_LoopDetectAnthropicTracker()
+               if loop_buf is not None and call.route.family == "anthropic" else None)
 
     def _relay():
         acc = SSEAccumulator() if handle else None
@@ -2073,16 +2114,19 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
                 if acc is not None and acc.feed(chunk):
                     handle.mark_first_token()
                 yield chunk
-                # Loop detected: send an OpenAI-shaped end and stop relaying;
+                # Loop detected: send the family's end and stop relaying;
                 # the finally closes upstream, which stops llama-server.
                 if loop_buf is not None and extractor is not None and chunk:
                     try:
+                        if tracker is not None:
+                            tracker.feed(chunk)
                         new_text = extractor.extract(chunk)
                         if new_text and _loop_detect_feed(loop_buf, new_text):
                             try:
-                                yield _loop_detect_openai_terminator(model_name)
+                                yield (_loop_detect_anthropic_terminator(tracker) if tracker is not None
+                                       else _loop_detect_openai_terminator(model_name))
                             except Exception as e:
-                                logger.warning("loop_detect: openai terminator emit failed: %s", e)
+                                logger.warning("loop_detect: terminator emit failed: %s", e)
                             break
                     except Exception as e:
                         logger.warning("loop_detect: fork in %s failed: %s", call.route.endpoint, e)
@@ -2101,9 +2145,21 @@ def _relay_openai_stream(call: _Call, resp, mimetype: str):
     return Response(_relay(), mimetype=mimetype, headers={"Cache-Control": "no-cache"})
 
 
+def _anthropic_upstream_error(call: _Call, resp):
+    """An upstream error on an Anthropic route: its status, in Anthropic's
+    shape, whatever shape the engine answered in."""
+    _touch_instance(call.inst_id)
+    status, message = _upstream_failure(resp)
+    if call.handle:
+        call.handle.set_error(status, message[:500])
+    return call.route.error(message, status)
+
+
 def _openai_answer(call: _Call, resp, t_start: float, log_text: Callable, usage_of: Callable):
     """A non-streamed upstream answer, passed on with its status."""
     inst_id, handle = call.inst_id, call.handle
+    if call.route.family == "anthropic" and resp.status_code >= 400:
+        return _anthropic_upstream_error(call, resp)
     _touch_instance(inst_id)
     try:
         data = resp.json()
@@ -2146,6 +2202,13 @@ def _openai_forwarder(upstream_path: str, log_text: Callable, usage_of: Callable
             if call.handle:
                 call.handle.set_error(unreachable_status, str(e))
             return call.route.error(str(e), unreachable_status), False
+        if stream and call.route.family == "anthropic" and resp.status_code >= 400:
+            # Not a 200 stream: the Anthropic SDK reads an error from the
+            # status, before any event.
+            try:
+                return _anthropic_upstream_error(call, resp), False
+            finally:
+                resp.close()
         if stream:
             mimetype = "text/event-stream"
             if upstream_mimetype:
@@ -2229,7 +2292,7 @@ def _embedding_check(inst: dict, model_name: str):
 
 
 _OPENAI_CHAT = _Route(
-    endpoint="openai_chat", ollama=False, prepare=_openai_chat_prepare, stream=_openai_stream,
+    endpoint="openai_chat", family="openai", prepare=_openai_chat_prepare, stream=_openai_stream,
     forward=_openai_forwarder("/v1/chat/completions", _chat_reply_text,
                               lambda data: data.get("usage", {})),
     check=_generation_check("handle chat completions"), log_returns=True)
@@ -2237,12 +2300,12 @@ _OPENAI_CHAT = _Route(
 # The raw completion endpoints: the body goes to llama-server unchanged in
 # shape (no chat template, no schema translation); it serves them natively.
 _OPENAI_COMPLETIONS = _Route(
-    endpoint="openai_completions", ollama=False, prepare=_completion_prepare("max_tokens"),
+    endpoint="openai_completions", family="openai", prepare=_completion_prepare("max_tokens"),
     stream=_openai_stream, check=_generation_check("generate completions"),
     forward=_openai_forwarder("/v1/completions", _extract_completion_text, _completion_usage,
                               upstream_mimetype=True))
 _LLAMACPP_COMPLETION = _Route(
-    endpoint="llamacpp_completion", ollama=False, prepare=_completion_prepare("n_predict"),
+    endpoint="llamacpp_completion", family="openai", prepare=_completion_prepare("n_predict"),
     stream=_openai_stream, check=_generation_check("generate completions"),
     forward=_openai_forwarder("/completion", _extract_completion_text, _completion_usage,
                               upstream_mimetype=True))
@@ -2251,19 +2314,65 @@ _LLAMACPP_COMPLETION = _Route(
 # answers 501 for a model that isn't a decision model); the log records the
 # answers.
 _SYSTEMONE = _Route(
-    endpoint="systemone", ollama=False, prepare=_as_sent, stream=_openai_stream,
+    endpoint="systemone", family="openai", prepare=_as_sent, stream=_openai_stream,
     forward=_openai_forwarder("/v1/systemone", _decision_answers_text, _completion_usage,
                               upstream_mimetype=True))
 
 # Never streamed. A dead worker is a 502 here, as before (#182 kept it).
 _EMBEDDINGS = _Route(
-    endpoint="openai_embed", ollama=False, prepare=_as_sent, check=_embedding_check,
+    endpoint="openai_embed", family="openai", prepare=_as_sent, check=_embedding_check,
     forward=_openai_forwarder("/v1/embeddings", _json_text, _json_usage, unreachable_status=502))
 # No llamaman-side check that the instance is a reranker: llama-server answers
 # 501 with its own message when it isn't, and that is passed on.
 _RERANK = _Route(
-    endpoint="rerank", ollama=False, prepare=_as_sent,
+    endpoint="rerank", family="openai", prepare=_as_sent,
     forward=_openai_forwarder("/v1/rerank", _json_text, _json_usage, unreachable_status=502))
+
+
+# --- Anthropic: /v1/messages, /v1/messages/count_tokens ----------------------
+# llama-server and Strata serve the Messages API themselves, so the body goes
+# as sent, with sampling overrides, Thinking and token limits on Anthropic's
+# own fields.
+
+def _anthropic_prepare(body: dict, inst: dict):
+    from api.cluster import effective_inference_config
+    inference_config = effective_inference_config(inst)
+    body = apply_anthropic_sampling_overrides(body, inference_config)
+    body = apply_anthropic_thinking(body, inference_config)
+    # After thinking, as on the proxy port: token limits read whether the
+    # client turned thinking on.
+    body = apply_anthropic_token_limits(body, inference_config)
+    return body, upstream_body(body, inst)
+
+
+def _anthropic_reply_text(data) -> str:
+    blocks = data.get("content") if isinstance(data, dict) else None
+    return "".join(b.get("text") or "" for b in blocks or []
+                   if isinstance(b, dict) and b.get("type") == "text")
+
+
+def _anthropic_usage(data):
+    return normalize_usage(data.get("usage")) if isinstance(data, dict) else None
+
+
+_ANTHROPIC_MESSAGES = _Route(
+    endpoint="anthropic_messages", family="anthropic", prepare=_anthropic_prepare,
+    stream=_openai_stream, check=_generation_check("handle messages"), log_returns=True,
+    forward=_openai_forwarder("/v1/messages", _anthropic_reply_text, _anthropic_usage))
+_ANTHROPIC_COUNT_TOKENS = _Route(
+    endpoint="anthropic_count_tokens", family="anthropic", prepare=_as_sent,
+    forward=_openai_forwarder("/v1/messages/count_tokens", _json_text, _json_usage,
+                              unreachable_status=502))
+
+
+@bp.route("/v1/messages", methods=["POST"])
+def llamaman_v1_messages():
+    return _serve(_ANTHROPIC_MESSAGES)
+
+
+@bp.route("/v1/messages/count_tokens", methods=["POST"])
+def llamaman_v1_messages_count_tokens():
+    return _serve(_ANTHROPIC_COUNT_TOKENS)
 
 
 @bp.route("/v1/chat/completions", methods=["POST"])

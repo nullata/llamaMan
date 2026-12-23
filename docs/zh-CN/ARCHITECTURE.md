@@ -65,7 +65,7 @@ flowchart TB
 
 ### 使用模型 API
 
-推荐的连接方式是 llamaMan 的模型 API：兼容 Ollama 和 OpenAI，位于 `:42069`（`LLAMAMAN_PROXY_PORT`）以及 UI 端口 `:5000`。客户端发送模型名称，llamaMan 负责启动或唤醒模型、执行模型数量上限、为请求排队，并在节点之间路由。模型自己的端口不做其中任何一件事。
+推荐的连接方式是 llamaMan 的模型 API：兼容 Ollama、OpenAI 和 Anthropic，位于 `:42069`（`LLAMAMAN_PROXY_PORT`）以及 UI 端口 `:5000`。客户端发送模型名称，llamaMan 负责启动或唤醒模型、执行模型数量上限、为请求排队，并在节点之间路由。模型自己的端口不做其中任何一件事。
 
 可以使用 API 在 `/api/tags` 和 `/v1/models` 中列出的任一名称请求模型：
 

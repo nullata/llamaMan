@@ -79,9 +79,11 @@ class ListModelsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             sub = os.path.join(d, "strata", "iq2_xs", "IQ2_XS")
             os.makedirs(sub)
-            for i in (1, 2):
-                open(os.path.join(sub, f"Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-0000{i}-of-00002.gguf"), "wb").close()
-            open(os.path.join(d, "plain-Q4_K_M.gguf"), "wb").close()
+            names = [os.path.join(sub, f"Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-0000{i}-of-00002.gguf")
+                     for i in (1, 2)] + [os.path.join(d, "plain-Q4_K_M.gguf")]
+            for name in names:      # one byte each: an empty .gguf isn't a model
+                with open(name, "wb") as f:
+                    f.write(b"x")
             models = {m["name"]: m for m in models_api.discover_models(d)}
         self.assertEqual(models[SHARD_NAME]["engine_models"], {"strata": "strata/qwen-IQ2_XS"})
         self.assertNotIn("engine_models", models["plain-Q4_K_M"])

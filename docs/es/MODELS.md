@@ -65,13 +65,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | Gestionados por Ollama primero (LRU), luego lanzados por admin | - |
 | **Ollama API** | Gestionados por Ollama (LRU) | Lanzados por admin *(por defecto)* |
-| **OpenAI API** | Nada *(por defecto; devuelve 503 cuando está lleno)* | Todo *(por defecto)* |
+| **OpenAI / Anthropic API** | Nada *(por defecto; devuelve 503 cuando está lleno)* | Todo *(por defecto)* |
 
 Tres interruptores bajo **Settings → App Settings** relajan estos valores por defecto:
 
 - **Enforce the model limit for admin UI launches** - desalojo LRU silencioso antes del lanzamiento (gestionados por Ollama primero). Desactivado por defecto → la UI pregunta primero.
 - **Allow Ollama API to evict admin-launched models** - repliegue cuando no hay modelos gestionados por Ollama disponibles. Desactivado por defecto.
-- **Allow OpenAI API to evict admin-launched models** - concede a la API OpenAI el mismo desalojo LRU que Ollama. Desactivado por defecto.
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - concede a ambas APIs el mismo desalojo LRU que Ollama. Desactivado por defecto.
 
 Otros detalles:
 

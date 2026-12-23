@@ -62,13 +62,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | Ollama 管理を優先（LRU）、次いで管理者が起動したもの | - |
 | **Ollama API** | Ollama 管理（LRU） | 管理者が起動したもの *(デフォルト)* |
-| **OpenAI API** | なし *(デフォルト。満杯時は 503 を返却)* | すべて *(デフォルト)* |
+| **OpenAI / Anthropic API** | なし *(デフォルト。満杯時は 503 を返却)* | すべて *(デフォルト)* |
 
 **Settings → App Settings** にある3つのトグルで、これらのデフォルトを緩和できます:
 
 - **Enforce the model limit for admin UI launches** - 起動前にサイレントで LRU エビクションを実行（Ollama 管理を優先）。デフォルトはオフ → UI が先に確認を促します。
 - **Allow Ollama API to evict admin-launched models** - Ollama 管理のモデルが利用できない場合のフォールバック。デフォルトはオフ。
-- **Allow OpenAI API to evict admin-launched models** - OpenAI API に Ollama と同様の LRU エビクションを許可。デフォルトはオフ。
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - OpenAI API と Anthropic API の両方に Ollama と同様の LRU エビクションを許可。デフォルトはオフ。
 
 その他の詳細:
 

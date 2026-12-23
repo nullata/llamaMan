@@ -150,7 +150,7 @@ Dos controles independientes en la sección **Anti-Loop** del formulario de lanz
 **Detección de bucles de salida (dura, a posteriori).** Cuando DRY no basta — el modelo sigue atascado en un atractor estable — el proxy de llamaman vigila el texto de salida visible del asistente (content + reasoning) mientras se transmite al cliente. En cada cadencia de escaneo (por defecto: en línea cada 64 chunks, más un fallback de worker de 10 s), se comprueba la repetición de los últimos `min_chunk_chars` del búfer. Si aparecen ≥ `min_repetitions` veces, el turno se termina:
 
 - **Se cierra la conexión upstream a llama-server** — el stop-on-client-disconnect de llama-server detiene la generación, liberando el modelo para la siguiente petición.
-- **Se inyecta un terminador sintético en el stream del cliente** — los clientes OpenAI ven un último delta con `finish_reason=stop` y contenido `[llamaman: output loop detected, ending turn]`; los clientes Ollama ven `done_reason: "loop_detected"` en una línea `done: true`.
+- **Se inyecta un terminador sintético en el stream del cliente** — los clientes OpenAI ven un último delta con `finish_reason=stop` y contenido `[llamaman: output loop detected, ending turn]`; los clientes Ollama ven `done_reason: "loop_detected"` en una línea `done: true`; los clientes Anthropic (`/v1/messages`) reciben el mismo aviso en un bloque de texto, luego `message_delta` con `stop_reason: "end_turn"` y `message_stop`.
 
 *Output Loop Detection* (lado del proxy; actualizado en vivo desde el preset — la siguiente petición toma los nuevos umbrales):
 
@@ -163,7 +163,7 @@ Dos controles independientes en la sección **Anti-Loop** del formulario de lanz
 | Fallback scan (seconds) | `10` | Worker en segundo plano para streams que emiten tokens demasiado lentos para alcanzar el umbral en línea |
 
 **Dónde vigila:**
-- **Rutas de compatibilidad en `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`) — siempre, cuando el interruptor está activado para el preset de la instancia destino.
+- **Rutas de compatibilidad en `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`; Anthropic `/v1/messages`) — siempre, cuando el interruptor está activado para el preset de la instancia destino.
 - **Puertos por instancia (`8000-8020`)** — solo cuando ya hay un proxy sidecar para esa instancia (es decir, Idle Timeout, Max Concurrent, o Proxy Sampling Overrides también activados). La detección de bucles no spawnea por sí sola un proxy sidecar — activa uno de los otros tres para vigilar también las peticiones directas.
 
 **Ajuste fino:**

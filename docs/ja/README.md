@@ -5,7 +5,7 @@
 <h3 align="center">すべてのローカルモデルを、ひとつのエンドポイントで。</h3>
 
 <p align="center">
-  <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> と <a href="STRATA.md">Strata</a> のコンテナを、1 台のマシンでもクラスター全体でも起動・スリープ・ウェイク・退避し、<br>Ollama / OpenAI 互換の単一 API の背後にまとめ、ブラウザ UI から操作します。
+  <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> と <a href="STRATA.md">Strata</a> のコンテナを、1 台のマシンでもクラスター全体でも起動・スリープ・ウェイク・退避し、<br>Ollama / OpenAI / Anthropic 互換の単一 API の背後にまとめ、ブラウザ UI から操作します。
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ NVIDIA、AMD (ROCm)、Intel Arc、CPU を単一のフローでサポート。ハ
 </td>
 <td width="50%" valign="top">
 
-**🔌 `:42069` での Ollama + OpenAI プロキシ**<br>
+**🔌 `:42069` での Ollama・OpenAI + Anthropic プロキシ**<br>
 Open WebUI にそのまま組み込み可能。モデルをオンデマンドで自動起動し、**Max models loaded at once** (Settings → Node & limits) 到達後は LRU でエビクション
 
 </td>
@@ -181,7 +181,7 @@ NVIDIA ネイティブ VRAM 監視を行う場合は、`docker-compose.yml` 内�
 1. **モデルの取得:** models ディレクトリに `.gguf` ファイルを配置するか、UI を開き、**Models → Download** で Hugging Face リポジトリを選択して llamaMan にプルさせます。
 2. **モデルの起動:** ダッシュボードで **Launch** をクリックし、ライブラリからモデルを選んで起動します。llamaMan は llama-server コンテナを生成し、インスタンスがステータスバッジとともに表示されます。デフォルト設定（4096 ctx、自動 GPU レイヤー）はほとんどのモデルで機能します。**Save Preset** で設定が記憶されます。すべての起動フィールドは [起動設定](LAUNCH-SETTINGS.md) に記載されています。
 3. **API キーの作成:** **API Keys** でキーを作成します（`llm-xxxxxxxxxx`）。モデルエンドポイントはデフォルトで Bearer トークンを要求します。
-4. **クライアントの設定:** 任意の OpenAI または Ollama クライアントが `:42069` に対して動作します。Open WebUI の場合:
+4. **クライアントの設定:** 任意の OpenAI、Ollama、Anthropic クライアントが `:42069` に対して動作します（Anthropic の SDK は `/v1/messages` に送信します）。Open WebUI の場合:
 
 ```yaml
 open-webui:
@@ -193,7 +193,7 @@ open-webui:
 
 Open WebUI は `/api/tags` 経由でモデルを一覧表示します（**Display Name** を設定していない限り GGUF ファイル名語幹で表示）。モデルを選択すると自動的に起動し、正常（healthy）になるまで待機してからプロキシ転送します。生の量子化ファイル名の代わりにわかりやすい名前を表示するには、モデルごとに **Display Name** を設定してください。
 
-> **上限に関する注意点:** モデル上限の既定値は 1 です（**Settings → Node & limits**）。上限が設定されている場合、満杯になると Ollama 接続は LRU モデルをエビクションしますが、OpenAI 接続（`OPENAI_API_BASE_URLS`）はデフォルトで **503** を返します - どちらかのパスを選択するか、上限を引き上げてください。ルール: [モデルのエビクション](MODELS.md#model-eviction)
+> **上限に関する注意点:** モデル上限の既定値は 1 です（**Settings → Node & limits**）。上限が設定されている場合、満杯になると Ollama 接続は LRU モデルをエビクションしますが、OpenAI 接続（`OPENAI_API_BASE_URLS`）は Anthropic クライアントと同じく、デフォルトで **503** を返します - どちらかのパスを選択するか、上限を引き上げてください。ルール: [モデルのエビクション](MODELS.md#model-eviction)
 
 問題が発生した場合は、後述の [トラブルシューティング](#-トラブルシューティング) で初回のよくある失敗事例をカバーしています。
 
@@ -278,7 +278,7 @@ flowchart LR
 | GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認。Intel Arc の VRAM が n/a: `/dev/dri` もデバイスとして llamaMan コンテナに渡す（ボリュームではなく `devices:`）。A シリーズまたはカーネル 6.18 より前では `PERFMON` ケーパビリティも追加 |
 | OpenWebUI にモデルが表示されない | `OLLAMA_BASE_URL=http://llamaman:42069` を確認。`/api/tags` がモデルを返すか確認 |
 | OpenWebUI で 401 が発生する | `require_auth` が有効（デフォルト）。API キーを作成し、OpenWebUI で `OPENAI_API_KEYS` を設定 |
-| モデル満杯時に OpenAI クライアントで 503 が発生する | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API はデフォルトでエビクションを実行できません。上限を引き上げるか、エビクショントグルを有効にしてください: [モデルのエビクション](MODELS.md#model-eviction) |
+| モデル満杯時に OpenAI または Anthropic クライアントで 503 が発生する | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API と Anthropic API はデフォルトでエビクションを実行できません。上限を引き上げるか、エビクショントグルを有効にしてください: [モデルのエビクション](MODELS.md#model-eviction) |
 | ポートの競合 | フォームが未使用のポートを自動提案します。必要に応じて調整してください |
 
 完全な対応表: [トラブルシューティング](TROUBLESHOOTING.md)

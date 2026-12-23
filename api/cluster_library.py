@@ -192,9 +192,11 @@ def _hosts(name: str, local: dict | None, peers: list[tuple[dict, dict]]) -> lis
 # ---------------------------------------------------------------------------
 
 def _error(status: int, message: str) -> Response:
-    # Ollama's surface carries the error as a plain string, OpenAI's nested.
-    error = message if request.path.startswith("/api/") else {"message": message}
-    return Response(json.dumps({"error": error}), status=status, mimetype="application/json")
+    # In the client family's shape: Ollama's a plain string, OpenAI's nested,
+    # Anthropic's typed (core/api_errors.py).
+    from core.api_errors import error_payload, family_for_path
+    payload = error_payload(family_for_path(request.path), message, status)
+    return Response(json.dumps(payload), status=status, mimetype="application/json")
 
 
 def _set_name(body: dict, name: str) -> None:

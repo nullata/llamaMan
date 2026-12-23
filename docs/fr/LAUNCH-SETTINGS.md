@@ -150,7 +150,7 @@ Deux contrôles indépendants dans la section **Anti-Loop** du formulaire de lan
 **Output loop detection (dur, a posteriori)**. Quand DRY ne suffit pas — le modèle reste bloqué dans un attracteur stable — le proxy de llamaman surveille le texte de sortie visible de l'assistant (content + reasoning) pendant son streaming vers le client. À chaque cadence de scan (défaut : en ligne toutes les 64 portions, plus un repli worker de 10 s), les derniers `min_chunk_chars` du tampon sont vérifiés pour répétition. S'ils apparaissent ≥ `min_repetitions` fois, le tour est terminé :
 
 - **La connexion upstream vers llama-server est fermée** — le stop-on-client-disconnect de llama-server arrête la génération, libérant le modèle pour la requête suivante.
-- **Un terminateur synthétique est injecté dans le stream du client** — les clients OpenAI voient un dernier delta avec `finish_reason=stop` et le contenu `[llamaman: output loop detected, ending turn]` ; les clients Ollama voient `done_reason: "loop_detected"` sur une ligne `done: true`.
+- **Un terminateur synthétique est injecté dans le stream du client** — les clients OpenAI voient un dernier delta avec `finish_reason=stop` et le contenu `[llamaman: output loop detected, ending turn]` ; les clients Ollama voient `done_reason: "loop_detected"` sur une ligne `done: true` ; les clients Anthropic (`/v1/messages`) reçoivent le même avis dans un bloc de texte, puis `message_delta` avec `stop_reason: "end_turn"` et `message_stop`.
 
 *Output Loop Detection* (côté proxy ; mis à jour en direct depuis le préréglage — la requête suivante prend les nouveaux seuils) :
 
@@ -163,7 +163,7 @@ Deux contrôles indépendants dans la section **Anti-Loop** du formulaire de lan
 | Fallback scan (seconds) | `10` | Worker en arrière-plan pour les streams qui émettent des tokens trop lentement pour atteindre le seuil en ligne |
 
 **Où il surveille :**
-- **Routes de compatibilité sur `:42069`** (Ollama `/api/chat`, `/api/generate` ; OpenAI `/v1/chat/completions`, `/v1/completions`) — toujours, quand l'interrupteur est activé sur le préréglage de l'instance cible.
+- **Routes de compatibilité sur `:42069`** (Ollama `/api/chat`, `/api/generate` ; OpenAI `/v1/chat/completions`, `/v1/completions` ; Anthropic `/v1/messages`) — toujours, quand l'interrupteur est activé sur le préréglage de l'instance cible.
 - **Ports par instance (`8000-8020`)** — seulement quand un proxy sidecar est déjà présent pour cette instance (c'est-à-dire Idle Timeout, Max Concurrent, ou Proxy Sampling Overrides aussi activés). La loop detection ne lance pas de proxy sidecar à elle seule — activez un des trois autres pour surveiller aussi les accès directs.
 
 **Réglage :**

@@ -65,13 +65,13 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 |---|---|---|
 | **Admin UI** | Ollama-verwaltete zuerst (LRU), dann admin-gestartete | - |
 | **Ollama API** | Ollama-verwaltete (LRU) | Admin-gestartete *(standardmäßig)* |
-| **OpenAI API** | Nichts *(standardmäßig; liefert 503 wenn voll)* | Alles *(standardmäßig)* |
+| **OpenAI / Anthropic API** | Nichts *(standardmäßig; liefert 503 wenn voll)* | Alles *(standardmäßig)* |
 
 Drei Umschalter unter **Settings → App Settings** lockern diese Defaults:
 
 - **Enforce the model limit for admin UI launches** - stille LRU-Eviction vor dem Launch (Ollama-verwaltete zuerst). Standardmäßig aus → das UI fragt erst nach.
 - **Allow Ollama API to evict admin-launched models** - Fallback, wenn keine Ollama-verwalteten Modelle verfügbar sind. Standardmäßig aus.
-- **Allow OpenAI API to evict admin-launched models** - gewährt der OpenAI-API dieselbe LRU-Eviction wie Ollama. Standardmäßig aus.
+- **Allow the OpenAI and Anthropic APIs to evict admin-launched models** - gewährt beiden APIs dieselbe LRU-Eviction wie Ollama. Standardmäßig aus.
 
 Weitere Details:
 

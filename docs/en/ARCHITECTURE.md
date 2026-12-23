@@ -63,7 +63,7 @@ Each running model has its own port, taken from a pool (`PORT_RANGE_START`–`PO
 
 ### Use the model API
 
-The recommended way to connect is llamaMan's model API: Ollama and OpenAI compatible, on `:42069` (`LLAMAMAN_PROXY_PORT`) and on the UI port `:5000`. A client sends a model name, and llamaMan starts or wakes the model, enforces the model limit, queues requests and routes them across nodes. A model's own port does none of this.
+The recommended way to connect is llamaMan's model API: Ollama, OpenAI and Anthropic compatible, on `:42069` (`LLAMAMAN_PROXY_PORT`) and on the UI port `:5000`. A client sends a model name, and llamaMan starts or wakes the model, enforces the model limit, queues requests and routes them across nodes. A model's own port does none of this.
 
 A model can be requested by any of the names the API lists in `/api/tags` and `/v1/models`:
 

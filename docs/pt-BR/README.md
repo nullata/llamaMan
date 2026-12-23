@@ -5,7 +5,7 @@
 <h3 align="center">Um único endpoint para todos os seus modelos locais.</h3>
 
 <p align="center">
-  Inicia, suspende, desperta e despeja contêineres <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> e <a href="STRATA.md">Strata</a> em uma máquina ou em um cluster inteiro,<br>por trás de uma única API compatível com Ollama e OpenAI, controlada por uma interface no navegador.
+  Inicia, suspende, desperta e despeja contêineres <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> e <a href="STRATA.md">Strata</a> em uma máquina ou em um cluster inteiro,<br>por trás de uma única API compatível com Ollama, OpenAI e Anthropic, controlada por uma interface no navegador.
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ um fluxo para NVIDIA, AMD (ROCm), Intel Arc, CPU; fabricante autodetectado (Vulk
 </td>
 <td width="50%" valign="top">
 
-**🔌 Proxy Ollama + OpenAI em `:42069`**<br>
+**🔌 Proxy Ollama, OpenAI + Anthropic em `:42069`**<br>
 o Open WebUI se conecta diretamente; os modelos auto-iniciam sob demanda e são desalojados por LRU ao atingir **Max models loaded at once** (Settings → Node & limits)
 
 </td>
@@ -181,7 +181,7 @@ O limite de modelos, os timeouts, o tipo e os dispositivos de GPU, as imagens pa
 1. **Consiga um modelo.** Ou solte um `.gguf` no seu diretório de modelos, ou abra a UI, escolha um repositório HuggingFace sob **Models → Download**, e deixe o llamaMan puxá-lo.
 2. **Lance-o.** Clique em **Launch** no painel, escolha o modelo na biblioteca e inicie. O llamaMan spawna um container llama-server e a instância aparece com um badge de status. Os padrões (ctx 4096, GPU layers auto) funcionam para a maioria dos modelos; **Save Preset** lembra suas configurações. Cada campo de lançamento está documentado em [Launch settings](LAUNCH-SETTINGS.md).
 3. **Crie uma chave de API.** Sob **API Keys**, crie uma (`llm-xxxxxxxxxx`). Os endpoints de modelos exigem um token bearer por padrão.
-4. **Aponte seu cliente para ele.** Qualquer cliente OpenAI ou Ollama funciona contra a `:42069`. Para o Open WebUI:
+4. **Aponte seu cliente para ele.** Qualquer cliente OpenAI, Ollama ou Anthropic funciona contra a `:42069` (o SDK da Anthropic envia para `/v1/messages`). Para o Open WebUI:
 
 ```yaml
 open-webui:
@@ -193,7 +193,7 @@ open-webui:
 
 O Open WebUI lista seus modelos via `/api/tags` (pelo radical do nome de arquivo GGUF a menos que você defina um **Display Name**); escolher um o auto-inicia, espera ficar healthy e então faz o proxy das requisições. Defina um **Display Name** por modelo para mostrar um nome amigável em vez do nome de arquivo de quant bruto.
 
-> **Ressalva do teto:** O limite de modelos é 1 por padrão (**Settings → Node & limits**). Com um teto definido, a conexão Ollama desaloja o modelo LRU quando cheio, mas a conexão OpenAI (`OPENAI_API_BASE_URLS`) retorna **503** por padrão - escolha um caminho ou aumente o teto. Regras: [Desalojo de modelos](MODELS.md#model-eviction).
+> **Ressalva do teto:** O limite de modelos é 1 por padrão (**Settings → Node & limits**). Com um teto definido, a conexão Ollama desaloja o modelo LRU quando cheio, mas a conexão OpenAI (`OPENAI_API_BASE_URLS`), assim como um cliente Anthropic, retorna **503** por padrão - escolha um caminho ou aumente o teto. Regras: [Desalojo de modelos](MODELS.md#model-eviction).
 
 Se algo der errado, [Solução de problemas](#-solução-de-problemas) abaixo cobre as falhas comuns da primeira inicialização.
 
@@ -278,7 +278,7 @@ Como funciona em profundidade - fluxo de requisição, despacho consciente de fi
 | Estatísticas GPU indisponíveis | NVIDIA: descomente o bloco `deploy.resources.reservations`. AMD/Intel: garanta que `/sys/class/drm:ro` está montado. Intel Arc mostra a VRAM como n/a: passe também `/dev/dri` ao contêiner do llamaMan como dispositivo (`devices:`, não como volume) e adicione a capacidade `PERFMON` para placas da série A ou kernels anteriores ao 6.18 |
 | Modelo não aparece no OpenWebUI | Garanta `OLLAMA_BASE_URL=http://llamaman:42069`. Confira que `/api/tags` retorna modelos |
 | OpenWebUI recebe 401 | `require_auth` está ligado (padrão). Crie uma chave de API e defina `OPENAI_API_KEYS` no OpenWebUI |
-| Cliente OpenAI recebe 503 com modelos cheios | Teto **Max models loaded at once** (Settings → Node & limits) atingido e a API OpenAI não pode desalojar por padrão. Aumente o teto ou habilite os toggles de desalojo: [Desalojo de modelos](MODELS.md#model-eviction) |
+| Cliente OpenAI ou Anthropic recebe 503 com modelos cheios | Teto **Max models loaded at once** (Settings → Node & limits) atingido e as APIs OpenAI e Anthropic não podem desalojar por padrão. Aumente o teto ou habilite os toggles de desalojo: [Desalojo de modelos](MODELS.md#model-eviction) |
 | Conflito de porta | O formulário auto-sugere uma porta livre; ajuste se preciso |
 
 Tabela completa: [Troubleshooting](TROUBLESHOOTING.md).

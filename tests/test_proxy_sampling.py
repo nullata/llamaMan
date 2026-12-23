@@ -184,5 +184,49 @@ class ProxySamplingTests(unittest.TestCase):
         self.assertEqual(forwarded_body["presence_penalty"], -0.4)
 
 
+_OVERRIDES = {
+    "proxy_sampling_override_enabled": True,
+    "proxy_sampling_temperature": 0.5,
+    "proxy_sampling_top_k": 20,
+    "proxy_sampling_top_p": 0.9,
+    "proxy_sampling_presence_penalty": 1.0,
+    "proxy_sampling_repeat_penalty": 1.1,
+}
+
+
+class AnthropicSamplingTests(unittest.TestCase):
+    """The Messages API has only temperature, top_p and top_k (#201)."""
+
+    def test_anthropic_overrides_write_only_temperature_top_p_top_k(self):
+        from core.proxy_sampling import apply_anthropic_sampling_overrides
+        body = {"model": "m", "max_tokens": 64, "temperature": 1.0}
+        self.assertEqual(apply_anthropic_sampling_overrides(body, _OVERRIDES), {
+            "model": "m", "max_tokens": 64, "temperature": 0.5, "top_k": 20, "top_p": 0.9})
+
+    def test_anthropic_overrides_off_leave_the_body_alone(self):
+        from core.proxy_sampling import apply_anthropic_sampling_overrides
+        body = {"model": "m", "temperature": 1.0}
+        for config in (None, {}, {**_OVERRIDES, "proxy_sampling_override_enabled": False}):
+            with self.subTest(config=config):
+                self.assertIs(apply_anthropic_sampling_overrides(body, config), body)
+
+    def test_proxy_applies_anthropic_sampling_to_v1_messages(self):
+        import json
+        import proxy
+        raw = json.dumps({"model": "m", "max_tokens": 64}).encode()
+        sent = json.loads(proxy._apply_proxy_sampling_request_overrides(raw, "/v1/messages", _OVERRIDES))
+        self.assertEqual((sent["temperature"], sent["top_k"], sent["top_p"]), (0.5, 20, 0.9))
+        self.assertNotIn("presence_penalty", sent)
+        self.assertNotIn("repeat_penalty", sent)
+
+    def test_proxy_chat_still_gets_every_override(self):
+        import json
+        import proxy
+        raw = json.dumps({"model": "m"}).encode()
+        sent = json.loads(proxy._apply_proxy_sampling_request_overrides(
+            raw, "/v1/chat/completions", _OVERRIDES))
+        self.assertEqual((sent["presence_penalty"], sent["repeat_penalty"]), (1.0, 1.1))
+
+
 if __name__ == "__main__":
     unittest.main()

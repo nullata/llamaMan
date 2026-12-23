@@ -2,11 +2,11 @@
 
 > **Remarque :** ceci est une traduction et peut être en retard sur la [version anglaise](../en/API.md), qui fait foi.
 
-Tous les endpoints renvoient / acceptent du JSON. Les endpoints d'administration exigent un cookie de session (connexion navigateur) ou `Authorization: Bearer <key>`. Les endpoints de service de modèles exigent aussi un bearer quand `require_auth` est activé (par défaut). Détails d'authentification : [Authentication](CONFIGURATION.md#authentication-detail).
+Tous les endpoints renvoient / acceptent du JSON. Les endpoints d'administration exigent un cookie de session (connexion navigateur) ou `Authorization: Bearer <key>`. Les endpoints de service de modèles exigent aussi une clé API quand `require_auth` est activé (par défaut) : `Authorization: Bearer <key>`, ou `x-api-key: <key>` comme l'envoient les clients Anthropic. Détails d'authentification : [Authentication](CONFIGURATION.md#authentication-detail).
 
 ## Sommaire
 
-- [Authentification et clés](#auth--keys) · [Instances](#instances) · [Téléchargements, modèles, préréglages](#downloads-models-presets) · [Erreurs de modèles sur les routes d'inférence](#model-errors-on-inference-routes) · [Réglages, système, journal des requêtes](#settings-system-request-log) · [Compatibilité Ollama et OpenAI](#ollama--openai-compat)
+- [Authentification et clés](#auth--keys) · [Instances](#instances) · [Téléchargements, modèles, préréglages](#downloads-models-presets) · [Erreurs de modèles sur les routes d'inférence](#model-errors-on-inference-routes) · [Réglages, système, journal des requêtes](#settings-system-request-log) · [Compatibilité Ollama, OpenAI et Anthropic](#ollama--openai-compat)
 
 <a id="auth--keys"></a>
 ## Authentification et clés
@@ -72,7 +72,7 @@ Les instances et les préréglages acceptent un `engine` optionnel (`llamacpp` p
 <a id="model-errors-on-inference-routes"></a>
 ## Erreurs de modèles sur les routes d'inférence
 
-Lorsqu'un modèle ne peut pas être servi, les routes Ollama renvoient `{"error": "<message>"}` et les routes OpenAI renvoient `{"error": {"message": "<message>", "code": "<code>"}}`.
+Lorsqu'un modèle ne peut pas être servi, les routes Ollama renvoient `{"error": "<message>"}` et les routes OpenAI renvoient `{"error": {"message": "<message>", "code": "<code>"}}`. Les routes Anthropic renvoient `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}`, le type suivant le statut : `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503) et `timeout_error` (504).
 
 | Statut | Code | Signification |
 |---|---|---|
@@ -84,7 +84,7 @@ Lorsqu'un modèle ne peut pas être servi, les routes Ollama renvoient `{"error"
 | `503` | `wake_timeout` | Le modèle n'est pas devenu healthy à temps |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) est atteint et rien ne peut être évincé |
 
-Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur les routes Ollama et `503` sur les routes OpenAI, sans code. Une requête transférée qui expire sur un peer renvoie `504`. Un modèle qui a été lancé ou qui était déjà en cours de chargement mais qui ne devient jamais prêt renvoie `500`, sans code, et la requête n'essaie pas un autre membre. Quand le modèle lui-même refuse une requête, par exemple un prompt plus long que son contexte, chaque route renvoie le statut et le message du modèle.
+Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur les routes Ollama, `503` sur les routes OpenAI et `404` (`not_found_error`) sur les routes Anthropic, sans code. Une requête transférée qui expire sur un peer renvoie `504`. Un modèle qui a été lancé ou qui était déjà en cours de chargement mais qui ne devient jamais prêt renvoie `500`, sans code, et la requête n'essaie pas un autre membre. Quand le modèle lui-même refuse une requête, par exemple un prompt plus long que son contexte, chaque route renvoie le statut et le message du modèle.
 
 <a id="settings-system-request-log"></a>
 ## Réglages, système, journal des requêtes
@@ -100,10 +100,12 @@ Un modèle simplement inconnu renvoie `model '<name>' not found`, en `500` sur l
 | `GET` | `/api/request-log/stats` | Métriques agrégées (tokens, tokens/s moyen/crête, TTFT, latence, erreurs, comptes streamés). `inst_id` + `window_hours` optionnels |
 
 <a id="ollama--openai-compat"></a>
-## Compatibilité Ollama et OpenAI
+## Compatibilité Ollama, OpenAI et Anthropic
 
 Ollama : `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate auto-démarrent).
 OpenAI : `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat auto-démarre). Dans un cluster, `/v1/embeddings` est routé entre les nodes comme les autres routes d'inférence.
+Anthropic : `/v1/messages` (auto-démarre) et `/v1/messages/count_tokens`, routés par `model` comme les routes OpenAI, y compris dans un cluster. La clé peut venir dans `x-api-key`. Les overrides d'échantillonnage ne fixent que `temperature`, `top_p` et `top_k` ; Thinking et les limites de tokens s'appliquent comme sur le port de l'instance. Les clients Anthropic suivent l'interrupteur d'éviction de l'API OpenAI.
+`/v1/models` porte les champs d'OpenAI et ceux d'Anthropic (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), donc les deux SDK lisent la même liste. `/v1/models/<id>` renvoie un modèle.
 Rerank : `/v1/rerank` (aussi `/rerank`, `/v1/reranking`), routé par `model` comme `/v1/embeddings` et auto-démarré. L'instance doit lancer llama-server avec `--reranking` (par ex. Extra Args `--reranking`) ; sinon, l'erreur 501 de llama-server elle-même est renvoyée.
 Decision models : `/v1/systemone` (auto-démarre) - voir [Modèles de décision](MODELS.md#decision-models).
 Base de connaissances : `/api/kb/*` (réservé aux admins) et le point de terminaison MCP `/mcp/knowledge` - voir [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Les endpoints node-à-node du cluster utilisent `X-Cluster-Secret` - voir [Clustering](CLUSTERING.md).

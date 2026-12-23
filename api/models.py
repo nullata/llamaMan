@@ -329,6 +329,10 @@ def discover_models(models_dir: str) -> list[dict]:
         if is_companion_file(str(gguf_file)):
             continue
         size = gguf_file.stat().st_size
+        if size == 0:
+            # Not a model: e.g. the mount point Docker leaves for a shard
+            # mounted into Strata's prepared folder, under the shard's name.
+            continue
         entry = {
             "name": gguf_file.stem,
             "path": str(gguf_file),

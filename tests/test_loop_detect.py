@@ -530,6 +530,129 @@ class SyntheticTerminatorTests(unittest.TestCase):
         self.assertNotIn("message", obj)
 
 
+def _ant(data: dict) -> bytes:
+    """One Anthropic SSE event."""
+    import json as _json
+    return f"event: {data['type']}\ndata: {_json.dumps(data)}\n\n".encode()
+
+
+def _ant_events(payload: bytes) -> list[dict]:
+    """Parse SSE bytes into their data objects, checking each event name
+    matches its type, as the Anthropic SDK expects."""
+    import json as _json
+    events = []
+    for block in payload.decode().split("\n\n"):
+        if not block.strip():
+            continue
+        lines = dict(line.split(": ", 1) for line in block.split("\n"))
+        data = _json.loads(lines["data"])
+        assert lines["event"] == data["type"], (lines["event"], data["type"])
+        events.append(data)
+    return events
+
+
+_MSG_START = {"type": "message_start", "message": {
+    "id": "msg_1", "type": "message", "role": "assistant", "content": [], "model": "m",
+    "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 5, "output_tokens": 1}}}
+
+
+def _block_start(index, kind):
+    body = {"type": kind, "text": ""} if kind == "text" else (
+        {"type": "thinking", "thinking": ""} if kind == "thinking" else
+        {"type": "tool_use", "id": "t1", "name": "f", "input": {}})
+    return {"type": "content_block_start", "index": index, "content_block": body}
+
+
+def _delta(index, kind, value):
+    field = {"text_delta": "text", "thinking_delta": "thinking",
+             "input_json_delta": "partial_json", "signature_delta": "signature"}[kind]
+    return {"type": "content_block_delta", "index": index, "delta": {"type": kind, field: value}}
+
+
+class AnthropicSSETextTests(unittest.TestCase):
+    """The extractor reads Anthropic's text and thinking deltas (#201)."""
+
+    def test_anthropic_text_and_thinking_deltas_are_extracted(self):
+        x = SSETextExtractor()
+        self.assertEqual(x.extract(_ant(_delta(0, "thinking_delta", "let me think"))), "let me think")
+        self.assertEqual(x.extract(_ant(_delta(1, "text_delta", "Answer"))), "Answer")
+
+    def test_anthropic_tool_input_and_signature_deltas_are_ignored(self):
+        x = SSETextExtractor()
+        self.assertEqual(x.extract(_ant(_delta(0, "input_json_delta", '{"a": 1'))), "")
+        self.assertEqual(x.extract(_ant(_delta(0, "signature_delta", "EqQB"))), "")
+
+    def test_other_anthropic_events_give_no_text(self):
+        x = SSETextExtractor()
+        for event in (_MSG_START, _block_start(0, "text"), {"type": "ping"},
+                      {"type": "content_block_stop", "index": 0}, {"type": "message_stop"},
+                      {"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                       "usage": {"output_tokens": 3}}):
+            with self.subTest(event=event["type"]):
+                self.assertEqual(x.extract(_ant(event)), "")
+
+
+class AnthropicTerminatorTests(unittest.TestCase):
+    """A loop cut ends an Anthropic stream the way the SDK expects: the open
+    block closed, the notice in a text block, message_delta, message_stop."""
+
+    def _terminate(self, *events, split=None):
+        from core.loop_detect import AnthropicStreamTracker, make_anthropic_sse_terminator
+        tracker = AnthropicStreamTracker()
+        raw = b"".join(_ant(e) for e in events)
+        for piece in ([raw[:split], raw[split:]] if split else [raw]):
+            tracker.feed(piece)
+        return _ant_events(make_anthropic_sse_terminator(tracker))
+
+    def _assert_ending(self, events, output_tokens):
+        self.assertEqual(events[-2], {"type": "message_delta",
+                                      "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                                      "usage": {"output_tokens": output_tokens}})
+        self.assertEqual(events[-1], {"type": "message_stop"})
+
+    def test_closes_an_open_text_block(self):
+        events = self._terminate(_MSG_START, _block_start(0, "text"), _delta(0, "text_delta", "la"))
+        self.assertEqual([e["type"] for e in events],
+                         ["content_block_delta", "content_block_stop", "message_delta", "message_stop"])
+        self.assertEqual(events[0]["index"], 0)
+        self.assertEqual(events[0]["delta"], {"type": "text_delta", "text": LOOP_TERMINATION_MESSAGE})
+        self.assertEqual(events[1], {"type": "content_block_stop", "index": 0})
+        self._assert_ending(events, 1)
+
+    def test_after_a_thinking_block_opens_a_text_block(self):
+        events = self._terminate(_MSG_START, _block_start(0, "thinking"),
+                                 _delta(0, "thinking_delta", "hmm"))
+        self.assertEqual([(e["type"], e.get("index")) for e in events[:4]], [
+            ("content_block_stop", 0), ("content_block_start", 1),
+            ("content_block_delta", 1), ("content_block_stop", 1)])
+        self.assertEqual(events[1]["content_block"], {"type": "text", "text": ""})
+        self.assertEqual(events[2]["delta"]["text"], LOOP_TERMINATION_MESSAGE)
+        self._assert_ending(events, 1)
+
+    def test_after_a_closed_block_opens_the_next_index(self):
+        events = self._terminate(_MSG_START, _block_start(0, "thinking"),
+                                 {"type": "content_block_stop", "index": 0},
+                                 _block_start(1, "tool_use"),
+                                 {"type": "content_block_stop", "index": 1})
+        self.assertEqual([(e["type"], e.get("index")) for e in events[:3]], [
+            ("content_block_start", 2), ("content_block_delta", 2), ("content_block_stop", 2)])
+
+    def test_with_no_block_yet(self):
+        events = self._terminate(_MSG_START)
+        self.assertEqual([(e["type"], e.get("index")) for e in events[:3]], [
+            ("content_block_start", 0), ("content_block_delta", 0), ("content_block_stop", 0)])
+        self._assert_ending(events, 1)
+
+    def test_output_count_is_the_last_one_seen(self):
+        events = self._terminate(_MSG_START, _block_start(0, "text"),
+                                 {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 9}})
+        self._assert_ending(events, 9)
+
+    def test_tracker_follows_events_split_across_chunks(self):
+        events = self._terminate(_MSG_START, _block_start(0, "thinking"), split=40)
+        self.assertEqual(events[0], {"type": "content_block_stop", "index": 0})
+
+
 class LoopDetectKeysTests(unittest.TestCase):
     def test_all_expected_keys_exported(self):
         # Sanity: the tuple used by other modules (api/instances.py, presets)

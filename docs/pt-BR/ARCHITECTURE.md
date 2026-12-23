@@ -67,7 +67,7 @@ Cada modelo em execução tem sua própria porta, tirada de um pool (`PORT_RANGE
 
 ### Use a API de modelos
 
-A forma recomendada de se conectar é a API de modelos do llamaMan: compatível com Ollama e OpenAI, em `:42069` (`LLAMAMAN_PROXY_PORT`) e na porta da UI `:5000`. Um cliente envia um nome de modelo, e o llamaMan inicia ou acorda o modelo, aplica o limite de modelos, enfileira as requisições e as encaminha entre os nodes. A porta própria de um modelo não faz nada disso.
+A forma recomendada de se conectar é a API de modelos do llamaMan: compatível com Ollama, OpenAI e Anthropic, em `:42069` (`LLAMAMAN_PROXY_PORT`) e na porta da UI `:5000`. Um cliente envia um nome de modelo, e o llamaMan inicia ou acorda o modelo, aplica o limite de modelos, enfileira as requisições e as encaminha entre os nodes. A porta própria de um modelo não faz nada disso.
 
 Um modelo pode ser pedido por qualquer um dos nomes que a API lista em `/api/tags` e `/v1/models`:
 

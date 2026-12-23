@@ -27,7 +27,7 @@ The full symptom → fix table. The [README](../../README.md#troubleshooting) ke
 | Port conflict | The form auto-suggests an unused port; adjust if needed |
 | Model not showing in OpenWebUI | Ensure `OLLAMA_BASE_URL=http://llamaman:42069`. Check `/api/tags` returns models |
 | OpenWebUI gets 401 | `require_auth` is on (default). Create an API key and set `OPENAI_API_KEYS` in OpenWebUI |
-| OpenAI client gets 503 when models are full | Model limit reached and the OpenAI API can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](MODELS.md#model-eviction) |
+| OpenAI or Anthropic client gets 503 when models are full | Model limit reached and the OpenAI and Anthropic APIs can't evict by default. Raise the cap or enable the eviction toggles: [Model Eviction](MODELS.md#model-eviction) |
 | Containers not cleaned up after stop | llamaMan removes containers on stop. Orphans after a crash: `docker ps --filter name=llamaman-`, or restart llamaMan (orphan adoption runs on startup) |
 | Client (Hermes / OpenWebUI / etc.) reports the trained context window instead of the preset cap | Upgrade to 1.1.2+. `/api/ps` now includes `context_length` set to the runtime ctx the instance was launched with, and `/api/show`'s `model_info["<arch>.context_length"]` is overridden with the effective cap |
 | Client asking about a queue-group name gets its own default ctx (e.g. 128k) instead of the real deployment ctx | `/api/show` and `/v1/models` now answer for a queue group on any clustered node — even one with no local member — using the peer's runtime ctx from shared state. Multi-member groups report the min across live members so the advertised value is safe for any dispatch target. See [Clustering](CLUSTERING.md) |

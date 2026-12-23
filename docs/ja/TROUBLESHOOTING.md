@@ -29,7 +29,7 @@
 | ポートの競合 | フォームは未使用のポートを自動提案します。必要に応じて調整してください |
 | モデルが OpenWebUI に表示されない | `OLLAMA_BASE_URL=http://llamaman:42069` が設定されていることを確認してください。`/api/tags` がモデルを返すか確認してください |
 | OpenWebUI で 401 エラーが発生する | `require_auth` がオンになっています（デフォルト）。API キーを作成し、OpenWebUI で `OPENAI_API_KEYS` を設定してください |
-| モデルが満杯のときに OpenAI クライアントが 503 を受け取る | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API はデフォルトでエビクションを行いません。上限を引き上げるか、エビクショントグルを有効にしてください: [Model Eviction](MODELS.md#model-eviction) |
+| モデルが満杯のときに OpenAI または Anthropic クライアントが 503 を受け取る | **Max models loaded at once** (Settings → Node & limits) の上限に達しており、OpenAI API と Anthropic API はデフォルトでエビクションを行いません。上限を引き上げるか、エビクショントグルを有効にしてください: [Model Eviction](MODELS.md#model-eviction) |
 | 停止後にコンテナがクリーンアップされない | llamaMan は停止時にコンテナを削除します。クラッシュ後に孤立したコンテナがある場合: `docker ps --filter name=llamaman-` を実行するか、llamaMan を再起動してください（起動時に孤立コンテナの引き取り処理が実行されます） |
 | クライアント（Hermes / OpenWebUI など）がプリセットの上限ではなく学習時のコンテキストウィンドウを報告する | 1.1.2+ にアップグレードしてください。`/api/ps` にインスタンス起動時のランタイム ctx を反映した `context_length` が含まれるようになり、`/api/show` の `model_info["<arch>.context_length"]` も有効な上限値で上書きされます |
 | キューグループ名を問い合わせたクライアントが実際のデプロイの ctx ではなく独自のデフォルト ctx（例: 128k）を取得する | `/api/show` および `/v1/models` は、共有状態から得られるピアのランタイム ctx を使用して、クラスタ化された任意のノード（ローカルメンバーを持たないノードを含む）上でキューグループに応答するようになりました。複数メンバーのグループは、通知値がどのディスパッチ先でも安全になるよう、アクティブメンバー全体の最小値を報告します。[Clustering](CLUSTERING.md) を参照 |

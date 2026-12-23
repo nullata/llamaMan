@@ -2,11 +2,11 @@
 
 > **Observação:** esta é uma tradução e pode estar desatualizada em relação à [versão em inglês](../en/API.md), que é a referência.
 
-Todos os endpoints retornam / aceitam JSON. Os endpoints de gestão precisam de um cookie de sessão (login no navegador) ou `Authorization: Bearer <key>`. Os endpoints de serviço de modelos também exigem um bearer quando `require_auth` está ativado (padrão). Detalhes de auth: [Authentication](CONFIGURATION.md#authentication-detail).
+Todos os endpoints retornam / aceitam JSON. Os endpoints de gestão precisam de um cookie de sessão (login no navegador) ou `Authorization: Bearer <key>`. Os endpoints de serviço de modelos também exigem uma API key quando `require_auth` está ativado (padrão): `Authorization: Bearer <key>`, ou `x-api-key: <key>` como os clientes Anthropic a enviam. Detalhes de auth: [Authentication](CONFIGURATION.md#authentication-detail).
 
 ## Índice
 
-- [Autenticação e chaves](#auth--keys) · [Instâncias](#instances) · [Downloads, modelos, presets](#downloads-models-presets) · [Erros de modelo nas rotas de inferência](#model-errors-on-inference-routes) · [Configurações, sistema, log de requisições](#settings-system-request-log) · [Compatibilidade com Ollama e OpenAI](#ollama--openai-compat)
+- [Autenticação e chaves](#auth--keys) · [Instâncias](#instances) · [Downloads, modelos, presets](#downloads-models-presets) · [Erros de modelo nas rotas de inferência](#model-errors-on-inference-routes) · [Configurações, sistema, log de requisições](#settings-system-request-log) · [Compatibilidade com Ollama, OpenAI e Anthropic](#ollama--openai-compat)
 
 <a id="auth--keys"></a>
 ## Autenticação e chaves
@@ -73,7 +73,7 @@ Instâncias e presets aceitam um `engine` opcional (`llamacpp` padrão, ou `stra
 <a id="model-errors-on-inference-routes"></a>
 ## Erros de modelo nas rotas de inferência
 
-Quando um modelo não pode ser servido, as rotas Ollama retornam `{"error": "<message>"}` e as rotas OpenAI retornam `{"error": {"message": "<message>", "code": "<code>"}}`.
+Quando um modelo não pode ser servido, as rotas Ollama retornam `{"error": "<message>"}` e as rotas OpenAI retornam `{"error": {"message": "<message>", "code": "<code>"}}`. As rotas Anthropic retornam `{"type": "error", "error": {"type": "<type>", "message": "<message>", "details": {"error_code": "<code>"}}}`, com o tipo conforme o status: `invalid_request_error` (400, 422), `authentication_error` (401), `not_found_error` (404), `rate_limit_error` (429), `api_error` (500, 502), `overloaded_error` (503) e `timeout_error` (504).
 
 | Status | Código | Significado |
 |---|---|---|
@@ -85,7 +85,7 @@ Quando um modelo não pode ser servido, as rotas Ollama retornam `{"error": "<me
 | `503` | `wake_timeout` | O modelo não ficou healthy a tempo |
 | `503` | `model_limit` | **Max models loaded at once** (Settings → Node & limits) foi atingido e nada pode ser desalojado |
 
-Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `500` nas rotas Ollama e `503` nas rotas OpenAI, sem código. Uma requisição encaminhada que expira em um peer retorna `504`. Um modelo que foi lançado ou já estava carregando, mas nunca fica pronto, retorna `500`, sem código, e a requisição não tenta outro membro. Quando o próprio modelo recusa uma requisição, por exemplo com um prompt maior que o seu contexto, todas as rotas repassam o status e a mensagem do modelo.
+Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `500` nas rotas Ollama, `503` nas rotas OpenAI e `404` (`not_found_error`) nas rotas Anthropic, sem código. Uma requisição encaminhada que expira em um peer retorna `504`. Um modelo que foi lançado ou já estava carregando, mas nunca fica pronto, retorna `500`, sem código, e a requisição não tenta outro membro. Quando o próprio modelo recusa uma requisição, por exemplo com um prompt maior que o seu contexto, todas as rotas repassam o status e a mensagem do modelo.
 
 <a id="settings-system-request-log"></a>
 ## Configurações, sistema, log de requisições
@@ -101,10 +101,12 @@ Um modelo simplesmente desconhecido retorna `model '<name>' not found`, como `50
 | `GET` | `/api/request-log/stats` | Métricas agregadas (tokens, média/pico tokens/s, TTFT, latência, erros, contagens transmitidas). `inst_id` + `window_hours` opcionais |
 
 <a id="ollama--openai-compat"></a>
-## Compatibilidade com Ollama e OpenAI
+## Compatibilidade com Ollama, OpenAI e Anthropic
 
 Ollama: `/api/tags`, `/api/version`, `/api/show`, `/api/ps`, `/api/chat`, `/api/generate` (chat/generate auto-iniciam).
 OpenAI: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (chat auto-inicia). Em um cluster, `/v1/embeddings` é roteado entre os nodes como as outras rotas de inferência.
+Anthropic: `/v1/messages` (auto-inicia) e `/v1/messages/count_tokens`, roteadas por `model` como as rotas OpenAI, inclusive em cluster. A key pode vir em `x-api-key`. Os overrides de amostragem só definem `temperature`, `top_p` e `top_k`; Thinking e os limites de tokens se aplicam como na porta da instância. Clientes Anthropic seguem o interruptor de desalojo da API OpenAI.
+`/v1/models` traz os campos da OpenAI e os da Anthropic (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), então os dois SDKs leem a mesma lista. `/v1/models/<id>` retorna um modelo.
 Rerank: `/v1/rerank` (também `/rerank`, `/v1/reranking`), roteado por `model` como `/v1/embeddings` e auto-iniciado. A instância precisa rodar o llama-server com `--reranking` (ex.: Extra Args `--reranking`); caso contrário, volta o próprio erro 501 do llama-server.
 Modelos de decisão: `/v1/systemone` (auto-inicia) - veja [Modelos de decisão](MODELS.md#decision-models).
 Base de conhecimento: `/api/kb/*` (só admin) e o endpoint MCP `/mcp/knowledge` - veja [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Os endpoints node-a-node de cluster usam `X-Cluster-Secret` - veja [Clustering](CLUSTERING.md).

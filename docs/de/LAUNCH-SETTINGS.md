@@ -150,7 +150,7 @@ Zwei unabhängige Regler im Abschnitt **Anti-Loop** des Launch-Formulars, beide 
 **Output-Loop-Erkennung (hart, nachträglich).** Wenn DRY nicht reicht — das Modell hängt weiterhin in einem stabilen Attraktor — beobachtet llamaMans Proxy den für den Client sichtbaren Assistant-Output-Text (content + reasoning), während er zum Client streamt. Jeden Scan-Takt (Standard: inline alle 64 Chunks, plus ein 10s-Worker-Fallback) werden die letzten `min_chunk_chars` des Puffers auf Wiederholung geprüft. Erscheinen sie ≥ `min_repetitions`-mal, wird der Turn beendet:
 
 - **Die Upstream-Verbindung zu llama-server wird geschlossen** — llama-servers Stop-on-Client-Disconnect stoppt die Generierung und gibt das Modell für den nächsten Request frei.
-- **Ein synthetischer Terminator wird in den Client-Stream injiziert** — OpenAI-Clients sehen einen letzten Delta mit `finish_reason=stop` und content `[llamaman: output loop detected, ending turn]`; Ollama-Clients sehen `done_reason: "loop_detected"` auf einer `done: true`-Zeile.
+- **Ein synthetischer Terminator wird in den Client-Stream injiziert** — OpenAI-Clients sehen einen letzten Delta mit `finish_reason=stop` und content `[llamaman: output loop detected, ending turn]`; Ollama-Clients sehen `done_reason: "loop_detected"` auf einer `done: true`-Zeile; Anthropic-Clients (`/v1/messages`) bekommen denselben Hinweis in einem Textblock, danach `message_delta` mit `stop_reason: "end_turn"` und `message_stop`.
 
 *Output Loop Detection* (Proxy-Seite; live aus dem Preset aktualisiert — der nächste Request übernimmt neue Schwellen):
 
@@ -163,7 +163,7 @@ Zwei unabhängige Regler im Abschnitt **Anti-Loop** des Launch-Formulars, beide 
 | Fallback scan (seconds) | `10` | Hintergrund-Worker für Streams, die Tokens zu langsam emittieren, um die Inline-Schwelle zu erreichen |
 
 **Wo beobachtet wird:**
-- **Compat-Routen auf `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`) — immer, wenn der Umschalter für das Preset der Zielinstanz an ist.
+- **Compat-Routen auf `:42069`** (Ollama `/api/chat`, `/api/generate`; OpenAI `/v1/chat/completions`, `/v1/completions`; Anthropic `/v1/messages`) — immer, wenn der Umschalter für das Preset der Zielinstanz an ist.
 - **Instanz-Ports (`8000-8020`)** — nur wenn für diese Instanz bereits ein Sidecar-Proxy existiert (d. h. Idle Timeout, Max Concurrent oder Proxy Sampling Overrides ebenfalls an). Loop-Erkennung spawnt für sich allein keinen Sidecar-Proxy — einen der anderen drei aktivieren, um auch direkte Zugriffe zu beobachten.
 
 **Abstimmung:**
