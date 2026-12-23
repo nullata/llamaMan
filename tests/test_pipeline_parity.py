@@ -577,7 +577,7 @@ class Streaming(_Case):
                 self.assertNotIn("stream", worker.call_args.kwargs)
 
     def test_loop_detection_cuts_the_stream_with_the_family_terminator(self):
-        for route in [r for r in STREAMING if r not in ANTHROPIC]:
+        for route in STREAMING:
             with self.subTest(route=route), \
                     patch.object(llamaman, "_loop_detect_attach", return_value=object()), \
                     patch.object(llamaman, "_loop_detect_feed", return_value=True), \
@@ -586,9 +586,13 @@ class Streaming(_Case):
                 gate = self.gate()
                 r, _ = self.post(route, stream=True)
                 out = r.get_data(as_text=True)
+                self.assertIn("output loop detected", out)
                 if route in OLLAMA:
                     last = json.loads(out.strip().splitlines()[-1])
                     self.assertEqual(last["done_reason"], "loop_detected")
+                elif route in ANTHROPIC:
+                    self.assertTrue(out.endswith('event: message_stop\ndata: {"type": "message_stop"}\n\n'))
+                    self.assertNotIn("[DONE]", out)
                 else:
                     self.assertTrue(out.rstrip().endswith("data: [DONE]"))
                 self.assertEqual(gate.active, 0)

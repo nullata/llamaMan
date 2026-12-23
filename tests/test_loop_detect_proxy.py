@@ -106,6 +106,33 @@ class SidecarProxyLoopFork(unittest.TestCase):
 
     @patch("proxy._check_proxy_auth", return_value=False)
     @patch("proxy.request_local_worker")
+    def test_v1_messages_stream_on_the_proxy_gets_the_anthropic_terminator(
+        self, mock_worker, _mock_auth,
+    ):
+        # #201: an Anthropic stream is cut with Anthropic's events, not
+        # OpenAI's [DONE].
+        def event(data):
+            return f"event: {data['type']}\ndata: {json.dumps(data)}\n\n".encode()
+        start = event({"type": "content_block_start", "index": 0,
+                       "content_block": {"type": "text", "text": ""}})
+        loop = event({"type": "content_block_delta", "index": 0,
+                      "delta": {"type": "text_delta", "text": "L" * 200}})
+        mock_worker.return_value = self._fake_upstream_response([start] + [loop] * 4)
+
+        app = make_proxy_app("inst-1", internal_port=9000, proxy_port=8000)
+        env = _wsgi_environ("/v1/messages", {"model": "chat", "max_tokens": 64, "stream": True})
+        emitted = b"".join(app(env, MagicMock()))
+
+        self.assertIn(b"[llamaman: output loop detected", emitted)
+        self.assertNotIn(b"[DONE]", emitted)
+        self.assertTrue(emitted.endswith(b'event: message_stop\ndata: {"type": "message_stop"}\n\n'))
+        self.assertIn(b'event: content_block_stop\ndata: {"type": "content_block_stop", "index": 0}',
+                      emitted)
+        mock_worker.return_value.close.assert_called()
+        self.assertEqual(active_buffer_count(), 0)
+
+    @patch("proxy._check_proxy_auth", return_value=False)
+    @patch("proxy.request_local_worker")
     def test_looping_stream_is_terminated_with_openai_terminator(
         self, mock_worker, _mock_auth,
     ):
