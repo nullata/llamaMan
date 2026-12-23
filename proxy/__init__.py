@@ -424,23 +424,27 @@ def _apply_upstream_model_name(req_data: bytes, inst: dict | None) -> bytes:
 
 
 def _check_proxy_auth(environ, start_response):
-    """Enforce bearer token auth on proxy ports when require_auth is enabled.
+    """Enforce API key auth on proxy ports when require_auth is enabled. The
+    key comes in `Authorization: Bearer` or, from the Anthropic SDK, `x-api-key`.
 
-    Returns True if the request should be blocked (response already sent),
-    False if the request is allowed to proceed.
+    Returns the 401 body to send if the request is blocked (its status already
+    started), or None if the request is allowed to proceed.
     """
-    from api.auth import is_require_auth_enabled, verify_bearer_token
+    from api.auth import auth_error_payload, is_require_auth_enabled, verify_client_token
 
     if not is_require_auth_enabled():
-        return False
+        return None
 
-    error = verify_bearer_token(environ.get("HTTP_AUTHORIZATION", ""), strict=True)
+    error = verify_client_token({
+        "Authorization": environ.get("HTTP_AUTHORIZATION", ""),
+        "x-api-key": environ.get("HTTP_X_API_KEY", ""),
+    })
     if not error:
-        return False
+        return None
 
     start_response("401 Unauthorized",
                    [("Content-Type", "application/json")])
-    return True
+    return [json.dumps(auth_error_payload(environ.get("PATH_INFO", ""), error)).encode()]
 
 
 def _peek_inference_body(environ: dict) -> dict | None:
@@ -508,8 +512,9 @@ def make_proxy_app(inst_id: str, internal_port: int, proxy_port: int):
         from api.instances import relaunch_inactive_instance
 
         # Auth check - blocks the request if token is missing/invalid
-        if _check_proxy_auth(environ, start_response):
-            return [json.dumps({"error": "API key required"}).encode()]
+        refused = _check_proxy_auth(environ, start_response)
+        if refused:
+            return refused
 
         # Parse body once for inference endpoints; used for both model
         # extraction and (optionally) the recording pipeline.

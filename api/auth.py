@@ -50,6 +50,26 @@ def verify_bearer_token(auth_header: str, strict: bool = False) -> str | None:
     return None
 
 
+def verify_client_token(headers) -> str | None:
+    """Validate a client's API key on the model API or a proxy port, where
+    require_auth is on. OpenAI and Ollama clients send `Authorization: Bearer`;
+    the Anthropic SDK sends `x-api-key`. Bearer is read first when both come.
+
+    Returns None on success, or an error string."""
+    auth_header = headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer ") and headers.get("x-api-key"):
+        auth_header = "Bearer " + headers.get("x-api-key")
+    return verify_bearer_token(auth_header, strict=True)
+
+
+def auth_error_payload(path: str, error: str) -> dict:
+    """A 401 body: Anthropic's shape on /v1/messages, the plain one elsewhere."""
+    from core.api_errors import error_payload, family_for_path
+    if family_for_path(path) == "anthropic":
+        return error_payload("anthropic", error, 401)
+    return {"error": error}
+
+
 def is_require_auth_enabled() -> bool:
     """Check if the require_auth setting is on (default: True)."""
     return get_storage().get_settings().get("require_auth", True) is not False
@@ -103,10 +123,9 @@ def init_auth(app):
         if bp_name == "llamaman":
             if not is_require_auth_enabled():
                 return
-            error = verify_bearer_token(
-                request.headers.get("Authorization", ""), strict=True)
+            error = verify_client_token(request.headers)
             if error:
-                return jsonify({"error": error}), 401
+                return jsonify(auth_error_payload(request.path, error)), 401
             return
 
         # MCP endpoint (kb-mcp blueprint): see docs/kb-mcp-plan.md §6.2/§7.
