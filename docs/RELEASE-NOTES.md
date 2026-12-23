@@ -1,3 +1,26 @@
+## [2.6.0] - 2026-12-24
+
+### Added
+- **Anthropic clients can use the model API.** `POST /v1/messages` and `POST /v1/messages/count_tokens` work on `:42069` and the UI port the way the OpenAI routes do: routed by `model`, starting it if needed, and across a cluster. llama.cpp and Strata answer the request themselves, so streaming, tool calls and thinking all work. Point the Anthropic SDK's base URL at llamaMan. #210
+- **API keys in `x-api-key`.** The model API and each instance's own port accept the key the way the Anthropic SDK sends it, as well as `Authorization: Bearer`. #210
+- **`/v1/models` answers Anthropic clients too.** Each entry also carries Anthropic's fields (`type`, `display_name`, `created_at`, `max_input_tokens`), and the list carries its paging fields. OpenAI clients get the same list as before, with these extra fields. `GET /v1/models/{id}` returns one model. #210
+- **`scripts/anthropic-live-check.py`** checks a running llamaMan with the official Anthropic SDK: chat, streaming, token counting, tool calls, thinking, and the error answers. #210
+
+### Changed
+- Errors on the Anthropic routes come in Anthropic's shape, and an unknown model is a 404, so the SDK raises the right error. A 401 takes that shape too when the client sends `anthropic-version`. #210
+- Sampling overrides on `/v1/messages` set `temperature`, `top_p` and `top_k`. Before, they skipped that route. Thinking and token limits apply there as they do on the instance's own port. #210
+- Loop detection watches Anthropic streams and ends them with Anthropic's own events. #210
+- The eviction toggle is now "Allow the OpenAI and Anthropic APIs to evict admin-launched models": Anthropic clients follow it. #210
+- A wrong key on an instance's own port now gets "Invalid API key" instead of "API key required". #210
+
+### Fixed
+- **A model Strata prepares in its own folder is no longer listed twice.** Each model file mounted into that folder left an empty file under the same name, and the library listed it as a second model. Empty `.gguf` files are no longer listed. #210
+
+### Notes
+- No storage-format or migration changes.
+- In a cluster, Anthropic requests forwarded to another node need that node on 2.6.0 too.
+
+
 ## [2.5.0.4] - 2026-12-22
 
 ### Changed
