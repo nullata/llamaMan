@@ -84,6 +84,7 @@ def _app():
     model_api = Blueprint("llamaman", __name__)
     for path in ("/v1/messages", "/v1/messages/count_tokens", "/v1/chat/completions", "/api/chat"):
         model_api.add_url_rule(path, path, lambda: "ok", methods=["POST"])
+    model_api.add_url_rule("/v1/models", "/v1/models", lambda: "ok")
     app.register_blueprint(model_api)
     app.add_url_rule("/api/instances", "instances", lambda: "ok")
     auth.init_auth(app)
@@ -114,6 +115,19 @@ class ModelApi(_AuthCase):
                 r = _app().post(path, json={})
                 self.assertEqual(r.status_code, 401)
                 self.assertEqual(r.get_json(), {"error": "API key required"})
+
+    def test_401_is_anthropic_shaped_when_the_client_sends_anthropic_version(self):
+        # /v1/models serves both families; the Anthropic SDK always sends
+        # anthropic-version, the same signal /v1/models/{id} reads.
+        r = _app().get("/v1/models", headers={"x-api-key": "nope", "anthropic-version": "2023-06-01"})
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.get_json(), {"type": "error", "error": {
+            "type": "authentication_error", "message": "Invalid API key"}})
+
+    def test_401_on_v1_models_without_anthropic_version_is_unchanged(self):
+        r = _app().get("/v1/models", headers={"Authorization": "Bearer nope"})
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.get_json(), {"error": "Invalid API key"})
 
     def test_auth_off_needs_no_key(self):
         self.require_auth = False
@@ -152,6 +166,15 @@ class ProxyPort(_AuthCase):
         start = MagicMock()
         app = proxy.make_proxy_app("inst-1", internal_port=9000, proxy_port=8000)
         body = b"".join(app(_environ("/v1/messages", **{"x-api-key": "nope"}), start))
+        self.assertTrue(start.call_args[0][0].startswith("401"))
+        self.assertEqual(json.loads(body), {"type": "error", "error": {
+            "type": "authentication_error", "message": "Invalid API key"}})
+
+    def test_proxy_401_is_anthropic_shaped_when_the_client_sends_anthropic_version(self):
+        start = MagicMock()
+        app = proxy.make_proxy_app("inst-1", internal_port=9000, proxy_port=8000)
+        env = _environ("/v1/models", **{"x-api-key": "nope", "anthropic-version": "2023-06-01"})
+        body = b"".join(app(env, start))
         self.assertTrue(start.call_args[0][0].startswith("401"))
         self.assertEqual(json.loads(body), {"type": "error", "error": {
             "type": "authentication_error", "message": "Invalid API key"}})
