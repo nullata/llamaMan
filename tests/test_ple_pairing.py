@@ -26,9 +26,11 @@ BUILD = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 
 
 def _touch(*parts):
+    """A stand-in model file: one byte, since an empty .gguf isn't a model."""
     path = os.path.join(*parts)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, "wb").close()
+    with open(path, "wb") as f:
+        f.write(b"x")
     return path
 
 
