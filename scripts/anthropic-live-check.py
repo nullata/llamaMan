@@ -11,9 +11,11 @@ official Anthropic SDK, the way an Anthropic client would use it.
 cluster to check routing too. --model is a name /v1/models lists; the first
 request starts it if it isn't running.
 
-Each check prints PASS, FAIL or INFO. INFO is the model's own choice, not
-llamaMan's: it didn't call the tool, or it didn't think. Exit code: 0 when
-nothing failed, 1 when a check failed, 2 when the SDK is missing.
+Each check prints PASS, FAIL or INFO. INFO is not a llamaMan failure: the
+model didn't call the tool, didn't think, or used all its tokens before
+answering; or --model works but the list shows it under another name (as
+with Strata's strata/<tag> names). Exit code: 0 when nothing failed, 1 when a
+check failed, 2 when the SDK is missing.
 """
 
 import argparse
@@ -25,6 +27,8 @@ try:
 except ImportError:
     anthropic = None
 
+# Room for a model that thinks before it answers.
+ROOM = 1024
 HELLO = [{"role": "user", "content": "Say hello in five words."}]
 WEATHER_ASK = [{"role": "user", "content": "What's the weather in Paris? Use the tool."}]
 WEATHER = {
@@ -43,6 +47,16 @@ def _text(message):
     return "".join(b.text for b in message.content if b.type == "text")
 
 
+def _answer(message, what="reply"):
+    """The message's text; a FAIL when there is none, unless the model used
+    every token before writing any (it thinks first): that's INFO."""
+    text = _text(message).strip()
+    if not text and message.stop_reason == "max_tokens":
+        raise Info(f"used all its tokens before any text: {[b.type for b in message.content]}")
+    assert text, f"empty {what} (stop={message.stop_reason})"
+    return text
+
+
 def _tool_calls(message):
     calls = [b for b in message.content if b.type == "tool_use"]
     if not calls:
@@ -56,26 +70,31 @@ def _tool_calls(message):
 
 def check_models(client, model):
     ids = [m.id for m in client.models.list()]
-    assert model in ids, f"{model!r} isn't listed: {ids}"
-    one = client.models.retrieve(model)
-    assert one.id == model and one.type == "model", f"lookup gave {one!r}"
+    assert ids, "the list is empty"
+    wanted = model if model in ids else ids[0]
+    one = client.models.retrieve(wanted)
+    assert one.id == wanted and one.type == "model", f"lookup gave {one!r}"
+    if model not in ids:
+        raise Info(f"{len(ids)} listed and lookup works, but not under {model!r} "
+                   "(llamaMan also answers to names the list doesn't show, like Strata's)")
     return f"{len(ids)} listed"
 
 
 def check_chat(client, model):
-    msg = client.messages.create(model=model, max_tokens=64, messages=HELLO)
+    msg = client.messages.create(model=model, max_tokens=ROOM, messages=HELLO)
     assert msg.type == "message" and msg.role == "assistant", f"got {msg.type}/{msg.role}"
-    assert _text(msg).strip(), f"empty reply (stop={msg.stop_reason})"
+    _answer(msg)
     assert msg.usage.input_tokens > 0, "no input_tokens"
     return f"stop={msg.stop_reason}, {msg.usage.input_tokens} in / {msg.usage.output_tokens} out"
 
 
 def check_stream(client, model):
     ask = [{"role": "user", "content": "Count from 1 to 5."}]
-    with client.messages.stream(model=model, max_tokens=64, messages=ask) as stream:
+    with client.messages.stream(model=model, max_tokens=ROOM, messages=ask) as stream:
         pieces = list(stream.text_stream)
         final = stream.get_final_message()
-    assert "".join(pieces).strip(), f"no text streamed (stop={final.stop_reason})"
+    _answer(final, "stream")
+    assert "".join(pieces).strip(), f"no text deltas (stop={final.stop_reason})"
     assert final.stop_reason, "no stop_reason"
     return f"{len(pieces)} text deltas, stop={final.stop_reason}"
 
@@ -87,18 +106,18 @@ def check_count_tokens(client, model):
 
 
 def check_tool_round_trip(client, model):
-    first = client.messages.create(model=model, max_tokens=256, tools=[WEATHER], messages=WEATHER_ASK)
+    first = client.messages.create(model=model, max_tokens=ROOM, tools=[WEATHER], messages=WEATHER_ASK)
     call = _tool_calls(first)
     result = [{"type": "tool_result", "tool_use_id": call.id, "content": "18C, light rain"}]
     follow = WEATHER_ASK + [{"role": "assistant", "content": first.content},
                             {"role": "user", "content": result}]
-    answer = client.messages.create(model=model, max_tokens=256, tools=[WEATHER], messages=follow)
-    assert _text(answer).strip(), f"no answer after the tool result (stop={answer.stop_reason})"
+    answer = client.messages.create(model=model, max_tokens=ROOM, tools=[WEATHER], messages=follow)
+    _answer(answer, "answer after the tool result")
     return f"input={call.input}"
 
 
 def check_tool_stream(client, model):
-    with client.messages.stream(model=model, max_tokens=256, tools=[WEATHER],
+    with client.messages.stream(model=model, max_tokens=ROOM, tools=[WEATHER],
                                 messages=WEATHER_ASK) as stream:
         final = stream.get_final_message()
     return f"input={_tool_calls(final).input}"
