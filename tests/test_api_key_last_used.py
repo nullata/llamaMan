@@ -137,5 +137,37 @@ class Migration005(unittest.TestCase):
         self.assertIsNone(b.apply_migration_005_api_key_last_used())
 
 
+
+class ApiList(unittest.TestCase):
+    """GET /api/api-keys shows the date, and still never the hash."""
+
+    def setUp(self):
+        from flask import Flask
+        from unittest.mock import patch
+        import api.api_keys as api_keys
+        self.keys = [{**KEY, "last_used_on": "2026-12-24"},
+                     {**KEY, "id": "k2", "name": "unused", "last_used_on": None}]
+        p = patch.object(api_keys, "get_storage", lambda: Mock(get_api_keys=lambda: self.keys))
+        p.start()
+        self.addCleanup(p.stop)
+        app = Flask(__name__)
+        app.secret_key = "test"
+        app.register_blueprint(api_keys.bp)
+        self.client = app.test_client()
+        with self.client.session_transaction() as s:
+            s["user"] = "admin"
+
+    def listed(self):
+        return {k["id"]: k for k in self.client.get("/api/api-keys").get_json()}
+
+    def test_list_includes_last_used_on(self):
+        self.assertEqual(self.listed()["k1"]["last_used_on"], "2026-12-24")
+        self.assertNotIn("key_hash", self.listed()["k1"])
+
+    def test_a_never_used_key_is_null(self):
+        self.assertIn("last_used_on", self.listed()["k2"])
+        self.assertIsNone(self.listed()["k2"]["last_used_on"])
+
+
 if __name__ == "__main__":
     unittest.main()
