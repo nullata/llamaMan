@@ -6,6 +6,7 @@ import time
 from flask import Blueprint, jsonify, request
 
 from config import logger
+from core.engines import DEFAULT_ENGINE, ENGINES, get_engine
 from core.node_settings import get_effective_setting, merge_node_settings
 from core import runtime_settings as rs
 
@@ -35,9 +36,9 @@ _pull_state: dict = {
 
 
 def _record_engine(record: dict) -> str:
-    """Which engine a tracked image is for (records from before Strata
-    images could be pulled are llama.cpp's)."""
-    return record.get("engine") or "llamacpp"
+    """Which engine a tracked image is for (records from before other
+    engines' images could be pulled are the default engine's)."""
+    return record.get("engine") or DEFAULT_ENGINE
 
 
 def tracked_images(engine: str) -> list[str]:
@@ -46,7 +47,7 @@ def tracked_images(engine: str) -> list[str]:
             if r.get("name") and _record_engine(r) == engine]
 
 
-def _do_pull(image_name: str, engine: str = "llamacpp") -> None:
+def _do_pull(image_name: str, engine: str = DEFAULT_ENGINE) -> None:
     """Background thread: pull image via Docker SDK and update stored metadata."""
     from core.helpers import get_docker_client
 
@@ -93,13 +94,8 @@ def _do_pull(image_name: str, engine: str = "llamacpp") -> None:
 
         _update_image_record(image_name, pulled_at=now, checked_at=now,
                               digest=digest, size_bytes=size_bytes, engine=engine)
-        if engine == "strata":
-            # Strata may now have an image to launch (or a newer one).
-            try:
-                from core.engines.strata import refresh_catalogue_from_image
-                refresh_catalogue_from_image()
-            except Exception as e:
-                logger.warning("Strata: could not read the pulled image's model list: %s", e)
+        # The engine may now have an image to launch (or a newer one).
+        get_engine(engine).on_image_changed()
 
         with _pull_lock:
             _pull_state["status"] = "done"
@@ -136,7 +132,7 @@ def _update_image_record(image_name: str, pulled_at: float | None = None,
         record["digest"] = digest
     if size_bytes is not None:
         record["size_mb"] = round(size_bytes / (1024 * 1024))
-    if engine and engine != "llamacpp":
+    if engine and engine != DEFAULT_ENGINE:
         record["engine"] = engine
     elif engine:
         record.pop("engine", None)
@@ -164,12 +160,12 @@ def _get_image_local_info(image_name: str) -> dict:
         return {"present": False}
 
 
-def _trigger_pull(image_name: str, engine: str = "llamacpp") -> bool:
+def _trigger_pull(image_name: str, engine: str = DEFAULT_ENGINE) -> bool:
     """Start an image pull in a background thread. Returns False if already pulling."""
     return _trigger_pulls([image_name], engine)
 
 
-def _trigger_pulls(image_names: list[str], engine: str = "llamacpp") -> bool:
+def _trigger_pulls(image_names: list[str], engine: str = DEFAULT_ENGINE) -> bool:
     """Pull several images one after another in a background thread."""
     with _pull_lock:
         if _pull_state["status"] == "pulling":
@@ -210,8 +206,8 @@ def check_and_pull_all_if_needed() -> list[str]:
 
     interval_hours = docker_images.get("auto_update_interval_hours", 24)
     records = {r.get("name"): r for r in docker_images.get("images", [])
-               if r.get("name") and _record_engine(r) == "llamacpp"}
-    names = list(dict.fromkeys([n for n in (rs.llama_image(), *records) if n]))
+               if r.get("name") and _record_engine(r) == DEFAULT_ENGINE}
+    names = list(dict.fromkeys([n for n in (ENGINES[DEFAULT_ENGINE].default_image(), *records) if n]))
     now = time.time()
     due = [n for n in names
            if now - (records.get(n) or {}).get("last_pulled_at", 0) >= interval_hours * 3600]
@@ -227,12 +223,13 @@ def check_and_pull_all_if_needed() -> list[str]:
 @bp.route("/api/images", methods=["GET"])
 def list_images():
     docker_images = _read_docker_images()
-    images_list = [r for r in docker_images.get("images", []) if _record_engine(r) == "llamacpp"]
+    images_list = [r for r in docker_images.get("images", []) if _record_engine(r) == DEFAULT_ENGINE]
 
-    # Always show the currently configured LLAMA_IMAGE first
+    # Always show the default engine's configured image first
+    current = ENGINES[DEFAULT_ENGINE].default_image()
     known_names = {r["name"] for r in images_list}
-    if rs.llama_image() and rs.llama_image() not in known_names:
-        images_list.insert(0, {"name": rs.llama_image()})
+    if current and current not in known_names:
+        images_list.insert(0, {"name": current})
 
     result = [_image_row(record) for record in images_list]
 
@@ -240,8 +237,8 @@ def list_images():
         "images": result,
         "auto_update_enabled": docker_images.get("auto_update_enabled", False),
         "auto_update_interval_hours": docker_images.get("auto_update_interval_hours", 24),
-        "current_image": rs.llama_image(),
-        "engine_images": _engine_images(),
+        "current_image": current,
+        "engine_images": _engine_images(docker_images),
     })
 
 
@@ -258,29 +255,40 @@ def _image_row(record: dict) -> dict:
     }
 
 
-def _engine_images() -> list[dict]:
-    """Strata's images when it is enabled: the ones pulled for it (`pulled`,
-    auto-updated by core/strata_build.check_and_update_if_needed, never by
-    the llama.cpp auto-update), the one built from its repository (`name`,
-    with the source download and the build state) and which of them launches
-    use by default."""
-    if not rs.strata_enabled():
-        return []
+def _engine_images(di: dict) -> list[dict]:
+    """The images of every engine besides the default one that offers them on
+    this node (Engine.image_support): the ones pulled for it (`pulled`, never
+    touched by the default engine's auto-update), the one its launches use by
+    default, and whatever the engine adds of its own (_ENGINE_IMAGE_EXTRAS)."""
+    out = []
+    for name, eng in ENGINES.items():
+        if name == DEFAULT_ENGINE or not eng.image_support()[0]:
+            continue
+        entry = {
+            "engine": name,
+            "label": eng.label,
+            "default_image": eng.default_image(),
+            "pulled": [_image_row(r) for r in di.get("images", []) if _record_engine(r) == name],
+        }
+        extra = _ENGINE_IMAGE_EXTRAS.get(name)
+        if extra:
+            entry.update(extra(di))
+        out.append(entry)
+    return out
+
+
+def _strata_image_extras(di: dict) -> dict:
+    """Strata's own: the image built from its repository (`name`, with the
+    source download and the build state); its pulled images are auto-updated
+    by core/strata_build.check_and_update_if_needed."""
     from core import strata_build
-    from core.engines.strata import resolve_image
     local = _get_image_local_info(rs.strata_build_image())
-    di = _read_docker_images()
     rec = di.get("strata") or {}
-    pulled = [_image_row(r) for r in di.get("images", []) if _record_engine(r) == "strata"]
-    return [{
-        "engine": "strata",
-        "label": "Strata",
+    return {
         "name": rs.strata_build_image(),
         "present": local.get("present", False),
         "size_mb": local.get("size_mb"),
         "created": local.get("created"),
-        "default_image": resolve_image(),
-        "pulled": pulled,
         "source": f"https://github.com/{strata_build.source_info()['repo']}",
         "build_command": f"docker build -t {rs.strata_build_image()} .",
         "repo": strata_build.source_info(),
@@ -291,7 +299,11 @@ def _engine_images() -> list[dict]:
         "built_archs": rec.get("built_archs"),
         "auto_update_enabled": bool(rec.get("auto_update_enabled")),
         "auto_update_interval_hours": rec.get("auto_update_interval_hours", 24),
-    }]
+    }
+
+
+# Fields an engine adds to its Docker Images entry, drawn by its own card.
+_ENGINE_IMAGE_EXTRAS = {"strata": _strata_image_extras}
 
 
 @bp.route("/api/images/strata/build", methods=["POST"])
@@ -355,15 +367,18 @@ def get_pull_status():
 @bp.route("/api/images/pull", methods=["POST"])
 def pull_image():
     data = request.get_json(silent=True) or {}
-    engine = (data.get("engine") or "llamacpp").strip()
-    if engine not in ("llamacpp", "strata"):
+    engine = str(data.get("engine") or DEFAULT_ENGINE).strip().lower()
+    eng = ENGINES.get(engine)
+    if eng is None:
         return jsonify({"error": f"unknown engine {engine!r}"}), 400
-    if engine == "strata":
-        if not rs.strata_enabled():
-            return jsonify({"error": "Strata is not enabled on this node (Settings -> Node & limits)"}), 400
-        image_name = (data.get("image") or "").strip()
-    else:
-        image_name = (data.get("image") or "").strip() or rs.llama_image()
+    ok, reason = eng.image_support()
+    if not ok:
+        return jsonify({"error": reason}), 400
+    image_name = (data.get("image") or "").strip()
+    # Only the default engine has a configured image to fall back on; the
+    # others' images come from wherever they are published.
+    if not image_name and engine == DEFAULT_ENGINE:
+        image_name = eng.default_image()
     if not image_name:
         return jsonify({"error": "no image specified"}), 400
 
@@ -374,10 +389,7 @@ def pull_image():
 
 
 def _engine_default_image(engine: str | None) -> str:
-    if engine == "strata":
-        from core.engines.strata import resolve_image
-        return resolve_image()
-    return rs.llama_image()
+    return get_engine(engine).default_image()
 
 
 def _image_in_use(image_name: str) -> str | None:
@@ -426,11 +438,11 @@ def delete_image():
     images_list = docker_images.get("images", [])
     docker_images["images"] = [r for r in images_list if r.get("name") != image_name]
     _write_docker_images(docker_images)
-    try:                                   # Strata's default image may have changed
-        from core.engines.strata import refresh_catalogue_from_image
-        refresh_catalogue_from_image()
-    except Exception:
-        pass
+    for eng in ENGINES.values():           # an engine's default image may have changed
+        try:
+            eng.on_image_changed()
+        except Exception:
+            pass
 
     logger.info("Image removed: %s (docker=%s)", image_name, removed_from_docker)
     return jsonify({"ok": True, "removed_from_docker": removed_from_docker})

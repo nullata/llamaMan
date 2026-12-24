@@ -29,10 +29,13 @@ function currentLaunchEngine() { return launchEngine; }
 //   imageInput()        {enabled} when it has its own image input, not mmproj
 //   gpuHint(visible)    the GPU Settings hint while it is picked
 //   onGpuState(state)   GPU Settings changed: {splitMeaningful, visibleCount}
+//   images(rec)         draw its own Docker Images card(s) from its
+//                       /api/images entry (null: the node lists none)
 const _engineUis = {};
 function registerEngineUi(name, hooks) { _engineUis[name] = hooks || {}; }
 function engineUi(name) { return _engineUis[name] || {}; }
 function eachEngineUi(fn) { Object.values(_engineUis).forEach(fn); }
+function engineUiNames() { return Object.keys(_engineUis); }
 function applyEnginePresets(p) { eachEngineUi(u => u.applyPreset && u.applyPreset(p || {})); }
 function refreshEngineSection() {
   const u = engineUi(launchEngine);

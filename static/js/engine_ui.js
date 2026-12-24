@@ -135,6 +135,32 @@ function engineConcurrencyLock(desc) {
   return { value: cap, title: `${desc.label || desc.name} serves ${what} at a time; extra requests queue in llamaMan` };
 }
 
+function _engineEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// The Docker Images card of an engine without a card of its own: its pulled
+// images (rows filled in by system.js) and a row to pull another.
+function engineImagesCard(rec) {
+  const name = _engineEsc(rec && rec.engine);
+  const label = _engineEsc((rec && (rec.label || rec.engine)) || '');
+  return `<section class="img-card" data-engine-images="${name}">
+  <div class="img-card-head">
+    <span class="img-engine"><span class="badge badge-engine badge-engine-${name}">${label}</span></span>
+    <span class="img-card-sub">pulled ${label} images</span>
+  </div>
+  <div class="img-table">
+    <div class="img-th"><span>Image</span><span>Digest</span><span>Size</span><span>Last pulled</span><span></span></div>
+    <div class="engine-pulled-list"></div>
+  </div>
+  <div class="img-add">
+    <i class="fa-solid fa-plus"></i>
+    <input class="set-input set-grow engine-pull-name" type="text" placeholder="Add an image, e.g. registry/owner/image:tag" aria-label="${label} image to pull" />
+    <button class="btn btn-secondary engine-pull-btn" type="button"><i class="fa-solid fa-arrow-down"></i> Pull</button>
+  </div>
+</section>`;
+}
+
 // ---- in the page ----
 
 const knownEngines = (typeof window !== 'undefined' && Array.isArray(window.LLAMAMAN_ENGINES))
@@ -155,6 +181,6 @@ function engineServerLabelOf(name) { return engineServerLabel(knownEngines, name
 if (typeof module !== 'undefined') {
   module.exports = {
     engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
-    engineReadsField, engineLaunchBody, engineConcurrencyLock,
+    engineReadsField, engineLaunchBody, engineConcurrencyLock, engineImagesCard,
   };
 }

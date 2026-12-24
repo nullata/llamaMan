@@ -367,6 +367,256 @@ if (_strataModelsModal) _strataModelsModal.addEventListener('click', (e) => {
   if (el) el.addEventListener('input', updateStrataWarnings);
 });
 
+
+// -------------------------------------------------------------------------
+// Strata's cards in the Docker Images tab (static/js/system.js draws the
+// rest): its pulled images, the image built from its repository, its unused
+// data, and its auto-update setting.
+// -------------------------------------------------------------------------
+
+// Strata's images: the ones pulled for it (same rows as llama.cpp's) and the
+// one built on the node from its repository (core/strata_build.py) for the
+// node's GPU generations, with the downloaded and built commits and the build
+// state. The section is hidden without STRATA_ENABLED.
+let _strataBuildInterval = null;
+
+function renderStrataImages(img) {
+  const section = document.getElementById('strata-images-section');
+  if (section) section.hidden = !img;
+  const local = document.getElementById('strata-local-section');
+  if (local) local.hidden = !img;
+  if (!img) return;
+  const pulledBox = document.getElementById('strata-pulled-list');
+  if (pulledBox) {
+    pulledBox.innerHTML = (img.pulled || []).map(p => imageRowHtml(p, 'strata', p.name === img.default_image)).join('')
+      || '<div class="list-empty-state">No pulled Strata images - add one below, or build one from the repository.</div>';
+    bindImageRowButtons(pulledBox);
+  }
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  const short = sha => `<code>${escHtml((sha || '').slice(0, 7))}</code>`;
+  const when = t => escHtml(t ? new Date(t * 1000).toLocaleString() : '');
+  const repo = img.repo || {};
+  set('strata-image-name', escHtml(img.name));
+  set('strata-image-badge', (img.present && img.name === img.default_image ? '<span class="badge badge-info">default</span> ' : '')
+    + (img.present
+      ? '<span class="badge badge-ok">local</span>'
+      : '<span class="badge badge-warn">not built</span>'));
+  set('strata-image-size', escHtml(img.size_mb ? `${img.size_mb} MB` : ''));
+  const link = `<a href="${escHtml(img.source)}" target="_blank" rel="noopener">${escHtml(repo.repo || img.source)}</a>`;
+  set('strata-image-source', repo.present
+    ? `${link} ${repo.sha ? short(repo.sha) + ' · ' + when(repo.fetched_at) : ''}`
+    : `${link} · not downloaded`);
+  set('strata-image-built', img.built_sha
+    ? `${short(img.built_sha)} · ${when(img.built_at)}`
+      + (img.built_archs ? ` · CUDA ${escHtml(img.built_archs.replace(/;/g, ', '))}` : ' · all GPU generations')
+    : (img.present ? 'outside llamaMan' : '-'));
+  const del = document.getElementById('btn-strata-build-delete');
+  if (del) del.hidden = !(img.present || repo.present);
+  // The repository builds a CUDA image only: AMD nodes pull one instead. Older
+  // nodes don't send build_supported (counts as supported).
+  const buildBtn = document.getElementById('btn-strata-build');
+  if (buildBtn) buildBtn.hidden = img.build_supported === false;
+  const card = document.querySelector('.strata-image-card');
+  if (card) card.hidden = img.build_supported === false && !(img.present || repo.present);
+  const auto = document.getElementById('s-strata-auto-update');
+  if (auto) auto.checked = !!img.auto_update_enabled;
+  const interval = document.getElementById('s-strata-update-interval');
+  if (interval) interval.value = img.auto_update_interval_hours ?? 24;
+  showStrataBuildState(img.build || {});
+}
+
+function showStrataBuildState(state) {
+  const el = document.getElementById('strata-build-status');
+  const btn = document.getElementById('btn-strata-build');
+  const active = state.status === 'fetching' || state.status === 'building';
+  if (btn) btn.disabled = active;
+  const del = document.getElementById('btn-strata-build-delete');
+  if (del) del.disabled = active;
+  if (el) {
+    let text = '';
+    if (active) text = `${state.status === 'fetching' ? 'Downloading' : 'Building'}: ${state.message || ''}`;
+    else if (state.status === 'error') text = `Last update failed: ${state.message}`;
+    else if (state.status === 'done' && state.message) text = state.message;
+    el.hidden = !text;
+    el.textContent = text;
+  }
+  if (active && !_strataBuildInterval) {
+    _strataBuildInterval = setInterval(pollStrataBuild, 3000);
+  }
+}
+
+// A reply from the images node, which may be a peer on an older llamaMan: a
+// 404/405 there is its HTML error page, not JSON - say what it means.
+async function imagesNodeJson(res) {
+  if (res && (res.status === 404 || res.status === 405)
+      && !(res.headers.get('content-type') || '').includes('application/json')) {
+    const name = (typeof nodeNameById === 'function' && nodeNameById(getImagesNode())) || 'This node';
+    return { error: `${name} runs an older llamaMan without this feature - update it to use this` };
+  }
+  return readApiResponse(res);
+}
+
+async function pollStrataBuild() {
+  try {
+    const res = await nodeFetch(getImagesNode(), '/api/images/strata/status');
+    if (!res || !res.ok) return;
+    const state = await imagesNodeJson(res);
+    showStrataBuildState(state);
+    if (state.status === 'fetching' || state.status === 'building') return;
+    clearInterval(_strataBuildInterval);
+    _strataBuildInterval = null;
+    if (state.status === 'done') toast(state.message || 'Strata image updated', 'success');
+    else if (state.status === 'error') toast(`Strata update failed: ${state.message}`, 'error');
+    await loadImages();
+  } catch (e) { /* ignore */ }
+}
+
+async function startStrataBuild() {
+  const ok = await showConfirm('Build Strata image',
+    'Download the latest Strata repository (if newer) and build the image on this node? This can take a long time.');
+  if (!ok) return;
+  try {
+    const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'POST' });
+    const data = await imagesNodeJson(res);
+    if (!res.ok) {
+      toast(`Strata build failed: ${data.error}`, 'error');
+      return;
+    }
+    toast('Strata update started', 'info');
+    showStrataBuildState({ status: 'fetching', message: 'Checking for updates' });
+  } catch (e) {
+    toast('Error starting Strata build: ' + e.message, 'error');
+  }
+}
+
+async function deleteStrataBuild() {
+  const ok = await showConfirm('Delete built Strata image',
+    'Delete the image built from the repository and the downloaded repository on this node? Pulled Strata images are kept.');
+  if (!ok) return;
+  try {
+    const res = await nodeFetch(getImagesNode(), '/api/images/strata/build', { method: 'DELETE' });
+    const data = await imagesNodeJson(res);
+    if (!res.ok) {
+      toast(`Delete failed: ${data.error}`, 'error');
+      return;
+    }
+    toast('Built Strata image and repository deleted', 'success');
+    await loadImages();
+  } catch (e) {
+    toast('Error deleting the Strata build: ' + e.message, 'error');
+  }
+}
+
+function strataCleanupBytes(n) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  n = Number(n) || 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function showStrataCleanupPlan(plan) {
+  const el = document.getElementById('strata-cleanup-status');
+  const apply = document.getElementById('btn-strata-cleanup-apply');
+  const items = plan.items || [];
+  if (apply) {
+    apply.hidden = plan.applied || !items.length;
+    const label = document.getElementById('strata-cleanup-apply-label');
+    if (label) label.textContent = `Remove ${strataCleanupBytes(plan.bytes)}`;
+  }
+  if (!el) return;
+  let html;
+  if (plan.applied) {
+    html = `Removed ${strataCleanupBytes(plan.bytes)}` + (plan.tags.length ? ` (${plan.tags.map(escHtml).join(', ')})` : '') + '.';
+  } else if (!items.length) {
+    html = 'Nothing to remove: every Strata setup on this node belongs to a model in the library.';
+  } else {
+    html = `${items.length} item${items.length === 1 ? '' : 's'}, ${strataCleanupBytes(plan.bytes)}`
+      + (plan.tags.length ? ` for ${plan.tags.map(escHtml).join(', ')}` : '') + ':<ul>'
+      + items.map(i => `<li><code>${escHtml(i.path)}</code> ${strataCleanupBytes(i.bytes)}</li>`).join('') + '</ul>';
+  }
+  if ((plan.errors || []).length) {
+    html += '<br>Could not remove:<ul>' + plan.errors.map(e => `<li>${escHtml(e)}</li>`).join('') + '</ul>';
+  }
+  el.innerHTML = html;
+  el.hidden = false;
+}
+
+async function strataCleanup(apply) {
+  const scan = document.getElementById('btn-strata-cleanup-scan');
+  const applyBtn = document.getElementById('btn-strata-cleanup-apply');
+  if (apply) {
+    const ok = await showConfirm('Remove unused Strata data',
+      'Delete the listed Strata packs, run configs and shared files on this node? A model downloaded again later is prepared again from scratch.');
+    if (!ok) return;
+  }
+  [scan, applyBtn].forEach(b => { if (b) b.disabled = true; });
+  try {
+    const res = await nodeFetch(getImagesNode(), '/api/engines/strata/cleanup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apply }),
+    });
+    const data = await imagesNodeJson(res);
+    if (!res.ok) {
+      toast(`Strata data: ${data.error}`, 'error');
+      return;
+    }
+    showStrataCleanupPlan(data);
+    if (apply) toast(`Removed ${strataCleanupBytes(data.bytes)} of Strata data`, (data.errors || []).length ? 'error' : 'success');
+  } catch (e) {
+    toast('Error checking Strata data: ' + e.message, 'error');
+  } finally {
+    [scan, applyBtn].forEach(b => { if (b) b.disabled = false; });
+  }
+}
+
+async function saveStrataImageSettings() {
+  const auto = document.getElementById('s-strata-auto-update');
+  const interval = document.getElementById('s-strata-update-interval');
+  if (!auto || !interval) return;
+  try {
+    const res = await nodeFetch(getImagesNode(), '/api/images/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        strata_auto_update_enabled: auto.checked,
+        strata_auto_update_interval_hours: parseInt(interval.value) || 24,
+      }),
+    });
+    if (!res || !res.ok) toast('Could not save the auto-update setting', 'error');
+  } catch (e) {
+    toast('Error saving Strata image settings: ' + e.message, 'error');
+  }
+}
+
+const btnStrataBuild = document.getElementById('btn-strata-build');
+if (btnStrataBuild) btnStrataBuild.addEventListener('click', startStrataBuild);
+const btnStrataBuildDelete = document.getElementById('btn-strata-build-delete');
+if (btnStrataBuildDelete) btnStrataBuildDelete.addEventListener('click', deleteStrataBuild);
+const btnStrataCleanupScan = document.getElementById('btn-strata-cleanup-scan');
+if (btnStrataCleanupScan) btnStrataCleanupScan.addEventListener('click', () => strataCleanup(false));
+const btnStrataCleanupApply = document.getElementById('btn-strata-cleanup-apply');
+if (btnStrataCleanupApply) btnStrataCleanupApply.addEventListener('click', () => strataCleanup(true));
+const btnSaveStrataImageSettings = document.getElementById('btn-save-strata-image-settings');
+if (btnSaveStrataImageSettings) btnSaveStrataImageSettings.addEventListener('click', saveStrataImageSettings);
+
+// Strata's own add row.
+const btnStrataPullByName = document.getElementById('btn-strata-pull-by-name');
+if (btnStrataPullByName) btnStrataPullByName.addEventListener('click', () => {
+  const input = document.getElementById('strata-pull-name');
+  const name = input ? input.value.trim() : '';
+  if (!name) { toast('Enter an image name first', 'error'); return; }
+  triggerImagePull(name, 'strata');
+  if (input) input.value = '';
+});
+document.getElementById('strata-pull-name')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    document.getElementById('btn-strata-pull-by-name')?.click();
+  }
+});
+
 // Strata's part of the shared launch form (static/js/engines.js).
 registerEngineUi('strata', {
   onSelect() {
@@ -392,4 +642,6 @@ registerEngineUi('strata', {
     if (visibleCount === 0) return 'No GPUs detected on the target node.';
     return visibleCount === 1 ? 'Strata places the model on this GPU and RAM itself.' : '';
   },
+  // Its own cards in the Docker Images tab.
+  images: renderStrataImages,
 });

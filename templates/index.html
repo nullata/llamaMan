@@ -677,10 +677,6 @@
                 <div id="images-list"><div class="list-empty-state">Loading…</div></div>
               </div>
               <div class="img-add">
-                <select id="f-image-pull-engine" hidden aria-hidden="true">
-                  <option value="llamacpp">llama.cpp</option>
-                  <option value="strata" hidden>Strata</option>
-                </select>
                 <i class="fa-solid fa-plus"></i>
                 <input id="f-image-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. ghcr.io/ggml-org/llama.cpp:server-cuda" aria-label="Image to pull" />
                 <button class="btn btn-secondary" type="button" id="btn-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
@@ -767,6 +763,9 @@
                 <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
             </section>
+
+            <!-- Every other engine's images (system.js renderEngineImages) -->
+            <div id="engine-images-cards"></div>
           </div>
 
           <div class="tab-panel set-panel" id="settings-tab-apikeys" role="tabpanel"

@@ -1797,6 +1797,18 @@ class StrataEngine(Engine):
                  "vulkan": "a Vulkan GPU (set GPU_TYPE=rocm on an AMD node)"}.get(vendor or "", "no GPU")
         return False, f"Strata needs an NVIDIA or AMD (ROCm) GPU; this node has {found}."
 
+    def image_support(self) -> tuple[bool, str]:
+        if not rs.strata_enabled():
+            return False, "Strata is not enabled on this node (Settings -> Node & limits)"
+        return True, ""
+
+    def on_image_changed(self) -> None:
+        from config import logger
+        try:
+            refresh_catalogue_from_image()
+        except Exception as e:
+            logger.warning("Strata: could not read the image's model list: %s", e)
+
     def model_hint(self) -> str:
         return ("Strata runs only its recommended models - click the selected model to "
                 "deselect it, then pick Strata and open its Models list")

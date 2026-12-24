@@ -151,6 +151,15 @@ class Engine:
     def image(self, config: dict) -> str:
         return (config.get("image") or "").strip() or self.default_image()
 
+    def image_support(self) -> tuple[bool, str]:
+        """(does the Docker Images tab list and pull this engine's images on
+        this node, the reason when it doesn't)."""
+        return True, ""
+
+    def on_image_changed(self) -> None:
+        """An image was pulled or deleted on this node: the engine may now
+        have another image to launch by default."""
+
     def image_missing_message(self, image_name: str) -> str:
         return (f"Docker image '{image_name}' not found. Pull it in the Docker Images tab, "
                 f"or run: docker pull {image_name}")
