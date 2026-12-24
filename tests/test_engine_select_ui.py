@@ -129,6 +129,44 @@ class EngineOptionsTests(unittest.TestCase):
         self.assertFalse(opts["newer"]["hidden"])
 
 
+def _dropdown_after_page_load():
+    """Load engine_ui.js and engines.js the way the page does, with a stub
+    page that has only the dropdown, and return its options."""
+    script = r"""
+const vm = require('vm'), fs = require('fs');
+const [uiJs, enginesJs, page] = process.argv.slice(1);
+const sel = { options: [], value: '', title: '', addEventListener() {},
+  set innerHTML(v) { this.options = []; }, get innerHTML() { return ''; },
+  appendChild(o) { this.options.push(o); } };
+const document = { getElementById: id => (id === 'f-engine' ? sel : null),
+  querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}) };
+const ctx = { document, console, setTimeout, Promise,
+  _launchNode: () => null, _nf: async () => null };
+ctx.window = ctx;
+ctx.window.LLAMAMAN_ENGINES = JSON.parse(page);
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(uiJs, 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(enginesJs, 'utf8'), ctx);
+setTimeout(() => process.stdout.write(JSON.stringify({
+  value: sel.value, options: sel.options.map(o => ({ value: o.value, hidden: !!o.hidden })) })), 50);
+"""
+    out = subprocess.run([NODE, "-e", script, ENGINE_UI_JS, ENGINES_JS, json.dumps(PAGE)],
+                         capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        raise AssertionError(out.stderr.strip())
+    return json.loads(out.stdout)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class PageLoadTests(unittest.TestCase):
+
+    def test_a_fresh_page_has_the_engines_in_the_dropdown(self):
+        # Before any model is picked: the default engine is there and selected.
+        sel = _dropdown_after_page_load()
+        self.assertIn({"value": "llamacpp", "hidden": False}, sel["options"])
+        self.assertEqual(sel["value"], "llamacpp")
+
+
 class SourceTests(unittest.TestCase):
 
     def test_the_dropdown_has_no_fixed_options(self):
