@@ -174,8 +174,8 @@ class LaunchFormMarkupTests(unittest.TestCase):
     def test_engine_picker_between_target_node_and_image(self):
         self.assertLess(self.html.index('id="f-node"'), self.html.index('id="f-engine"'))
         self.assertLess(self.html.index('id="f-engine"'), self.html.index('id="f-image"'))
-        self.assertRegex(self.html, r'<option value="llamacpp" selected>llama\.cpp</option>\s*'
-                                    r'<option value="strata">Strata</option>')
+        # Its options come from the target node's engines (#206): see
+        # tests/test_engine_select_ui.py.
 
     def test_dry_explanations_llamacpp_only(self):
         self.assertIn('<p class="hint-text" data-engine-only="llamacpp">Two independent controls.', self.html)

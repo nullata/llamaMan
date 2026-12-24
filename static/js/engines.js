@@ -24,41 +24,33 @@ function engineForModel(m) {
   return 'llamacpp';
 }
 
-// The Inference Engine dropdown: Strata only for a file Strata can run
-// (engine_models.strata, a downloaded recommended model) on a node that can
-// run Strata and has its image.
+// The Inference Engine dropdown, built from the target node's engines
+// (engineOptions in engine_ui.js). With no model selected every ready engine
+// stays selectable, so an engine with its own catalogue can be picked to
+// browse and download its models first. (Click the selected model again to
+// get back to that state.)
 async function updateEngineSelect() {
-  updateStrataModelsButton();
   const sel = document.getElementById('f-engine');
   if (!sel) return;
-  sel.value = launchEngine;
-  // A file only another engine reads (a .strata build): llama.cpp is not an option.
-  const llamaOpt = sel.querySelector('option[value="llamacpp"]');
-  const only = launchSelectedModel && launchSelectedModel.engine_only;
-  if (llamaOpt) {
-    llamaOpt.disabled = !!only && launchEngine !== 'llamacpp';
-    llamaOpt.title = only ? 'llama.cpp can\'t read this file; it runs on Strata only' : '';
-  }
-  const opt = sel.querySelector('option[value="strata"]');
-  if (!opt) return;
-  // Not offered at all until the target node has the Strata image (an older
-  // peer without image_built counts as built).
-  const info = _engineInfo(await fetchEnginesForNode(_launchNode()), 'strata');
-  opt.hidden = !strataReady(info) && launchEngine !== 'strata';
-  const m = launchSelectedModel;
-  let reason = '';
-  // With no model selected Strata stays selectable: the catalogue's Models
-  // button then opens freely, so you can browse and download Strata models
-  // without one already in the library. (Click the selected model again to
-  // get back to this state.)
-  if (!info) reason = 'Strata is unknown on the target node';
-  else if (!info.available) reason = info.reason || 'Strata is unavailable on the target node';
-  else if (m && !(m.engine_models && m.engine_models.strata)) reason = 'Strata runs only its recommended models - click the selected model to deselect it, then pick Strata and open its Models list';
-  // Keep the current engine selectable even if it became unavailable, so the
-  // form never shows a value it can't hold; the server re-checks on launch.
-  opt.disabled = !!reason && launchEngine !== 'strata';
-  opt.title = reason;
-  sel.title = reason && launchEngine !== 'strata' ? reason : '';
+  const fill = (nodeEngines) => {
+    const { options, title } = engineOptions(knownEngines, nodeEngines, launchSelectedModel, launchEngine);
+    sel.innerHTML = '';
+    options.forEach(o => {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      opt.hidden = o.hidden;
+      opt.disabled = o.disabled;
+      opt.title = o.title;
+      sel.appendChild(opt);
+    });
+    sel.value = launchEngine;
+    sel.title = title;
+  };
+  // The page's engines until the target node answers.
+  if (!sel.options.length) fill(null);
+  const data = await fetchEnginesForNode(_launchNode());
+  fill(data ? data.engines : null);
 }
 
 const engineSelectEl = document.getElementById('f-engine');
@@ -157,6 +149,7 @@ function applyEngineToLaunchForm(engine, model) {
   if (model !== undefined) launchSelectedModel = model || null;
   launchEngineModel = null;          // resolved from the catalogue in refreshStrataSection
   updateEngineSelect();
+  updateStrataModelsButton();
   document.querySelectorAll('[data-engine-only]').forEach(el => {
     el.hidden = el.dataset.engineOnly !== launchEngine;
   });

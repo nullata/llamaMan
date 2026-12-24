@@ -56,6 +56,57 @@ function modelEngineTags(engines, m) {
   return modelEngines(engines, m).filter(n => n !== def);
 }
 
+// The Inference Engine dropdown: the default engine first, then every other
+// engine the target node or the page knows, in the node's order. nodeEngines
+// is the target node's /api/engines list, null when it couldn't be reached.
+// Another engine is offered once it is available on the node and its image is
+// there (an older peer without image_built counts as there); while it can't
+// run the selected model it is disabled with the reason. The selected engine
+// always stays offered and selectable, so the form never shows a value it
+// can't hold; the server re-checks on launch.
+function engineOptions(pageEngines, nodeEngines, model, current) {
+  const find = (list, n) => (list || []).find(e => e.name === n) || null;
+  const labelOf = n => {
+    const d = find(nodeEngines, n) || find(pageEngines, n);
+    return d ? (d.label || n) : n;
+  };
+  const def = defaultEngineName(pageEngines) || defaultEngineName(nodeEngines);
+  const names = [];
+  const add = n => { if (n && !names.includes(n)) names.push(n); };
+  add(def);
+  (nodeEngines || []).forEach(e => add(e.name));
+  (pageEngines || []).forEach(e => add(e.name));
+  add(current);
+
+  const shownReasons = [];
+  const options = names.map(n => {
+    const label = labelOf(n);
+    const selected = n === current;
+    if (n === def) {
+      // A file only another engine reads (engine_only): the default can't.
+      const only = model && model.engine_only && model.engine_only !== def ? model.engine_only : '';
+      return {
+        value: n, label, hidden: false, disabled: !!only && !selected,
+        title: only ? `${label} can't read this file; it runs on ${labelOf(only)} only` : '',
+      };
+    }
+    const info = find(nodeEngines, n);
+    const desc = info || find(pageEngines, n);
+    let reason = '';
+    if (!info) reason = `${label} is unknown on the target node`;
+    else if (!info.available) reason = info.reason || `${label} is unavailable on the target node`;
+    else if (model && model.engine_only !== n && !(model.engine_models && model.engine_models[n])) {
+      reason = (desc && desc.model_hint) || `${label} can't run this model`;
+    }
+    const ready = !!(info && info.available && info.image_built !== false);
+    const hidden = !ready && !selected;
+    const disabled = !!reason && !selected;
+    if (disabled && !hidden) shownReasons.push(reason);
+    return { value: n, label, hidden, disabled, title: reason };
+  });
+  return { options, title: shownReasons.join('\n') };
+}
+
 // ---- in the page ----
 
 const knownEngines = (typeof window !== 'undefined' && Array.isArray(window.LLAMAMAN_ENGINES))
@@ -74,5 +125,7 @@ function engineLabelOf(name) { return engineLabel(knownEngines, name); }
 function engineServerLabelOf(name) { return engineServerLabel(knownEngines, name); }
 
 if (typeof module !== 'undefined') {
-  module.exports = { engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags };
+  module.exports = {
+    engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
+  };
 }
