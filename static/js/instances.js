@@ -689,19 +689,18 @@ function updateSpecState() {
 }
 
 function updateMmprojState() {
-  // Strata has no mmproj: its Image Input select (f-strata-vision) is the
-  // gate, and the section is always open so that select is reachable.
-  const strata = (typeof currentLaunchEngine === 'function') && currentLaunchEngine() === 'strata';
+  // An engine with its own image input (its imageInput hook, e.g. Strata's
+  // Image Input select) gates it instead of mmproj, and the section is always
+  // open so that control is reachable.
+  const own = (typeof engineUi === 'function' && engineUi(currentLaunchEngine()).imageInput?.()) || null;
   const mmprojOn = !!document.getElementById('f-mmproj-enabled')?.checked;
-  const enabled = strata
-    ? (document.getElementById('f-strata-vision')?.value || 'no') !== 'no'
-    : mmprojOn;
-  toggleLaunchSectionReveal(document.getElementById('mmproj-reveal'), strata || mmprojOn);
+  const enabled = own ? !!own.enabled : mmprojOn;
+  toggleLaunchSectionReveal(document.getElementById('mmproj-reveal'), !!own || mmprojOn);
   const input = document.getElementById('f-mmproj-path');
   if (input) input.disabled = !mmprojOn;
   ['f-pdf-input-enabled', 'f-pdf-extract-text-first'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.disabled = strata && !enabled;
+    if (el) el.disabled = !!own && !enabled;
   });
   // The master toggle IS the gate for the whole group (mmproj load + PDF
   // endpoint). Clear the PDF sub-toggles on toggle-off so a checked
@@ -749,10 +748,11 @@ async function updateGpuSettingsState() {
 
   const layersRaw = document.getElementById('f-gpu-layers')?.value;
   const layers = parseInt(layersRaw, 10);
-  const strata = (typeof currentLaunchEngine === 'function') && currentLaunchEngine() === 'strata';
-  // GPU Layers is a hidden llama.cpp field for Strata; a 0 left over from
-  // another model must not read as CPU-only.
-  const cpuOnly = !strata && layers === 0;
+  const engine = currentLaunchEngine();
+  const desc = launchEngineDesc();
+  // GPU Layers is hidden for an engine that doesn't read it; a 0 left over
+  // from another model must not read as CPU-only.
+  const cpuOnly = engineReadsField(desc, 'n_gpu_layers') && layers === 0;
 
   const devicesField  = document.getElementById('f-gpu-devices')?.closest('.form-group');
   const devicesInput  = document.getElementById('f-gpu-devices');
@@ -799,16 +799,14 @@ async function updateGpuSettingsState() {
 
   // Header hint: honest one-liner about why the section is greyed. Empty when
   // everything is in play so we don't add visual noise for the common case.
-  // Strata: Layer Split is its only placement knob, and only across 2+ GPUs.
-  const lsInput = document.getElementById('f-strata-layer-split');
-  const lsGroup = document.getElementById('f-strata-layer-split-group');
-  if (lsInput) lsInput.disabled = !splitMeaningful;
-  if (lsGroup) lsGroup.classList.toggle('gpu-field-disabled', !splitMeaningful);
+  // An engine's own placement fields follow the same state (onGpuState).
+  eachEngineUi(u => u.onGpuState && u.onGpuState({ splitMeaningful, visibleCount }));
+  const ownHint = engineUi(engine).gpuHint ? engineUi(engine).gpuHint(visibleCount) : null;
 
-  if (hint && strata) {
-    hint.textContent = visibleCount === 0
-      ? 'No GPUs detected on the target node.'
-      : visibleCount === 1 ? 'Strata places the model on this GPU and RAM itself.' : '';
+  if (hint && ownHint != null) {
+    hint.textContent = ownHint;
+  } else if (hint && !engineReadsField(desc, 'split_mode')) {
+    hint.textContent = visibleCount === 0 ? 'No GPUs detected on the target node.' : '';
   } else if (hint) {
     if (cpuOnly) hint.textContent = 'CPU-only (GPU Layers = 0) — no GPU placement to configure.';
     else if (visibleCount < 2) hint.textContent = visibleCount === 1
@@ -892,7 +890,7 @@ function updateModelSettingsState() {
   const ctvGroup = document.getElementById('f-cache-type-v-group');
   const hint = document.getElementById('model-settings-hint');
   if (!flashAttnEl || !ctvEl) return;
-  if ((typeof currentLaunchEngine === 'function') && currentLaunchEngine() === 'strata') {
+  if (!engineReadsField(launchEngineDesc(), 'flash_attn')) {
     // The Flash Attention / V cache rule is llama-server's; those fields are hidden.
     if (hint) hint.textContent = '';
     return;
@@ -966,10 +964,12 @@ function validateProxySamplingBody(body) {
 }
 
 function readLaunchForm() {
-  // A non-llama.cpp model (static/js/engines.js) sends only its own fields.
-  if (typeof currentLaunchEngine === 'function' && currentLaunchEngine() === 'strata') {
-    return readStrataLaunchForm();
-  }
+  // An engine with its own form code builds its own body; any other engine
+  // that lists its fields sends only those (engineLaunchBody, at the end).
+  const engineHooks = engineUi(currentLaunchEngine());
+  if (engineHooks.readLaunchForm) return engineHooks.readLaunchForm();
+  const desc = launchEngineDesc();
+  const reads = key => engineReadsField(desc, key);
   const ctxSizeRaw = document.getElementById('f-ctx-size').value.trim();
   if (!ctxSizeRaw) {
     throw new Error('Context size is required');
@@ -997,9 +997,8 @@ function readLaunchForm() {
     thinking_budget_tokens_override: (() => { const v = parseInt(document.getElementById('f-thinking-budget-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
     max_tokens_override: (() => { const v = parseInt(document.getElementById('f-max-tokens-override')?.value, 10); return Number.isInteger(v) && v > 0 ? v : null; })(),
     token_limit_mode: document.getElementById('f-token-limit-mode')?.value || 'fill',
-    // llama.cpp only: Strata refuses it, and the hidden field may still hold a value.
-    loop_count: (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== 'llamacpp')
-      ? null : document.getElementById('f-loop-count')?.value.trim() || null,
+    // Only for an engine that reads it: the hidden field may still hold a value.
+    loop_count: reads('loop_count') ? document.getElementById('f-loop-count')?.value.trim() || null : null,
     cache_type_k: document.getElementById('f-cache-type-k').value.trim(),
     cache_type_v: document.getElementById('f-cache-type-v').value.trim(),
     idle_timeout_min: parseInt(document.getElementById('f-idle-timeout').value) || 0,
@@ -1043,13 +1042,15 @@ function readLaunchForm() {
     loop_detect_scan_interval_s: parseInt(document.getElementById('f-loop-detect-scan-interval-s')?.value, 10) || 10,
   };
   validateProxySamplingBody(body);
-  if (body.spec_enabled && SPEC_TYPES_NEEDING_DRAFT_MODEL.includes(body.spec_type) && !body.spec_draft_model) {
+  // The checks below are for fields only some engines read; a hidden one may
+  // still hold a value.
+  if (reads('spec_enabled') && body.spec_enabled && SPEC_TYPES_NEEDING_DRAFT_MODEL.includes(body.spec_type) && !body.spec_draft_model) {
     throw new Error(`Speculative decoding with ${body.spec_type} requires a draft model`);
   }
-  if (body.mmproj_enabled && !body.mmproj_path) {
+  if (reads('mmproj_enabled') && body.mmproj_enabled && !body.mmproj_path) {
     throw new Error('Image input requires an MMPROJ model path');
   }
-  if (body.pdf_input_enabled && !body.mmproj_enabled) {
+  if (reads('mmproj_enabled') && body.pdf_input_enabled && !body.mmproj_enabled) {
     throw new Error('PDF input requires image input (MMPROJ) to be enabled');
   }
   if (body.pdf_dpi < 72 || body.pdf_dpi > 600) {
@@ -1089,7 +1090,7 @@ function readLaunchForm() {
   if (specPMin) body.spec_draft_p_min = parseFloat(specPMin);
   const image = document.getElementById('f-image')?.value;
   if (image) body.image = image;
-  return body;
+  return engineLaunchBody(desc, body, readEngineOptions(desc));
 }
 
 // Shared by the in-card Launch button and the heading's Quick Launch button.

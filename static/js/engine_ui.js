@@ -107,6 +107,34 @@ function engineOptions(pageEngines, nodeEngines, model, current) {
   return { options, title: shownReasons.join('\n') };
 }
 
+// Whether an engine reads a launch-form field: an engine without a field list
+// (the default) reads the whole form, as does one the page doesn't know.
+function engineReadsField(desc, key) {
+  return !desc || !Array.isArray(desc.launch_fields) || desc.launch_fields.includes(key);
+}
+
+// The launch / preset body for an engine: the whole form for the default
+// engine (and no "engine" key - its configs are never stamped with one);
+// for an engine that lists its fields, only those plus its own options, so a
+// value left in a hidden field can't trip the server's "does not support".
+function engineLaunchBody(desc, body, options) {
+  if (!desc || !Array.isArray(desc.launch_fields)) return body;
+  const out = { engine: desc.name };
+  const keep = new Set(desc.launch_fields);
+  Object.keys(body || {}).forEach(k => { if (keep.has(k)) out[k] = body[k]; });
+  (desc.option_keys || []).forEach(k => { if (options && k in options) out[k] = options[k]; });
+  return out;
+}
+
+// Max Concurrent for an engine that serves only so many requests at once:
+// {value, title}, or null when it has no cap.
+function engineConcurrencyLock(desc) {
+  const cap = parseInt(desc && desc.capabilities && desc.capabilities.max_concurrency, 10) || 0;
+  if (cap <= 0) return null;
+  const what = cap === 1 ? 'one request' : `${cap} requests`;
+  return { value: cap, title: `${desc.label || desc.name} serves ${what} at a time; extra requests queue in llamaMan` };
+}
+
 // ---- in the page ----
 
 const knownEngines = (typeof window !== 'undefined' && Array.isArray(window.LLAMAMAN_ENGINES))
@@ -127,5 +155,6 @@ function engineServerLabelOf(name) { return engineServerLabel(knownEngines, name
 if (typeof module !== 'undefined') {
   module.exports = {
     engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
+    engineReadsField, engineLaunchBody, engineConcurrencyLock,
   };
 }
