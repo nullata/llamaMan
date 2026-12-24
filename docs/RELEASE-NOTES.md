@@ -1,3 +1,17 @@
+## [2.6.1.2] - 2026-12-24
+
+### Changed
+- **A model set to an engine this node doesn't have is refused instead of run on llama.cpp.** Model settings are shared through the database, so a node on a newer version can save one for an engine this version lacks. Starting, waking or restarting that model now fails with "unknown engine 'X' (this node's version is too old)". Before, it ran on llama.cpp without saying so. In a cluster, a model API request that another node forwarded here is tried on a different node. Troubleshooting explains the error. #214
+
+### Fixed
+- **Folder models keep their full name.** In the cluster library, and when the model API looked a model up by name, a model folder's name was cut at its last dot, so `Qwen2.5-7B-Instruct` became `qwen2`. Now only a model file's own `.gguf` or `.strata` is dropped. #214
+
+### Notes
+- No storage-format or migration changes.
+- In a cluster with mixed versions, the cluster library can list a folder model with a dot in its name twice: under the short name from older nodes and the full name from newer ones. This lasts until every node is on 2.6.1.2. No engine runs folder models yet, so routing isn't affected.
+- Nodes now tell their peers that they refuse unknown engines. Nothing uses this yet.
+
+
 ## [2.6.1.1] - 2026-12-24
 
 ### Added
