@@ -143,9 +143,9 @@ class PageTests(unittest.TestCase):
 
     def test_engine_ui_loads_before_the_scripts_that_use_it(self):
         html = _read(os.path.join(TEMPLATES, "index.html"))
-        first = html.index("js/engine_ui.js")
+        first = html.index("filename='js/engine_ui.js'")
         for name in ("models.js", "engines.js", "instances.js", "library.js"):
-            self.assertLess(first, html.index(f"js/{name}"), name)
+            self.assertLess(first, html.index(f"filename='js/{name}'"), name)
 
 
 class BadgeSourceTests(unittest.TestCase):
