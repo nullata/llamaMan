@@ -84,6 +84,8 @@ const engineSelectEl = document.getElementById('f-engine');
 if (engineSelectEl) engineSelectEl.addEventListener('change', () => {
   applyEngineToLaunchForm(engineSelectEl.value, launchSelectedModel);
 });
+// Filled when the page loads, not only once a model is picked.
+updateEngineSelect();
 
 async function fetchEnginesForNode(nodeId, force = false) {
   const key = nodeId || 'local';
