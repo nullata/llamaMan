@@ -36,3 +36,4 @@
 | 队列分组请求返回 `group_full` 或 `group_unavailable` | 没有节点能接受该请求，消息中列出了每个节点及原因。`group_full` 重试可能成功。其他情况请检查列出的节点：[分组无法提供服务时](CLUSTERING.md#when-a-group-cant-be-served) |
 | 队列分组名称未出现在 `/api/tags` 和 `/v1/models` 中 | 已停止的成员以及离线或仅查看节点上的成员不会列出。请确认成员正在运行，并检查其节点上的 `CLUSTER_ADVERTISE_URL`：[队列分组](CLUSTERING.md#queue-groups) |
 | 队列分组的休眠成员在没有请求到达时启动 | 分组持续饱和时属于预期行为：[负载下唤醒](CLUSTERING.md#waking-under-load)。要关闭它，请在该节点上将 `eager_wake_enabled` 设为 `false` |
+| 启动、唤醒或重启时出现 _"unknown engine 'X' (this node's version is too old)"_ | 模型的设置指定了本节点的 llamaMan 没有的引擎，由更新版本的节点保存。请更新本节点，或在有该引擎的节点上运行该模型 |

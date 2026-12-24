@@ -28,7 +28,9 @@ from core.helpers import (
     stream_log_file,
 )
 from core.dry_sampling import DRY_SAMPLER_KEYS, parse_dry_config
-from core.engines import DEFAULT_ENGINE, engine_name, get_engine, load_timeout_for, validate_launch
+from core.engines import (
+    DEFAULT_ENGINE, engine_name, get_engine, load_timeout_for, unknown_engine_error, validate_launch,
+)
 from core.loop_detect import LOOP_DETECT_KEYS, parse_loop_detect_config
 from core.thinking import carry_thinking, parse_thinking_config, thinking_override
 from core.token_limits import (
@@ -731,6 +733,13 @@ def _relaunch_inactive_instance(inst_id: str, on_claimed=lambda: None) -> bool:
         model_path = inst["model_path"]
         container_name = inst.get("container_name", f"{LLAMA_CONTAINER_PREFIX}{inst_id[:8]}")
 
+    refused = unknown_engine_error(config)
+    if refused:
+        # Before any claim: there is nothing to undo.
+        _wake_errors[inst_id] = refused
+        logger.warning("Cannot start instance %s: %s", inst_id, refused)
+        return False
+
     with instances_lock:
         inst = instances.get(inst_id)
         if inst:
@@ -1025,6 +1034,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
     # llama.cpp. Capabilities clamp the queue/feature knobs (no-op for
     # llama.cpp): Strata serves one request at a time, so its gate is forced
     # to 1 and queueing happens in llamaman's RequestGate.
+    refused = unknown_engine_error(engine)
+    if refused:
+        return None, refused
     eng = get_engine(engine, model_path)
     # A local file run on another engine (a downloaded Strata shard): the
     # instance is that engine's model, the file is remembered as its source
@@ -1946,6 +1958,10 @@ def api_instances_restart(inst_id):
         model_path = old["model_path"]
         config = old["config"]
         preferred_port = old["port"]
+
+    refused = unknown_engine_error(config)
+    if refused:
+        return jsonify({"error": refused}), 409
 
     # A sleeping instance whose container is still inside its stop grace:
     # wait, so the restart doesn't pick a port the dying container still
