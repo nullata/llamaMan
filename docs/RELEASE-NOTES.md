@@ -1,3 +1,12 @@
+## [2.6.1.1] - 2026-12-24
+
+### Added
+- **The release notes can page back through history.** The row at the bottom of the release notes window gained **Previous: vX** and **Newer: vX** links, so you can walk from the current release to every earlier one and back. The links follow the order of the notes themselves, so no version numbers are guessed. At the oldest release in the file, the link becomes **Earlier on GitHub**. Browsing doesn't affect the popup: it still shows once per user per version, and only for the running version. #213
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.6.1] - 2026-12-24
 
 ### Added
