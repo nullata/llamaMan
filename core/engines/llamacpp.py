@@ -17,6 +17,7 @@ from core import runtime_settings as rs
 class LlamaCppEngine(Engine):
     name = "llamacpp"
     label = "llama.cpp"
+    server_label = "llama-server"
     internal_port = 8080
     capabilities = {
         "max_concurrency": 0,

@@ -1797,6 +1797,10 @@ class StrataEngine(Engine):
                  "vulkan": "a Vulkan GPU (set GPU_TYPE=rocm on an AMD node)"}.get(vendor or "", "no GPU")
         return False, f"Strata needs an NVIDIA or AMD (ROCm) GPU; this node has {found}."
 
+    def model_hint(self) -> str:
+        return ("Strata runs only its recommended models - click the selected model to "
+                "deselect it, then pick Strata and open its Models list")
+
     def describe(self, vendor: str | None) -> dict:
         d = super().describe(vendor)
         d["image"] = resolve_image()

@@ -62,6 +62,9 @@ class Engine:
     name = ""
     # Human-readable name for the UI.
     label = ""
+    # What the UI calls the server in the container ("llama-server"); empty
+    # means the label.
+    server_label = ""
     # Port the server listens on inside its container. Also the port published
     # on the host (bare-metal) and the one reached by container name (Docker).
     internal_port = 8080
@@ -290,14 +293,30 @@ class Engine:
         """(can this node launch it, reason when it can't)."""
         return True, ""
 
+    def model_hint(self) -> str:
+        """What the launch form says when the selected model isn't one this
+        engine runs."""
+        return f"{self.label} can't run this model"
+
     def describe(self, vendor: str | None) -> dict:
-        """JSON-able summary for the API, the UI and the cluster snapshot."""
+        """JSON-able summary for the API, the UI and the cluster snapshot.
+        The UI shows an engine from this alone, never by its name (#206)."""
+        from core.engines import DEFAULT_ENGINE
         ok, reason = self.availability(vendor)
+        try:
+            image = self.default_image()
+        except NotImplementedError:
+            image = ""
         return {
             "name": self.name,
             "label": self.label,
+            "default": self.name == DEFAULT_ENGINE,
+            "server_label": self.server_label or self.label,
             "available": ok,
             "reason": reason,
             "capabilities": dict(self.capabilities),
             "launch_fields": sorted(self.launch_fields) if self.launch_fields is not None else None,
+            "option_keys": list(self.option_keys),
+            "image": image,
+            "model_hint": self.model_hint(),
         }
