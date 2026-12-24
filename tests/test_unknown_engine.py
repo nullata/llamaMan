@@ -173,5 +173,17 @@ class Advertised(unittest.TestCase):
         self.assertIn("refuses_unknown_engines", snap["system"]["features"])
 
 
+
+class Docs(unittest.TestCase):
+
+    def test_troubleshooting_explains_the_refusal(self):
+        for lang in ("en", "bg", "de", "es", "fr", "ja", "pt-BR", "ru", "zh-CN"):
+            with open(os.path.join(REPO_ROOT, "docs", lang, "TROUBLESHOOTING.md"),
+                      encoding="utf-8") as f:
+                text = f.read()
+            self.assertTrue("unknown engine 'X' (this node's version is too old)" in text,
+                            f"{lang}/TROUBLESHOOTING.md doesn't explain the refusal")
+
+
 if __name__ == "__main__":
     unittest.main()
