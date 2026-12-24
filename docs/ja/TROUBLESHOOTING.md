@@ -36,3 +36,4 @@
 | キューグループへのリクエストが `group_full` または `group_unavailable` を返す | どのノードも受け付けられず、メッセージに各ノードとその理由が示されています。`group_full` は再試行で成功する可能性があります。それ以外は示されたノードを確認してください: [グループを処理できない場合](CLUSTERING.md#when-a-group-cant-be-served) |
 | キューグループ名が `/api/tags` と `/v1/models` にない | 停止したメンバー、およびオフラインまたは表示専用のノード上のメンバーは掲載されません。メンバーが実行中であることと、そのノードの `CLUSTER_ADVERTISE_URL` を確認してください: [キューグループ](CLUSTERING.md#queue-groups) |
 | キューグループのスリープ中のメンバーがリクエストなしで起動する | グループが飽和し続けている場合の想定どおりの動作です: [負荷時のウェイク](CLUSTERING.md#waking-under-load)。無効にするには、そのノードで `eager_wake_enabled` を `false` に設定してください |
+| 起動、ウェイク、再起動で _"unknown engine 'X' (this node's version is too old)"_ | モデルの設定が、このノードの llamaMan にないエンジンを指定しています (新しいバージョンのノードで保存された設定)。このノードを更新するか、そのエンジンがあるノードでモデルを実行してください |
