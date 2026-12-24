@@ -8,11 +8,14 @@ import signal
 import socket
 import subprocess
 import time
-from pathlib import Path
+
+
+_MODEL_FILE_EXTENSIONS = (".gguf", ".strata")
 
 
 def model_name_from_path(path: str) -> str:
-    """Derive a lowercase model name from a file path (stem only).
+    """Derive a lowercase model name from a path: a model file's name
+    without .gguf / .strata, or a folder model's whole name.
 
     An engine's virtual model (e.g. /strata/qwen-IQ2_XS) is named by its
     model id instead ("strata/qwen-iq2_xs"): its "stem" alone would read like
@@ -21,15 +24,14 @@ def model_name_from_path(path: str) -> str:
     owner = engine_for_path(path)
     if owner:
         return ENGINES[owner].display_name(path).lower()
-    # os.path.splitext(os.path.basename(...)) is ~3x cheaper than
-    # Path(path).stem over a whole-library scan (#185); they agree on every
-    # real library path (files and HF dirs from discover_models, no trailing
-    # slash). The empty-basename case (a trailing slash: Path would say 'dir'
-    # for 'dir/') keeps Path's answer so callers see no change.
-    base = os.path.basename(path)
-    if not base:
-        return Path(path).stem.lower()
-    return os.path.splitext(base)[0].lower()
+    # Only a model file's own extension is dropped: a folder model keeps its
+    # dots (Qwen2.5-7B-Instruct, not qwen2), #206. String work only, no stat:
+    # this runs over the whole library (#185).
+    base = os.path.basename(path.rstrip("/")).lower()
+    for ext in _MODEL_FILE_EXTENSIONS:
+        if base.endswith(ext) and len(base) > len(ext):
+            return base[:-len(ext)]
+    return base
 
 
 _SPLIT_PART_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
