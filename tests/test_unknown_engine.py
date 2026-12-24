@@ -163,5 +163,15 @@ class ApiAutoLaunch(_Isolated):
         self.assertEqual(str(err), REFUSED)
 
 
+
+class Advertised(unittest.TestCase):
+    """Peers can tell a node that refuses from one that would run llama.cpp."""
+
+    def test_node_info_says_it_refuses_unknown_engines(self):
+        import api.cluster as cluster_api
+        snap = cluster_api.build_local_snapshot()
+        self.assertIn("refuses_unknown_engines", snap["system"]["features"])
+
+
 if __name__ == "__main__":
     unittest.main()
