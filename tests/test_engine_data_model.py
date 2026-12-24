@@ -179,7 +179,9 @@ class InstancesRoutesEngineTests(_InstancesIsolation):
                     "id": "inst-1", "model_path": "/models/chat.gguf", "port": 8000,
                     "status": "stopped", "stats": {}, "config": cfg,
                 }
-            with patch("api.instances._public_instance", side_effect=lambda inst: inst):
+            # "dummy" is registered: an engine this node doesn't have is refused (#206).
+            with patch("api.instances._public_instance", side_effect=lambda inst: inst), \
+                    _with_dummy_engine():
                 resp = self.client.post("/api/instances/inst-1/restart", json={})
             self.assertIn(resp.status_code, (200, 201))
             self.assertEqual(launch_mock.call_args.kwargs["engine"], expected)

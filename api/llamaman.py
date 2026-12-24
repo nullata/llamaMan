@@ -752,6 +752,11 @@ def _ensure_model_running(
         preset = resolve_preset_for_node(get_storage().get_preset(model["path"]) or {}, get_node_id())
         if model.get("_engine") and not preset.get("engine"):
             preset = {**preset, "engine": model["_engine"]}
+        from core.engines import unknown_engine_error
+        refused = unknown_engine_error(preset)
+        if refused:
+            # Before any eviction. A newer node may have the engine.
+            return None, ModelUnavailable("unknown_engine", refused)
         incoming_excluded = excluded_from_max_models(preset)
 
         # Waking an existing sleeping/stopped instance for its own model does

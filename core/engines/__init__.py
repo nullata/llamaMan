@@ -40,6 +40,18 @@ def engine_name(config: dict | None, model_path: str | None = None) -> str:
     return engine_for_path(model_path) or DEFAULT_ENGINE
 
 
+def unknown_engine_error(config_or_name: dict | str | None) -> str | None:
+    """The refusal for a saved config (or preset, or engine name) naming an
+    engine this node doesn't have, else None. Presets are shared through the
+    database, so a newer node can save one for an engine this version lacks;
+    starting it must fail, not run it on llama.cpp (#206). Missing or empty
+    means llama.cpp, as everywhere."""
+    raw = config_or_name.get("engine") if isinstance(config_or_name, dict) else config_or_name
+    if not isinstance(raw, str) or not raw.strip() or raw.strip().lower() in ENGINES:
+        return None
+    return f"unknown engine '{raw.strip()}' (this node's version is too old)"
+
+
 def get_engine(config_or_name: dict | str | None = None, model_path: str | None = None) -> Engine:
     if isinstance(config_or_name, str):
         return ENGINES.get(config_or_name.strip().lower(), ENGINES[DEFAULT_ENGINE])
