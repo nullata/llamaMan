@@ -51,7 +51,9 @@ def refresh_local_models_snapshot() -> None:
 
 # "alias_wake": a group alias sent here is served even when the member isn't
 # healthy yet (api.llamaman._serve_alias_member).
-NODE_FEATURES = ("alias_wake",)
+# "refuses_unknown_engines": a config naming an engine this node doesn't have
+# is refused, not run on llama.cpp (core.engines.unknown_engine_error, #206).
+NODE_FEATURES = ("alias_wake", "refuses_unknown_engines")
 
 
 def _local_models_snapshot() -> list[dict]:
