@@ -418,8 +418,8 @@ function _libRowHtml(m, opts = {}) {
   const pretty = getModelPrettyName(m.path);
   const vision = (m.mmproj_paths || []).length
     ? '<i class="fa-solid fa-eye lm-vision" title="Has a paired vision projector"></i>' : '';
-  const strata = (m.engine_only === 'strata' || (m.engine_models && m.engine_models.strata))
-    ? '<span class="lm-engine">Strata</span>' : '';
+  const engineTags = modelEngineTags(knownEngines, m)
+    .map(n => `<span class="lm-engine">${escHtml(engineLabelOf(n))}</span>`).join('');
   const parts = m._parts ? `<span class="lm-parts" title="${escHtml(m._parts.map(p => p.split('/').pop()).join('\n'))}">${m._parts.length} parts${m._incomplete ? ' · incomplete' : ''}</span>` : '';
   const title = opts.child
     ? `<span class="lm-quant">${escHtml(m.quant || m.name)}</span>${pretty ? `<span class="lm-sub">${escHtml(pretty)}</span>` : ''}`
@@ -427,7 +427,7 @@ function _libRowHtml(m, opts = {}) {
   return `<div class="model-item lm-row${opts.child ? ' lm-child' : ''}${m.path === selectedModelPath ? ' selected' : ''}" data-path="${escHtml(m.path)}" role="button" tabindex="0">
     <button type="button" class="lm-star${fav ? ' is-on' : ''}" data-star="${escHtml(m.path)}" title="Toggle favorite" aria-label="Toggle favorite"><i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i></button>
     <span class="lm-main">${title}</span>
-    <span class="lm-meta">${vision}${strata}${parts}<span class="lm-size">${escHtml(m.size_display || '')}</span></span>
+    <span class="lm-meta">${vision}${engineTags}${parts}<span class="lm-size">${escHtml(m.size_display || '')}</span></span>
   </div>`;
 }
 

@@ -79,6 +79,7 @@ async function fetchEnginesForNode(nodeId, force = false) {
       if (!res || !res.ok) return hit ? hit.data : null;
       const data = await res.json();
       _enginesCache[key] = { at: Date.now(), data };
+      rememberEngines(data && data.engines);
       return data;
     } catch (e) {
       return hit ? hit.data : null;
@@ -108,10 +109,9 @@ function engineModelsFromSnapshot(node) {
 // Instance card helpers (used by renderInstances).
 function instanceEngineBadge(inst) {
   if (!inst) return '';
-  // Instances from before engines were recorded ran llama.cpp.
-  const engine = inst.engine || 'llamacpp';
-  const label = engine === 'llamacpp' ? 'llama.cpp' : engine === 'strata' ? 'Strata' : engine;
-  return ` <span class="badge badge-engine badge-engine-${escHtml(engine)}" title="Inference engine">${escHtml(label)}</span>`;
+  // Instances from before engines were recorded ran the default engine.
+  const engine = inst.engine || defaultEngine();
+  return ` <span class="badge badge-engine badge-engine-${escHtml(engine)}" title="Inference engine">${escHtml(engineLabelOf(engine))}</span>`;
 }
 
 // A link under the model name to the server's own web page (llama-server's
@@ -130,7 +130,7 @@ function instanceWebUiLink(inst) {
 }
 
 function instanceServerLabel(inst) {
-  return (inst && inst.engine === 'strata') ? 'Strata' : 'llama-server';
+  return engineServerLabelOf(inst && inst.engine);
 }
 
 function instanceLoadStageLine(inst) {

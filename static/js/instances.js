@@ -468,7 +468,7 @@ function instanceCardHtml(inst) {
   }
 
   const resources = live ? formatResourceLine(containerStats[inst.id] || null) : '';
-  const serverLabel = (typeof instanceServerLabel === 'function') ? instanceServerLabel(inst) : 'llama-server';
+  const serverLabel = instanceServerLabel(inst);
   const port = inst.internal_port != null
     ? `<span title="Public port -> ${escHtml(serverLabel)} port">:${inst.port} &rarr; ${escHtml(serverLabel)} :${inst.internal_port}</span>`
     : `<span>:${inst.port}</span>`;
@@ -560,7 +560,7 @@ async function restartInstance(id, nodeId) {
     const { res, data } = result;
     if (res.ok) {
       const msg = data.internal_port != null
-        ? `Instance restarted: public ${data.port}, llama-server ${data.internal_port}`
+        ? `Instance restarted: public ${data.port}, ${instanceServerLabel(data)} ${data.internal_port}`
         : `Instance restarted on port ${data.port}`;
       toast(msg + nodeLabel(nodeId), 'success');
       refreshAfterPeerAction(nodeId);
@@ -1149,7 +1149,7 @@ async function submitLaunchForm(btn, status) {
 
     const { res, data } = result;
     if (res.ok) {
-      const serverLabel = (typeof instanceServerLabel === 'function') ? instanceServerLabel(data) : 'llama-server';
+      const serverLabel = instanceServerLabel(data);
       const msg = data.internal_port != null
         ? `Instance launched: public ${data.port}, ${serverLabel} ${data.internal_port}`
         : `Instance launched on port ${data.port}`;

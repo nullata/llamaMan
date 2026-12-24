@@ -298,25 +298,28 @@ class Engine:
         engine runs."""
         return f"{self.label} can't run this model"
 
-    def describe(self, vendor: str | None) -> dict:
-        """JSON-able summary for the API, the UI and the cluster snapshot.
-        The UI shows an engine from this alone, never by its name (#206)."""
+    def static_description(self) -> dict:
+        """What the UI needs to show this engine that doesn't depend on the
+        node: the page gets it for every engine when it loads, so labels and
+        badges never name an engine (#206)."""
         from core.engines import DEFAULT_ENGINE
-        ok, reason = self.availability(vendor)
-        try:
-            image = self.default_image()
-        except NotImplementedError:
-            image = ""
         return {
             "name": self.name,
             "label": self.label,
             "default": self.name == DEFAULT_ENGINE,
             "server_label": self.server_label or self.label,
-            "available": ok,
-            "reason": reason,
             "capabilities": dict(self.capabilities),
             "launch_fields": sorted(self.launch_fields) if self.launch_fields is not None else None,
             "option_keys": list(self.option_keys),
-            "image": image,
             "model_hint": self.model_hint(),
         }
+
+    def describe(self, vendor: str | None) -> dict:
+        """JSON-able summary for the API, the UI and the cluster snapshot:
+        the static description plus this node's availability and image."""
+        ok, reason = self.availability(vendor)
+        try:
+            image = self.default_image()
+        except NotImplementedError:
+            image = ""
+        return {**self.static_description(), "available": ok, "reason": reason, "image": image}
