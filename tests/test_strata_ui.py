@@ -97,12 +97,13 @@ class PresetLoadOrderTests(unittest.TestCase):
     def test_strata_fields_applied_before_mmproj_state(self):
         # updateMmprojState clears the PDF toggles when Strata's Image Input
         # is off; run before the preset set Image Input, it wiped a saved
-        # "Accept PDF uploads".
+        # "Accept PDF uploads". Each engine's own fields are applied through
+        # applyEnginePresets (#206).
         with open(os.path.join(REPO_ROOT, "static", "js", "models.js"), encoding="utf-8") as f:
             js = f.read()
         body = js[js.index("function applyPresetToLaunchForm("):]
         body = body[:body.index("\n}\n")]
-        self.assertLess(body.index("applyStrataPresetToLaunchForm(p)"),
+        self.assertLess(body.index("applyEnginePresets(p)"),
                         body.index("updateMmprojState()"))
 
 
