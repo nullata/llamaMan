@@ -52,6 +52,14 @@ def render(markdown: str) -> str:
     return "".join(out)
 
 
+def read_text() -> str:
+    """The notes file, or "" if it cannot be read (missing on disk)."""
+    try:
+        return NOTES_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
 def versions(version: str, text: str) -> list:
     """The versions whose notes are shown for `version`: itself, then the
     earlier patch releases on the same x.y.z down to x.y.z itself, so a
@@ -68,11 +76,33 @@ def versions(version: str, text: str) -> list:
     return out
 
 
+def chains(text: str) -> list:
+    """The file's headings grouped into release chains, newest first: each
+    chain is a head version plus the following entries on the same x.y.z."""
+    out = []
+    for v in re.findall(r"^## \[([^\]]+)\]", text, re.M):
+        if out and v.split(".")[:3] == out[-1][0].split(".")[:3]:
+            out[-1].append(v)
+        else:
+            out.append([v])
+    return out
+
+
+def neighbours(version: str, text: str) -> tuple:
+    """The heads of the chains older and newer than `version`'s chain, as
+    (older, newer); None at either end. Follows the file's order, so jumps
+    in version numbers (a missing 2.4.5) are walked, not calculated."""
+    groups = chains(text)
+    for i, group in enumerate(groups):
+        if version in group:
+            older = groups[i + 1][0] if i + 1 < len(groups) else None
+            newer = groups[i - 1][0] if i > 0 else None
+            return (older, newer)
+    return (None, None)
+
+
 def notes_html(version: str) -> str:
-    try:
-        text = NOTES_PATH.read_text(encoding="utf-8")
-    except OSError:
-        return ""
+    text = read_text()
     shown = versions(version, text)
     if len(shown) <= 1:
         return render(section(version, text))

@@ -5,14 +5,39 @@ from unittest.mock import Mock, patch
 from flask import Flask
 
 REPO_ROOT = os.path.dirname(os.path.dirname(__file__))
+os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
 os.environ.setdefault("DATA_DIR", os.path.join(REPO_ROOT, "test-data"))
 os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 
 import api.release_notes as release_api
-from core.release_notes import NOTES_PATH, render, section, versions
+from core.release_notes import NOTES_PATH, neighbours, render, section, versions
 
-TEXT = "## [2.0.0] - d\n\n### Added\n- **New** `x<y` thing\n\n## [1.9.0] - d\n- old\n"
+TEXT = """## [2.0.0] - d
+
+### Added
+- **New** `x<y` thing
+
+## [1.9.0] - d
+- old
+"""
+
+# Version jumps (a missing 2.4.5) and patch chains, newest first as in the file.
+JUMPS = """## [2.4.6] - d
+- f
+
+## [2.4.4.1] - d
+- e
+
+## [2.4.4] - d
+- d
+
+## [2.3.9.2] - d
+- c
+
+## [2.3.9] - d
+- b
+"""
 
 
 class ReleaseNotesTests(unittest.TestCase):
@@ -33,6 +58,12 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(versions("2.1.0", text), ["2.1.0"])
         self.assertEqual(versions("2.0.9", text), ["2.0.9"])
         self.assertEqual(versions("9.9.9", text), [])
+
+    def test_neighbours_follow_file_order_across_jumps(self):
+        self.assertEqual(neighbours("2.4.6", JUMPS), ("2.4.4.1", None))
+        self.assertEqual(neighbours("2.4.4.1", JUMPS), ("2.3.9.2", "2.4.6"))
+        self.assertEqual(neighbours("2.3.9", JUMPS), (None, "2.4.4.1"))
+        self.assertEqual(neighbours("9.9.9", JUMPS), (None, None))
 
     def test_shipped_notes_cover_the_current_version(self):
         with open(os.path.join(REPO_ROOT, "VERSION")) as f:
@@ -73,6 +104,37 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_signed_out_cannot_mark_seen(self):
         self.assertEqual(self._client({}, user=None).post("/api/release-notes/seen").status_code, 401)
+
+    def test_for_param_walks_across_jumps(self):
+        with patch.object(release_api, "read_text", return_value=JUMPS), \
+             patch.object(release_api, "notes_html", return_value="<p>n</p>"), \
+             patch.object(release_api, "VERSION", "2.4.6"):
+            data = self._client({}).get("/api/release-notes?for=2.4.4.1").get_json()
+            self.assertEqual(data["version"], "2.4.4.1")
+            self.assertEqual(data["prev"], "2.3.9.2")
+            self.assertEqual(data["next"], "2.4.6")
+            self.assertEqual(
+                self._client({}).get("/api/release-notes?for=9.9.9").status_code, 404)
+
+    def test_default_response_carries_neighbours(self):
+        with patch.object(release_api, "read_text", return_value=JUMPS), \
+             patch.object(release_api, "notes_html", return_value="<p>n</p>"), \
+             patch.object(release_api, "VERSION", "2.4.6"):
+            data = self._client({}).get("/api/release-notes").get_json()
+            self.assertEqual(data["prev"], "2.4.4.1")
+            self.assertIsNone(data["next"])
+
+    def test_browsing_is_never_unseen_and_never_marks_seen(self):
+        with patch.object(release_api, "read_text", return_value=JUMPS), \
+             patch.object(release_api, "notes_html", return_value="<p>n</p>"), \
+             patch.object(release_api, "VERSION", "2.4.6"):
+            settings = {}
+            client = self._client(settings)
+            self.assertFalse(
+                client.get("/api/release-notes?for=2.4.4.1").get_json()["unseen"])
+            self.assertNotIn(release_api.SEEN_KEY, settings)
+            # The running version is still unseen after browsing.
+            self.assertTrue(client.get("/api/release-notes").get_json()["unseen"])
 
 
 if __name__ == "__main__":

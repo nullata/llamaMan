@@ -1461,10 +1461,27 @@ select option {
   flex-shrink: 0;
 }
 
+/* The repo link row also carries the prev/next chain links: newer on the
+   left, previous on the right, each in a fixed slot so they never jump. */
 .release-notes-repo {
   padding: 10px 18px;
   border-top: 1px solid var(--border);
-  text-align: center;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.release-notes-nav-slot {
+  flex: 1 1 0;
+}
+
+.release-notes-nav-slot:last-child {
+  text-align: right;
+}
+
+.release-notes-repo a {
+  color: inherit;
 }
 
 .release-notes-repo a {
