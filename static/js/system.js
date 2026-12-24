@@ -593,18 +593,21 @@ async function loadApiKeys() {
       return;
     }
     list.innerHTML = '';
+    const today = new Date().toISOString().slice(0, 10);   // UTC, like the stored date
     keys.forEach(k => {
+      const used = keyLastUsed(k.last_used_on, today);
       const date = k.created_at
         ? new Date(typeof k.created_at === 'number'
             ? k.created_at * 1000
             : k.created_at).toLocaleDateString()
         : '';
       const item = document.createElement('div');
-      item.className = 'tbl-row';
+      item.className = 'tbl-row tbl-keys';
       item.innerHTML = `
         <span class="tbl-name">${escHtml(k.name)}</span>
         <code class="tbl-mono">${escHtml(k.prefix)}…</code>
         <span class="tbl-muted">${date}</span>
+        <span class="tbl-muted" title="${escHtml(used.title)}">${escHtml(used.text)}</span>
         <span class="ic-actions pill-group"><button class="ic-btn ic-btn-danger btn-ak-delete" data-id="${k.id}" title="Revoke key" aria-label="Revoke key"><i class="fa-solid fa-trash"></i></button></span>
       `;
       list.appendChild(item);

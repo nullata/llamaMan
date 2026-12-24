@@ -18,6 +18,8 @@ Alle Endpoints akzeptieren / liefern JSON. Verwaltungs-Endpoints erfordern ein S
 | `GET` / `POST` | `/api/api-keys` | API-Keys auflisten / erstellen |
 | `DELETE` | `/api/api-keys/<id>` | Widerrufen |
 
+**Key-Liste** (`GET /api/api-keys`): pro Key `id`, `name`, `prefix`, `created_at` und `last_used_on`, das UTC-Datum (`YYYY-MM-DD`), an dem der Key zuletzt irgendwo akzeptiert wurde (Modell-API, Port einer Instanz, Management-API, MCP-Endpunkt der Knowledge Base), oder `null`, wenn nie. Es wird höchstens einmal pro Tag und Key gespeichert, ist also ein Tag, keine Uhrzeit. Der Key selbst und sein Hash werden nie zurückgegeben.
+
 ## Instanzen
 
 | Methode | Endpoint | Beschreibung |

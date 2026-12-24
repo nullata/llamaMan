@@ -6,11 +6,11 @@ import json
 import logging
 import os
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     create_engine, Column, String, Integer, Float, Boolean, Text, func,
-    BigInteger, SmallInteger, DateTime, text, case,
+    BigInteger, SmallInteger, Date, DateTime, text, case, or_,
 )
 from sqlalchemy.dialects.mysql import DATETIME as MYSQL_DATETIME, MEDIUMTEXT
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -98,6 +98,7 @@ class ApiKeyRow(Base):
     key_hash = Column(String(64), nullable=False)
     prefix = Column(String(16), default="")
     created_at = Column(DateTime, nullable=True)
+    last_used_on = Column(Date, nullable=True)      # migration 005
 
 
 class RequestLogRow(Base):
@@ -277,6 +278,13 @@ class MariaDBBackend(StorageBackend):
                     conn.execute(text(
                         f"ALTER TABLE request_log ADD COLUMN {col} FLOAT NULL"
                     ))
+
+    def apply_migration_005_api_key_last_used(self) -> None:
+        # create_all() never adds columns to an existing table.
+        if self._column_type("api_keys", "last_used_on") is None:
+            logger.info("Migration 005: adding api_keys.last_used_on")
+            with self._engine.begin() as conn:
+                conn.execute(text("ALTER TABLE api_keys ADD COLUMN last_used_on DATE NULL"))
 
     def apply_migration_003_node_scoped_state(self) -> None:
         # Add node_id to instances/downloads (create_all can't add columns to
@@ -555,7 +563,8 @@ class MariaDBBackend(StorageBackend):
             return [
                 {"id": row.id, "name": row.name, "key_hash": row.key_hash,
                  "prefix": row.prefix,
-                 "created_at": to_iso(row.created_at) if row.created_at else None}
+                 "created_at": to_iso(row.created_at) if row.created_at else None,
+                 "last_used_on": row.last_used_on.isoformat() if row.last_used_on else None}
                 for row in session.query(ApiKeyRow).all()
             ]
         finally:
@@ -571,12 +580,16 @@ class MariaDBBackend(StorageBackend):
                 created_dt = created
             else:
                 created_dt = None
+            used = key_entry.get("last_used_on")
+            used = date.fromisoformat(used) if used else None
             row = session.get(ApiKeyRow, key_entry["id"])
             if row:
                 row.name = key_entry.get("name", "")
                 row.key_hash = key_entry["key_hash"]
                 row.prefix = key_entry.get("prefix", "")
                 row.created_at = created_dt
+                if used and (row.last_used_on is None or used > row.last_used_on):
+                    row.last_used_on = used
             else:
                 session.add(ApiKeyRow(
                     id=key_entry["id"],
@@ -584,6 +597,7 @@ class MariaDBBackend(StorageBackend):
                     key_hash=key_entry["key_hash"],
                     prefix=key_entry.get("prefix", ""),
                     created_at=created_dt,
+                    last_used_on=used,
                 ))
             session.commit()
         except Exception:
@@ -599,6 +613,22 @@ class MariaDBBackend(StorageBackend):
             if row:
                 session.delete(row)
                 session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            self._session_factory.remove()
+
+    def touch_api_key(self, key_id: str, day: str) -> None:
+        used = date.fromisoformat(day)
+        session = self._session()
+        try:
+            # One conditional UPDATE: a peer's newer date is never overwritten.
+            session.query(ApiKeyRow).filter(
+                ApiKeyRow.id == key_id,
+                or_(ApiKeyRow.last_used_on.is_(None), ApiKeyRow.last_used_on < used),
+            ).update({ApiKeyRow.last_used_on: used}, synchronize_session=False)
+            session.commit()
         except Exception:
             session.rollback()
             raise

@@ -3556,6 +3556,11 @@ body.launcher-open {
   padding: 0 var(--space-5);
 }
 
+.tbl-th.tbl-keys,
+.tbl-row.tbl-keys {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 120px 120px 76px;
+}
+
 .tbl-th.tbl-nodes,
 .tbl-row.tbl-nodes {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 70px 70px minmax(0, 1fr);
@@ -3654,6 +3659,7 @@ body.launcher-open {
   }
 
   .tbl-row,
+  .tbl-row.tbl-keys,
   .tbl-row.tbl-nodes {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-top: var(--space-2);

@@ -33,6 +33,7 @@ def list_keys():
             "name": k.get("name", ""),
             "prefix": k.get("prefix", ""),
             "created_at": k.get("created_at"),
+            "last_used_on": k.get("last_used_on"),     # YYYY-MM-DD, None if never (#211)
         })
     return jsonify(safe)
 

@@ -19,6 +19,8 @@ Todos los endpoints devuelven / aceptan JSON. Los endpoints de gestión necesita
 | `GET` / `POST` | `/api/api-keys` | Listar / crear claves API |
 | `DELETE` | `/api/api-keys/<id>` | Revocar |
 
+**Lista de claves** (`GET /api/api-keys`): de cada clave, `id`, `name`, `prefix`, `created_at` y `last_used_on`, la fecha UTC (`YYYY-MM-DD`) en que la clave se aceptó por última vez en cualquier parte (API de modelos, el puerto de una instancia, API de gestión, endpoint MCP de la base de conocimiento), o `null` si nunca se usó. Se guarda como mucho una vez al día por clave, así que es un día, no una hora. Nunca se devuelven la clave ni su hash.
+
 <a id="instances"></a>
 ## Instancias
 

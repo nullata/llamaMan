@@ -46,6 +46,11 @@ def _atomic_write_json(path: str, data: dict) -> None:
         logger.warning("Failed to write %s: %s", path, e)
 
 
+def _later_day(a: str | None, b: str | None) -> str | None:
+    """The later of two YYYY-MM-DD dates; either may be None."""
+    return max((d for d in (a, b) if d), default=None)
+
+
 class JsonBackend(StorageBackend):
     """Stores data in local JSON files. Zero dependencies, works out of the box."""
 
@@ -72,6 +77,7 @@ class JsonBackend(StorageBackend):
             os.path.dirname(settings_file) or ".", "model_files.json"
         )
         self._model_files_lock = threading.Lock()
+        self._api_keys_lock = threading.Lock()   # every request can touch a key
         self._cluster_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._settings_lock = threading.Lock()
@@ -344,20 +350,34 @@ class JsonBackend(StorageBackend):
         return self._read_api_keys()
 
     def save_api_key(self, key_entry: dict) -> None:
-        keys = self._read_api_keys()
-        # Update existing or append
-        for i, k in enumerate(keys):
-            if k["id"] == key_entry["id"]:
-                keys[i] = key_entry
-                self._write_api_keys(keys)
-                return
-        keys.append(key_entry)
-        self._write_api_keys(keys)
+        with self._api_keys_lock:
+            keys = self._read_api_keys()
+            # Update existing or append
+            for i, k in enumerate(keys):
+                if k["id"] == key_entry["id"]:
+                    entry = dict(key_entry)
+                    entry["last_used_on"] = _later_day(k.get("last_used_on"),
+                                                       key_entry.get("last_used_on"))
+                    keys[i] = entry
+                    self._write_api_keys(keys)
+                    return
+            keys.append(key_entry)
+            self._write_api_keys(keys)
 
     def delete_api_key(self, key_id: str) -> None:
-        keys = self._read_api_keys()
-        keys = [k for k in keys if k["id"] != key_id]
-        self._write_api_keys(keys)
+        with self._api_keys_lock:
+            keys = self._read_api_keys()
+            keys = [k for k in keys if k["id"] != key_id]
+            self._write_api_keys(keys)
+
+    def touch_api_key(self, key_id: str, day: str) -> None:
+        with self._api_keys_lock:
+            keys = self._read_api_keys()
+            for k in keys:
+                if k.get("id") == key_id and _later_day(k.get("last_used_on"), day) != k.get("last_used_on"):
+                    k["last_used_on"] = day
+                    self._write_api_keys(keys)
+                    return
 
     def verify_api_key(self, raw_key: str) -> bool:
         return self.get_api_key_id(raw_key) is not None

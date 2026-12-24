@@ -16,6 +16,8 @@ All endpoints return / accept JSON. Management endpoints need a session cookie (
 | `GET` / `POST` | `/api/api-keys` | List / create API keys |
 | `DELETE` | `/api/api-keys/<id>` | Revoke |
 
+**Key list** (`GET /api/api-keys`): each key's `id`, `name`, `prefix`, `created_at` and `last_used_on`, the UTC date (`YYYY-MM-DD`) the key was last accepted anywhere (model API, an instance's port, the management API, the knowledge base MCP endpoint), or `null` if never. It is stored at most once a day per key, so it is a day, not a time. The key itself and its hash are never returned.
+
 ## Instances
 
 | Method | Endpoint | Description |

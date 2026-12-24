@@ -160,12 +160,14 @@ class StorageBackend(ABC):
 
     @abstractmethod
     def get_api_keys(self) -> list[dict]:
-        """Return all API keys. Each dict has: id, name, key_hash, created_at."""
+        """Return all API keys. Each dict has: id, name, key_hash, created_at,
+        and last_used_on (YYYY-MM-DD, None until the key is first used)."""
         ...
 
     @abstractmethod
     def save_api_key(self, key_entry: dict) -> None:
-        """Add or update an API key entry."""
+        """Add or update an API key entry. Never moves last_used_on back: an
+        entry without it keeps the stored date, and an older one is ignored."""
         ...
 
     @abstractmethod
@@ -177,6 +179,12 @@ class StorageBackend(ABC):
     def verify_api_key(self, raw_key: str) -> bool:
         """Check if a raw bearer token matches any stored key hash."""
         ...
+
+    def touch_api_key(self, key_id: str, day: str) -> None:
+        """Record that a key was used on `day` (YYYY-MM-DD, UTC). Only moves
+        last_used_on forward, so nodes sharing a database keep the newest; an
+        unknown key is ignored."""
+        return None
 
     def get_api_key_id(self, raw_key: str) -> str | None:
         """id of the stored key matching a raw bearer token, or None. Used
@@ -460,6 +468,15 @@ class StorageBackend(ABC):
         Adds the request_log tokens_per_sec / ttft_ms metric columns where the
         backend uses a fixed schema. The JSON backend stores schema-less
         records so it needs nothing; default is a no-op.
+        """
+        return None
+
+    def apply_migration_005_api_key_last_used(self) -> None:
+        """Backend-specific implementation of migration 005.
+
+        Adds the api_keys.last_used_on column where the backend uses a fixed
+        schema. The JSON backend's records just gain the field, so it needs
+        nothing; default is a no-op.
         """
         return None
 

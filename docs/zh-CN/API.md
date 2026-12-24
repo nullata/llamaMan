@@ -18,6 +18,8 @@
 | `GET` / `POST` | `/api/api-keys` | 列出 / 创建 API key |
 | `DELETE` | `/api/api-keys/<id>` | 撤销 API key |
 
+**Key 列表** (`GET /api/api-keys`)：每个 key 的 `id`、`name`、`prefix`、`created_at` 和 `last_used_on`。`last_used_on` 是该 key 最后一次在任意位置被接受的 UTC 日期（`YYYY-MM-DD`）（模型 API、实例的端口、管理 API、知识库的 MCP 端点），从未使用过则为 `null`。每个 key 每天最多写入一次,所以它是日期而不是时间。不会返回 key 本身或其哈希。
+
 ## 实例
 
 | Method | Endpoint | 描述 |

@@ -57,7 +57,7 @@ class FakePrimary(JsonBackend):
         "get_settings", "merge_settings", "save_settings",
         "edit_settings_list", "replace_settings_key",
         "get_preset", "get_all_presets", "save_preset", "delete_preset",
-        "get_api_keys", "save_api_key", "delete_api_key", "verify_api_key",
+        "get_api_keys", "save_api_key", "delete_api_key", "verify_api_key", "touch_api_key",
         "user_count", "get_user", "save_user",
         "load_instances", "load_downloads", "save_state",
         "get_model_files", "upsert_model_file", "delete_model_files",
@@ -798,6 +798,50 @@ class PresetDeltaTests(unittest.TestCase):
     def test_unset_removes_the_key_on_replay(self):
         self.assertEqual(
             _apply_preset_delta({"a": 1, "b": 2}, {}, ["b"]), {"a": 1})
+
+
+class ApiKeyLastUsedTests(ResilientTestCase):
+    """#211: a key's last-used date goes through like the key's other writes."""
+
+    KEY = {"id": "k1", "name": "laptop", "key_hash": "h" * 64, "prefix": "llm-abcd"}
+
+    def recover(self, backend):
+        self.primary.down = False
+        self.assertTrue(backend._try_recover())
+        self.assertFalse(backend.is_degraded())
+
+    def last_used(self, store):
+        return {k["id"]: k.get("last_used_on") for k in store.get_api_keys()}.get("k1")
+
+    def test_touch_reaches_the_database_and_the_mirror(self):
+        backend = self.make()
+        backend.save_api_key(dict(self.KEY))
+        backend.touch_api_key("k1", "2026-12-24")
+        self.assertEqual(self.last_used(self.primary), "2026-12-24")
+        self.assertEqual(self.last_used(self.mirror), "2026-12-24")
+
+    def test_a_touch_while_the_database_is_down_shows_locally_then_replays(self):
+        backend = self.make()
+        backend.save_api_key(dict(self.KEY))
+        self.trip(backend)
+        backend.touch_api_key("k1", "2026-12-24")
+        self.assertEqual(self.last_used(backend), "2026-12-24")
+        self.recover(backend)
+        self.assertEqual(self.last_used(self.primary), "2026-12-24")
+
+    def test_a_mirror_refresh_carries_last_used(self):
+        backend = self.make()
+        backend.save_api_key(dict(self.KEY))
+        self.primary.touch_api_key("k1", "2026-12-24")     # another node's write
+        self.assertTrue(backend.refresh_mirror())
+        self.assertEqual(self.last_used(self.mirror), "2026-12-24")
+
+    def test_migration_005_runs_on_the_database(self):
+        from unittest.mock import Mock
+        backend = self.make()
+        self.primary.apply_migration_005_api_key_last_used = Mock()
+        backend.apply_migration_005_api_key_last_used()
+        self.primary.apply_migration_005_api_key_last_used.assert_called_once_with()
 
 
 def _sha(raw):
