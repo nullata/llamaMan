@@ -270,9 +270,15 @@ class ClaimRaceTests(_Case):
         with instances_lock:
             inst_id = [iid for iid, i in instances.items() if i.get("_claim_token")][0]
         self.assertTrue(instances_api.stop_instance_by_id(inst_id))
-        self.run_container.side_effect = None  # release the gate
+        # Any later container run would get late-cid; the parked one still
+        # returns new-cid once it's let go.
+        self.run_container.side_effect = None
         self.run_container.return_value = (Mock(id="late-cid"), None)
+        # Let the parked launch go. Without this it sat out the gate's own 5s
+        # timer while this join waited 5s too, and a slow run lost the race.
+        self._release()
         t.join(5)
+        self.assertFalse(t.is_alive(), "the launch didn't finish")
         self.assertIsNotNone(box["err"])
         self.assertEqual(instances[inst_id]["status"], "stopped")
         self.assertNotEqual(instances[inst_id].get("container_id"), "late-cid")
