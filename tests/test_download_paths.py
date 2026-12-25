@@ -62,7 +62,11 @@ class DownloadPathTests(unittest.TestCase):
         for status, code in (("downloading", 409), ("paused", 409), ("completed", None)):
             self._record("x", dest, "", status)
             spawn = Mock(side_effect=RuntimeError("spawned"))
-            with patch.object(downloads_api, "_spawn_download_process", spawn):
+            # A whole-repo download lists the repo first (#206): fake the hub.
+            listing = Mock(status_code=200)
+            listing.json.return_value = {"sha": "c0ffee", "siblings": [{"rfilename": "config.json", "size": 1}]}
+            with patch.object(downloads_api, "_spawn_download_process", spawn), \
+                    patch("core.downloader.requests.get", return_value=listing):
                 dl, err, got = downloads_api.start_download("o/r", "", "", "", 0)
             if code:
                 self.assertEqual(got, code)
