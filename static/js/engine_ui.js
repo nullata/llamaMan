@@ -196,16 +196,6 @@ function engineImagesCard(rec) {
 </section>`;
 }
 
-// The Downloads dialog's choice for a whole-repo download: every file, or
-// the files one engine picks. Empty (no choice shown) when no engine picks
-// files, as with llama.cpp and Strata (#206).
-function downloadEngineOptions(engines) {
-  const picking = (engines || []).filter(e => e && e.name && e.picks_repo_files);
-  if (!picking.length) return [];
-  return [{ value: '', label: 'Every file' },
-          ...picking.map(e => ({ value: e.name, label: `Files ${e.label || e.name} runs` }))];
-}
-
 // ---- in the page ----
 
 const knownEngines = (typeof window !== 'undefined' && Array.isArray(window.LLAMAMAN_ENGINES))
@@ -226,7 +216,7 @@ function engineServerLabelOf(name) { return engineServerLabel(knownEngines, name
 if (typeof module !== 'undefined') {
   module.exports = {
     engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
-    modelLaunchEngine, modelKind, modelKindInfo, downloadEngineOptions,
+    modelLaunchEngine, modelKind, modelKindInfo,
     engineReadsField, engineLaunchBody, engineConcurrencyLock, engineImagesCard,
   };
 }

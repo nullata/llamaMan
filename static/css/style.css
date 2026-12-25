@@ -352,12 +352,6 @@ header span {
   display: none;
 }
 
-/* Same trap: the Downloads dialog's file choice is hidden while no engine
-   on the page picks a repo's files (#206). */
-#d-engine-row[hidden] {
-  display: none;
-}
-
 .form-group label {
   font-size: 12px;
   color: var(--muted);
