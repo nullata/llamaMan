@@ -7,7 +7,8 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from api.downloads import _spawn_download_process, default_dest_path
+from api.downloads import ACTIVE_DOWNLOAD_STATUSES, _spawn_download_process, default_dest_path
+from api.models import model_folders
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR, logger
 from core.model_sources import record_model_source
@@ -18,20 +19,32 @@ bp = Blueprint("restore", __name__)
 
 
 def _models_by_name() -> dict[str, str]:
-    """Return {name: path} for all GGUF files and HF model dirs in MODELS_DIR."""
+    """Return {name: path} for all GGUF files and model folders in MODELS_DIR.
+    The folders are the ones the library lists (api.models.model_folders), so
+    a half-downloaded folder is not present and is fetched again (#206)."""
     found = {}
     base = Path(MODELS_DIR)
     if not base.exists():
         return found
 
-    for config_file in base.rglob("config.json"):
-        model_dir = config_file.parent
+    for model_dir in model_folders(MODELS_DIR):
         found[model_dir.name] = str(model_dir)
 
     for gguf_file in base.rglob("*.gguf"):
         found[gguf_file.stem] = str(gguf_file)
 
     return found
+
+
+def _running_download(repo_id: str, filename: str) -> dict | None:
+    """The download already writing this model into its folder, if any: a
+    second one would write over its files."""
+    dest_path = default_dest_path(repo_id, filename)
+    with downloads_lock:
+        return next((d for d in downloads.values()
+                     if d.get("status") in ACTIVE_DOWNLOAD_STATUSES
+                     and d.get("dest_path") == dest_path
+                     and (d.get("filename") or "") == filename), None)
 
 
 def _queue_download(repo_id: str, filename: str, token: str, token_id: str) -> tuple[dict | None, str | None]:
@@ -124,7 +137,10 @@ def api_restore():
 
         filename = f"{name}.gguf" if entry_type != "hf" else ""
 
-        dl, err = _queue_download(repo_id, filename, token, token_id)
+        # Already on its way (a folder still downloading isn't present yet).
+        dl, err = _running_download(repo_id, filename), None
+        if dl is None:
+            dl, err = _queue_download(repo_id, filename, token, token_id)
         if err:
             logger.warning("Restore: failed to queue %s: %s", name, err)
             results.append({"name": name, "status": "error", "error": err})

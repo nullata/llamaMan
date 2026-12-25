@@ -1,3 +1,15 @@
+## [2.6.1.4] - 2026-12-25
+
+### Changed
+- **Only whole, finished model folders are listed.** A model folder isn't listed while its whole-repo download is unfinished, paused or failed, while a weight file named in its index is missing, or while Hugging Face's downloader still has `.incomplete` files in it. A model's subfolders (`text_encoder/`, `tokenizer/`), a `config.json` beside GGUF files, a `config.json` in the models folder itself and Strata's own folders no longer show up as models. #216
+- **Restore follows the same rules.** Restoring a model list fetches a half-downloaded folder again. A folder that's still downloading is reported as queued under that download, and no second download starts. #216
+- **Engines say which model folders they run and what they hold** (text, speech-to-text or text-to-speech). The library shows it, and the engine dropdown offers only those engines. llama.cpp and Strata claim no folders, so this shows up once vLLM or Speaches are added. #216
+
+### Notes
+- No storage-format or migration changes.
+- In a cluster with mixed versions, nodes older than 2.6.1.4 still list subfolders and half-finished folder downloads from their own disks.
+
+
 ## [2.6.1.3] - 2026-12-25
 
 ### Changed

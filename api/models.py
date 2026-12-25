@@ -1,5 +1,6 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
+import json
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ from core.helpers import format_size
 from core.loop_count import loop_info
 from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
-from core.state import instances, instances_lock
+from core.state import downloads, downloads_lock, instances, instances_lock
 from storage import get_storage
 from core import runtime_settings as rs
 
@@ -306,23 +307,105 @@ def is_ple_table(path: str) -> bool:
     return found
 
 
+def model_folders(models_dir: str) -> dict[Path, dict[str, str]]:
+    """The model folders under models_dir, each with the engines that claim it
+    ({engine name: what it holds}, Engine.folder_kind; empty when none does),
+    in scan order (#206).
+
+    A folder is looked at when it holds a config.json or a file matching an
+    engine's folder_markers. It is a model folder when an engine claims it,
+    or when it holds a config.json and no GGUF or .strata file (a config.json
+    beside those is the GGUF repo's). Never a model folder: the models folder
+    itself, a folder inside another one looked at (text_encoder/, onnx/,
+    tokenizer/: part of that model), a folder an engine keeps for itself
+    (Engine.is_companion_folder), and one that isn't all there yet."""
+    from core.engines import FOLDER_MARKER, folder_engines, folder_markers, is_companion_folder
+    base = Path(models_dir)
+    if not base.exists():
+        return {}
+    seen: dict[Path, None] = {}
+    for pattern in folder_markers():
+        for marker in base.rglob(pattern):
+            if marker.is_file() and marker.parent != base:
+                seen.setdefault(marker.parent, None)
+    busy = _unfinished_download_dirs()
+    out: dict[Path, dict[str, str]] = {}
+    for d in seen:
+        if any(p in seen for p in d.parents) or is_companion_folder(str(d)):
+            continue
+        if any(d == b or b in d.parents for b in busy) or not _folder_complete(d):
+            continue
+        claims = folder_engines(str(d))
+        if claims or ((d / FOLDER_MARKER).is_file() and not _holds_model_files(d)):
+            out[d] = claims
+    return out
+
+
+def _holds_model_files(folder: Path) -> bool:
+    """Whether a folder holds GGUF or .strata files of its own."""
+    try:
+        with os.scandir(folder) as it:
+            return any(e.name.lower().endswith((".gguf", ".strata")) and e.is_file() for e in it)
+    except OSError:
+        return False
+
+
+def _unfinished_download_dirs() -> list[Path]:
+    """The folders of whole-repo downloads that haven't completed (running,
+    paused, failed). The downloader writes under the final file names, so
+    their files look like a finished model until then."""
+    with downloads_lock:
+        return [Path(d["dest_path"]) for d in downloads.values()
+                if not d.get("filename") and d.get("dest_path")
+                and d.get("status") != "completed"]
+
+
+def _folder_complete(folder: Path) -> bool:
+    """False for a folder that is plainly half there: Hugging Face's own
+    downloader has .incomplete files for it, or a weight index (an
+    *.index.json with a weight_map) names a file that is missing or can't be
+    read."""
+    hub = folder / ".cache" / "huggingface" / "download"
+    if hub.is_dir() and next(hub.rglob("*.incomplete"), None) is not None:
+        return False
+    for index in folder.glob("*.index.json"):
+        try:
+            with open(index) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        weight_map = data.get("weight_map") if isinstance(data, dict) else None
+        if isinstance(weight_map, dict) and any(
+                not (folder / str(name)).is_file() for name in set(weight_map.values())):
+            return False
+    return True
+
+
 def discover_models(models_dir: str) -> list[dict]:
     found = []
     base = Path(models_dir)
     if not base.exists():
         return found
 
-    for config_file in base.rglob("config.json"):
-        model_dir = config_file.parent
+    # Model folders, each tagged with the engines that claim it and what it
+    # holds (#206). One only a single engine claims is that engine's, like a
+    # .strata file.
+    for model_dir, claims in model_folders(models_dir).items():
         size = _dir_size(model_dir)
-        found.append({
+        entry = {
             "name": model_dir.name,
             "path": str(model_dir),
             "type": "hf",
             "quant": "",
             "size_bytes": size,
             "size_display": format_size(size),
-        })
+        }
+        if claims:
+            entry["kind"] = next(iter(claims.values()))
+            entry["engine_models"] = {name: str(model_dir) for name in claims}
+            if len(claims) == 1:
+                entry["engine_only"] = next(iter(claims))
+        found.append(entry)
 
     from core.engines import is_companion_file
     for gguf_file in base.rglob("*.gguf"):
@@ -376,8 +459,11 @@ def discover_models(models_dir: str) -> list[dict]:
             seen.add(m["path"])
             unique.append(m)
     # Which other engines can run each file (e.g. a downloaded Strata shard).
+    # Folders were tagged above.
     from core.engines import file_engine_models
     for m in unique:
+        if m["type"] == "hf":
+            continue
         engines = file_engine_models(m["path"])
         if engines:
             m["engine_models"] = engines

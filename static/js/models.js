@@ -775,15 +775,13 @@ async function selectModel(model, el) {
   if (typeof updateQuickLaunchVisibility === 'function') updateQuickLaunchVisibility();
   updatePortSuggestion();
   if (ctxField) ctxField.value = '';
-  // The default engine until the model's preset says otherwise; the Inference
-  // Engine dropdown offers the engines this file can run on. Exception: the
-  // user deliberately picked another engine (e.g. from its catalogue with
-  // nothing selected) and this file can run on it - keep it instead of flipping.
+  // The first engine that can run the model (the default for a GGUF) until
+  // its preset says otherwise; the Inference Engine dropdown offers the
+  // engines it can run on. Exception: the user deliberately picked another
+  // engine (e.g. from its catalogue with nothing selected) and the model can
+  // run on it - keep it instead of flipping.
   if (typeof applyEngineToLaunchForm === 'function') {
-    const picked = currentLaunchEngine();
-    const keep = picked !== defaultEngine() && !!(model.engine_models && model.engine_models[picked]);
-    // A file the default engine can't read has one engine only.
-    applyEngineToLaunchForm(model.engine_only || (keep ? picked : defaultEngine()), model);
+    applyEngineToLaunchForm(modelLaunchEngine(knownEngines, model, currentLaunchEngine()), model);
     applyEnginePresets({});
   }
   // Load preset if one exists
@@ -797,7 +795,7 @@ async function selectModel(model, el) {
       _loadedPreset = p;
       _loadedPresetPath = model.path;
       // The preset remembers the engine: show its fields before filling them.
-      const presetEngine = model.engine_only || p.engine || defaultEngine();
+      const presetEngine = modelLaunchEngine(knownEngines, model, '', p.engine);
       if (typeof applyEngineToLaunchForm === 'function' && presetEngine !== currentLaunchEngine()) {
         applyEngineToLaunchForm(presetEngine, model);
       }

@@ -263,6 +263,22 @@ class Engine:
         model of its own (kept out of the library)."""
         return False
 
+    # File-name patterns ("*.onnx") that mark a folder as maybe one of this
+    # engine's models when it has no config.json (the library lists every
+    # folder holding one). folder_kind decides whether it is.
+    folder_markers: tuple = ()
+
+    def folder_kind(self, path: str) -> str | None:
+        """What the model folder at `path` holds when this engine can run it,
+        one of core.engines.FOLDER_KINDS ("text", "speech-to-text",
+        "text-to-speech"), or None when it can't."""
+        return None
+
+    def is_companion_folder(self, path: str) -> bool:
+        """A folder this engine keeps for its models (one its setup writes
+        into) that holds no model folder of its own, whatever is in it."""
+        return False
+
     def download_plan(self, model_path: str) -> dict | None:
         """How llamaman's downloader can pre-fetch this model's files:
         {"repo_id", "filename", "revision", "dest_path"}, or None."""

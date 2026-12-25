@@ -9,6 +9,8 @@ deliberately NOT stamped with "engine": "llamacpp" - the key would land in the
 container's llamaman.config label and change the llama.cpp container spec.
 """
 
+import os
+
 from core.engines.base import Engine
 from core.engines.llamacpp import LlamaCppEngine
 from core.engines.strata import StrataEngine
@@ -122,6 +124,41 @@ def file_engine_models(path: str) -> dict:
     return out
 
 
+# What a model folder can hold (Engine.folder_kind). The page has a label for
+# each; any other answer is not a claim.
+FOLDER_KINDS = ("text", "speech-to-text", "text-to-speech")
+
+# A folder holding this file is listed in the library whether or not an engine
+# claims it, as every such folder always was.
+FOLDER_MARKER = "config.json"
+
+
+def folder_markers() -> list[str]:
+    """The file-name patterns that make a folder a possible model folder:
+    FOLDER_MARKER, then each engine's own folder_markers."""
+    out = [FOLDER_MARKER]
+    for eng in ENGINES.values():
+        out += [m for m in eng.folder_markers or () if m not in out]
+    return out
+
+
+def folder_engines(path: str) -> dict[str, str]:
+    """{engine name: what it holds} for every engine that can run the model
+    folder at `path`, in registry order."""
+    out = {}
+    for name, eng in ENGINES.items():
+        kind = eng.folder_kind(path)
+        if kind in FOLDER_KINDS:
+            out[name] = kind
+    return out
+
+
+def is_companion_folder(path: str | None) -> bool:
+    """A folder an engine keeps for its models that is never a model folder
+    (Strata's, under MODELS_DIR/strata/)."""
+    return bool(path) and any(eng.is_companion_folder(path) for eng in ENGINES.values())
+
+
 def is_companion_file(path: str | None) -> bool:
     """A file an engine reads beside one of its models but that is no model
     itself (Qwen4-35B-A3B's PLE table is a GGUF llama.cpp can't run)."""
@@ -129,12 +166,12 @@ def is_companion_file(path: str | None) -> bool:
 
 
 def file_only_engine(path: str | None) -> str | None:
-    """The engine that must run this local file because llama.cpp can't read
-    it: a file that is neither a GGUF nor a model folder (Strata's .strata
-    builds) and that exactly one engine claims. None otherwise."""
+    """The engine that must run this local model because llama.cpp can't read
+    it and exactly one engine claims it: a file that isn't a GGUF (Strata's
+    .strata builds) or a model folder (Engine.folder_kind). None otherwise."""
     if not path or path.lower().endswith(".gguf") or path.startswith("/strata/"):
         return None
-    claimed = file_engine_models(path)
+    claimed = folder_engines(path) if os.path.isdir(path) else file_engine_models(path)
     return next(iter(claimed)) if len(claimed) == 1 else None
 
 

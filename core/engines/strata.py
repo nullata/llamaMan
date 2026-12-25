@@ -1212,6 +1212,15 @@ class StrataEngine(Engine):
     def is_companion_file(self, path: str) -> bool:
         return is_companion_file(path)
 
+    def is_companion_folder(self, path: str) -> bool:
+        # llamaman's folders for Strata's builds (MODELS_DIR/strata/): the
+        # shards, the files beside them and what setup prepares there. A
+        # config.json in them is setup's, never a model of its own.
+        from config import MODELS_DIR
+        root = os.path.join(os.path.abspath(MODELS_DIR), "strata")
+        p = os.path.abspath(path)
+        return p == root or p.startswith(root + os.sep)
+
     def display_name(self, model_path: str) -> str:
         parsed = parse_model_path(model_path)
         return model_id_for(*parsed) if parsed else super().display_name(model_path)

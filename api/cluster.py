@@ -88,7 +88,9 @@ def _local_models_snapshot() -> list[dict]:
                 entry["engine_models"] = m["engine_models"]
             # Archived ones too, so a peer's UI can restore them (and never
             # launches or routes to them).
-            for key in ("archived", "restore_path", "is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths", "ple_path", "missing_parts"):
+            # A model folder's kind too (text, speech-to-text...), so a
+            # peer's library shows what it holds (#206).
+            for key in ("archived", "restore_path", "is_mmproj", "is_ple", "pairing", "pair_target", "paired_models", "mmproj_paths", "ple_path", "missing_parts", "kind"):
                 if key in m:
                     entry[key] = m[key]
             compact.append(entry)

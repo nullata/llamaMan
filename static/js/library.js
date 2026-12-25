@@ -75,7 +75,7 @@
     if (m.is_mmproj) return (m.paired_models || []).length ? 'projector' : 'projector-unpaired';
     if ((m.mmproj_paths || []).length) return 'vision';
     if (m.is_ple) return 'ple';
-    return m.type === 'gguf' || m.engine_only ? 'text' : '';
+    return modelKind(m);
   }
 
   function capabilityHtml(m) {
@@ -87,7 +87,8 @@
     }
     if (c === 'projector-unpaired') return '<span class="lib-cap is-unpaired" title="Vision projector not paired with any model"><i class="fa-solid fa-diagram-project"></i> Projector <small>unpaired</small></span>';
     if (c === 'ple') return '<span class="lib-cap" title="Per-layer embedding table, loaded with --ple"><i class="fa-solid fa-table"></i> PLE table</span>';
-    if (c === 'text') return '<span class="lib-cap"><i class="fa-solid fa-align-left"></i> Text</span>';
+    const kind = modelKindInfo(c);
+    if (kind) return `<span class="lib-cap"><i class="fa-solid ${kind.icon}"></i> ${kind.label}</span>`;
     return '<span class="lib-dash">-</span>';
   }
 
@@ -98,7 +99,8 @@
       : '<span class="lib-dash">-</span>';
   }
 
-  const CAP_RANK = { text: 0, vision: 1, projector: 2, 'projector-unpaired': 3, ple: 4 };
+  const CAP_RANK = { text: 0, 'speech-to-text': 1, 'text-to-speech': 2, vision: 3, projector: 4,
+                     'projector-unpaired': 5, ple: 6 };
   const SORTERS = {
     name: (a, b) => displayName(a).localeCompare(displayName(b)),
     engine: (a, b) => engines(a).join(',').localeCompare(engines(b).join(',')),

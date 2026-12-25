@@ -40,14 +40,46 @@ function engineServerLabel(engines, name) {
 
 // The engines that can run a library entry: a file only one engine reads is
 // that engine's; a GGUF runs on the default engine and on every engine that
-// names a model for it (engine_models). Folders run on none yet.
+// names a model for it (engine_models); a model folder runs on the engines
+// that claim it (engine_models), none when no engine does.
 function modelEngines(engines, m) {
   if (!m) return [];
   if (m.engine_only) return [m.engine_only];
-  if (m.type !== 'gguf') return [];
+  if (m.type !== 'gguf') return Object.keys(m.engine_models || {});
   const def = defaultEngineName(engines);
   const others = Object.keys(m.engine_models || {}).filter(n => n !== def);
   return [def, ...others].filter(Boolean);
+}
+
+// The engine the launch form shows for a picked library entry: the one
+// engine that runs it, if only one does; else the preset's engine; else the
+// engine already picked when it can run the entry; else the first engine
+// that can (the default for a GGUF and for a folder no engine claims).
+function modelLaunchEngine(engines, m, picked, presetEngine) {
+  if (m && m.engine_only) return m.engine_only;
+  if (presetEngine) return presetEngine;
+  const def = defaultEngineName(engines);
+  const runs = modelEngines(engines, m);
+  if (picked && picked !== def && runs.includes(picked)) return picked;
+  return runs[0] || def;
+}
+
+// What a library entry holds, for the Capability column: a model folder's
+// kind as its engines said, text for a model file, '' when unknown.
+const MODEL_KINDS = {
+  'text': { label: 'Text', icon: 'fa-align-left' },
+  'speech-to-text': { label: 'Speech to text', icon: 'fa-microphone' },
+  'text-to-speech': { label: 'Text to speech', icon: 'fa-volume-high' },
+};
+
+function modelKind(m) {
+  if (!m) return '';
+  if (m.kind) return MODEL_KINDS[m.kind] ? m.kind : '';
+  return m.type === 'gguf' || m.engine_only ? 'text' : '';
+}
+
+function modelKindInfo(kind) {
+  return MODEL_KINDS[kind] || null;
 }
 
 // The engines a library entry is tagged with: the ones besides the default.
@@ -83,11 +115,14 @@ function engineOptions(pageEngines, nodeEngines, model, current) {
     const label = labelOf(n);
     const selected = n === current;
     if (n === def) {
-      // A file only another engine reads (engine_only): the default can't.
-      const only = model && model.engine_only && model.engine_only !== def ? model.engine_only : '';
+      // A file only another engine reads (engine_only), or a folder other
+      // engines claim: the default can't run it.
+      const runs = modelEngines(pageEngines, model);
+      const others = runs.length && !runs.includes(def) ? runs : [];
+      const what = model && model.type === 'hf' ? 'run this folder' : 'read this file';
       return {
-        value: n, label, hidden: false, disabled: !!only && !selected,
-        title: only ? `${label} can't read this file; it runs on ${labelOf(only)} only` : '',
+        value: n, label, hidden: false, disabled: others.length > 0 && !selected,
+        title: others.length ? `${label} can't ${what}; it runs on ${others.map(labelOf).join(' or ')} only` : '',
       };
     }
     const info = find(nodeEngines, n);
@@ -181,6 +216,7 @@ function engineServerLabelOf(name) { return engineServerLabel(knownEngines, name
 if (typeof module !== 'undefined') {
   module.exports = {
     engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
+    modelLaunchEngine, modelKind, modelKindInfo,
     engineReadsField, engineLaunchBody, engineConcurrencyLock, engineImagesCard,
   };
 }
