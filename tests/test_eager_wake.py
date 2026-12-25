@@ -5,6 +5,8 @@ so a sleeper would otherwise only see traffic after a whole queue overflowed.
 A pass beside the heartbeat wakes one when its group stays saturated."""
 
 import os
+import shutil
+import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -288,12 +290,16 @@ class VramTests(_Case):
 
     def setUp(self):
         super().setUp()
-        self.add("asleep", "sleeping")
+        # An 8 GB model file (sparse, so it takes no disk): its engine sizes
+        # it, and a path with no file behind it would be unknown (#206).
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        model = os.path.join(tmp, "asleep.gguf")
+        with open(model, "wb") as f:
+            f.truncate(8 * 1024 ** 3)
+        self.add("asleep", "sleeping", path=model)
         self.nodes = {HIGHER: {"g": _saturated()}}
         self.settings = {"eager_wake_polls": 1}
-        self.size = patch("core.monitoring.os.path.getsize", return_value=8 * 1024 ** 3)
-        self.size.start()
-        self.addCleanup(self.size.stop)
         meta = patch("api.models.get_cached_gguf_metadata", return_value={})
         meta.start()
         self.addCleanup(meta.stop)

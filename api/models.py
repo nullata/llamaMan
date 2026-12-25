@@ -381,6 +381,39 @@ def _folder_complete(folder: Path) -> bool:
     return True
 
 
+_OTHER_WEIGHT_SUFFIXES = (".bin", ".pt", ".pth", ".onnx")
+
+
+def folder_weight_bytes(folder) -> int | None:
+    """The size of the weights a model folder holds (#206): the files its
+    weight indexes name, only the .safetensors ones when an older repo
+    indexes both formats; else its top-level .safetensors; else its other
+    top-level weight files (pytorch .bin, a speech model's model.bin, ONNX).
+    Indexes matter because Mistral's repos also ship consolidated.safetensors,
+    a second copy. Subfolders such as original/ don't count. None when it
+    has no weights."""
+    folder = Path(folder)
+    named = set()
+    for index in folder.glob("*.index.json"):
+        try:
+            with open(index) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        weight_map = data.get("weight_map") if isinstance(data, dict) else None
+        if isinstance(weight_map, dict):
+            named.update(str(n) for n in weight_map.values())
+    if named:
+        files = [folder / n for n in (
+            {n for n in named if n.endswith(".safetensors")} or named)]
+    else:
+        top = [p for p in folder.iterdir() if p.is_file()]
+        files = ([p for p in top if p.suffix == ".safetensors"]
+                 or [p for p in top if p.suffix in _OTHER_WEIGHT_SUFFIXES])
+    sizes = [p.stat().st_size for p in files if p.is_file()]
+    return sum(sizes) if sizes else None
+
+
 def discover_models(models_dir: str) -> list[dict]:
     found = []
     base = Path(models_dir)

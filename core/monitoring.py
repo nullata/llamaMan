@@ -808,9 +808,11 @@ def _gpus_for_instance(gpus: list[dict] | None, cfg: dict) -> list[dict] | None:
 
 def _eager_wake_fits_vram(inst: dict) -> bool:
     """Whether the member's weights fit this host's free VRAM. Waking oversubscribed
-    would crash-loop the container. Unknown (no GPU stats, a virtual model with no
-    file) counts as fitting: refusing would leave a saturated group with no way up."""
-    from api.models import estimate_model_vram, get_cached_gguf_metadata
+    would crash-loop the container. Unknown (no GPU stats, a model its engine can't
+    size, such as a virtual model with no file) counts as fitting: refusing would
+    leave a saturated group with no way up. The engine says what the model needs
+    (#206), so a model folder counts its weights, not its directory entry."""
+    from core.engines import get_engine
     from core.gpu import query_gpus
 
     try:
@@ -824,10 +826,10 @@ def _eager_wake_fits_vram(inst: dict) -> bool:
             logger.debug("Eager wake: no GPU stats, not checking VRAM for %s", inst["id"])
             return True
         path = inst.get("model_path", "")
-        meta = get_cached_gguf_metadata(path) or {}
-        arch = meta.get("general.architecture")
-        needed = estimate_model_vram(os.path.getsize(path), int(cfg.get("n_gpu_layers", -1)),
-                                     int(meta.get(f"{arch}.block_count") or 0) or None)
+        needed = get_engine(cfg, path).model_memory(path, cfg)
+        if needed is None:
+            logger.debug("Eager wake: no size for %s's model, not checking VRAM", inst["id"])
+            return True
         return needed <= sum(g.get("memory_free_mb") or 0 for g in gpus) * 1024 * 1024
     except Exception as e:
         logger.info("Eager wake: could not check VRAM for %s, waking anyway: %s", inst["id"], e)
