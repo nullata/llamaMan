@@ -60,7 +60,6 @@ class RestoreFolders(unittest.TestCase):
             self.queued.append(dl)
             return dl, None
 
-        self.downloads = {}
         for target, value in (
             ("api.restore.MODELS_DIR", self.base),
             ("api.downloads.MODELS_DIR", self.base),
@@ -71,9 +70,11 @@ class RestoreFolders(unittest.TestCase):
             p = patch(target, value)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.dict("core.state.downloads", self.downloads, clear=True)
+        p = patch.dict("core.state.downloads", {}, clear=True)
         p.start()
         self.addCleanup(p.stop)
+        from core.state import downloads
+        self.downloads = downloads      # the records restore reads
         app = Flask(__name__)
         app.register_blueprint(restore.bp)
         self.client = app.test_client()
