@@ -1,3 +1,12 @@
+## [2.6.1.6] - 2026-12-26
+
+### Changed
+- **The early-wake memory check asks the model's engine what the model needs.** Before waking a sleeping model early, llamaMan checks that it fits in free GPU memory. A model folder used to count as about 4 KB, so it always fit. It now counts its weight files, and counts them once even when a repo ships them twice. llama.cpp and Strata models are checked exactly as before. #220
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.6.1.5] - 2026-12-25
 
 ### Changed
