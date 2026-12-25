@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import subprocess
 import time
@@ -292,6 +293,31 @@ def api_downloads_list():
 ACTIVE_DOWNLOAD_STATUSES = ("pending", "downloading", "paused")
 
 
+def _space_error(repo_id: str, dest_path: str, repo_files: list[dict]) -> str | None:
+    """Why a whole-repo download into dest_path won't fit, or None. Counts
+    what's still to fetch: a file already whole on disk counts as done, a
+    part-fetched one (the downloader resumes it) for what's left, and a file
+    of unknown size as nothing. Free space that can't be read doesn't block."""
+    need = 0
+    for f in repo_files:
+        try:
+            have = os.path.getsize(os.path.join(dest_path, f["name"]))
+        except OSError:
+            have = 0
+        need += max(0, (f.get("size") or 0) - have)
+    where = dest_path
+    while not os.path.isdir(where) and os.path.dirname(where) != where:
+        where = os.path.dirname(where)
+    try:
+        free = shutil.disk_usage(where).free
+    except OSError:
+        return None
+    if need <= free:
+        return None
+    return (f"not enough free space for {repo_id} in {where}: "
+            f"need {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free")
+
+
 def start_download(repo_id: str, filename: str, token: str, token_id: str,
                    per_model_mbps: float, *, dest_path: str | None = None,
                    revision: str = "", record_source: bool = True,
@@ -384,6 +410,13 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
                     kept.append(name)
             except OSError:
                 pass
+
+    if not filename:
+        # A whole repo can run to hundreds of GB: refuse up front rather
+        # than fill the disk partway through (#206).
+        err = _space_error(repo_id, dest_path, repo_files)
+        if err:
+            return None, err, 507
 
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
