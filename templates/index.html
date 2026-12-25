@@ -1068,6 +1068,11 @@
               <label for="d-filename">Single File (optional - for GGUF)</label>
               <input id="d-filename" type="text" placeholder="model.gguf  (leave blank for full repo)" />
             </div>
+            <div class="form-group" id="d-engine-row" hidden>
+              <label for="d-engine">Files to fetch (full repo only)</label>
+              <select id="d-engine"></select>
+              <p class="hint-text">An engine can skip files it doesn't run, such as a second copy of the weights.</p>
+            </div>
             <div class="form-group">
               <label for="d-token-id">Saved HuggingFace Token (optional)</label>
               <select id="d-token-id">

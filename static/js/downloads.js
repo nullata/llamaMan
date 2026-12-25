@@ -15,10 +15,24 @@ async function refreshDownloadDiskSpace() {
   } catch (e) { /* ignore */ }
 }
 
+// Shown only when an engine picks the files a whole-repo download fetches
+// (engine_ui.js downloadEngineOptions, #206).
+function fillDownloadEngineChoice() {
+  const row = document.getElementById('d-engine-row');
+  const sel = document.getElementById('d-engine');
+  if (!row || !sel || typeof downloadEngineOptions !== 'function') return;
+  const opts = downloadEngineOptions(knownEngines);
+  const keep = sel.value;
+  sel.innerHTML = opts.map(o => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join('');
+  if (opts.some(o => o.value === keep)) sel.value = keep;
+  row.hidden = !opts.length;
+}
+
 async function openDownloadModal() {
   if (typeof loadHuggingFaceTokens === 'function') {
     await loadHuggingFaceTokens();
   }
+  fillDownloadEngineChoice();
   document.getElementById('download-modal').classList.add('open');
   document.getElementById('d-repo-id').focus();
   refreshDownloadDiskSpace();
@@ -60,6 +74,8 @@ if (downloadForm) downloadForm.addEventListener('submit', async (e) => {
     hf_token_id: document.getElementById('d-token-id').value.trim(),
     speed_limit_mbps: parseFloat(document.getElementById('d-speed-limit').value) || 0,
   };
+  const engineSel = document.getElementById('d-engine');
+  if (engineSel && engineSel.value && !body.filename) body.engine = engineSel.value;
 
   try {
     const res = await nodeFetch(getDownloadNode(), '/api/downloads', {

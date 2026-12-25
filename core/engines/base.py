@@ -344,6 +344,8 @@ class Engine:
             "launch_fields": sorted(self.launch_fields) if self.launch_fields is not None else None,
             "option_keys": list(self.option_keys),
             "model_hint": self.model_hint(),
+            # The Downloads dialog offers it for whole-repo downloads (#206).
+            "picks_repo_files": type(self).repo_download_files is not Engine.repo_download_files,
         }
 
     def describe(self, vendor: str | None) -> dict:
