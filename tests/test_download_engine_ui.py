@@ -103,6 +103,13 @@ class DialogWiring(unittest.TestCase):
         self.assertRegex(js, r"getElementById\('d-engine'\)")
         self.assertRegex(js, r"body\.engine\s*=")
 
+    def test_a_hidden_choice_is_not_drawn(self):
+        # .form-group's display:flex beats the hidden attribute on its own,
+        # so the row needs its own [hidden] rule, as .node-select-row has.
+        css = _read(os.path.join(REPO_ROOT, "static", "css", "style.css"))
+        self.assertTrue(re.search(r"#d-engine-row\[hidden\]\s*\{\s*display:\s*none;?\s*\}", css),
+                        "style.css doesn't hide #d-engine-row when it's hidden")
+
 
 if __name__ == "__main__":
     unittest.main()
