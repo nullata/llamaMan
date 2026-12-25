@@ -677,10 +677,6 @@
                 <div id="images-list"><div class="list-empty-state">Loading…</div></div>
               </div>
               <div class="img-add">
-                <select id="f-image-pull-engine" hidden aria-hidden="true">
-                  <option value="llamacpp">llama.cpp</option>
-                  <option value="strata" hidden>Strata</option>
-                </select>
                 <i class="fa-solid fa-plus"></i>
                 <input id="f-image-pull-name" class="set-input set-grow" type="text" placeholder="Add an image, e.g. ghcr.io/ggml-org/llama.cpp:server-cuda" aria-label="Image to pull" />
                 <button class="btn btn-secondary" type="button" id="btn-pull-by-name"><i class="fa-solid fa-arrow-down"></i> Pull</button>
@@ -767,6 +763,9 @@
                 <button class="btn btn-secondary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
               </div>
             </section>
+
+            <!-- Every other engine's images (system.js renderEngineImages) -->
+            <div id="engine-images-cards"></div>
           </div>
 
           <div class="tab-panel set-panel" id="settings-tab-apikeys" role="tabpanel"
@@ -1184,10 +1183,7 @@
                       <span class="info-tip" tabindex="0" role="button" aria-label="Inference Engine help" data-tip="What runs the selected model. llama.cpp runs any GGUF. Strata runs only its recommended models (download them from the Strata settings) and needs an NVIDIA GPU or a supported AMD GPU (RX 7000, RX 9000, Strix Halo) with STRATA_ENABLED on the target node. The choice is saved in the model&#39;s preset."><i class="fa-solid fa-circle-info"></i></span>
                     </span>
                     <div class="engine-select-row">
-                      <select id="f-engine">
-                        <option value="llamacpp" selected>llama.cpp</option>
-                        <option value="strata">Strata</option>
-                      </select>
+                      <select id="f-engine"></select>
                       <button type="button" class="btn btn-secondary btn-sm" id="btn-strata-models-open" hidden
                         title="The models Strata can run, ready to download">
                         <i class="fa-solid fa-list"></i> Models
@@ -2104,8 +2100,11 @@
   <div id="toast-container"></div>
 
   <script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+  <script>window.LLAMAMAN_ENGINES = {{ engines|tojson }};</script>
+  <script src="{{ url_for('static', filename='js/engine_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/models.js') }}"></script>
   <script src="{{ url_for('static', filename='js/engines.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/strata_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/logs.js') }}"></script>
   <script src="{{ url_for('static', filename='js/stats.js') }}"></script>
   <script src="{{ url_for('static', filename='js/instances.js') }}"></script>

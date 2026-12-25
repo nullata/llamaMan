@@ -60,18 +60,16 @@
       t.push('<span class="lib-tag is-vision" title="Has a paired vision projector"><i class="fa-solid fa-eye"></i> vision</span>');
     }
     if (m.is_ple) t.push('<span class="lib-tag" title="Extra shard of a model, not a model of its own: launch the model with --ple and this file\'s path">PLE table</span>');
-    if (m.engine_models && m.engine_models.strata) t.push('<span class="lib-tag is-strata">Strata</span>');
+    Object.keys(m.engine_models || {}).filter(n => n !== defaultEngine())
+      .forEach(n => t.push(`<span class="lib-tag is-${esc(n)}">${esc(engineLabelOf(n))}</span>`));
     if (m.archived) t.push('<span class="lib-tag"><i class="fa-solid fa-box-archive"></i> archived</span>');
     return t.join('');
   }
 
   // ---- columns ----
   function engines(m) {
-    if (m.engine_only) return [m.engine_only];
-    if (m.type !== 'gguf') return [];
-    return ['llamacpp', ...(m.engine_models && m.engine_models.strata ? ['strata'] : [])];
+    return modelEngines(knownEngines, m);
   }
-  const ENGINE_LABEL = { llamacpp: 'llama.cpp', strata: 'Strata' };
 
   function capability(m) {
     if (m.is_mmproj) return (m.paired_models || []).length ? 'projector' : 'projector-unpaired';
@@ -96,7 +94,7 @@
   function engineHtml(m) {
     const list = engines(m);
     return list.length
-      ? list.map(e => `<span class="badge badge-engine badge-engine-${e}">${ENGINE_LABEL[e] || esc(e)}</span>`).join('')
+      ? list.map(e => `<span class="badge badge-engine badge-engine-${esc(e)}">${esc(engineLabelOf(e))}</span>`).join('')
       : '<span class="lib-dash">-</span>';
   }
 
@@ -218,7 +216,7 @@
     if (!keys.length) return '<div class="lib-muted">No saved preset - the launcher starts from defaults.</div>';
     const yes = (v) => (v ? 'on' : 'off');
     return [
-      kv('Engine', p.engine ? esc(p.engine === 'llamacpp' ? 'llama.cpp' : p.engine) : ''),
+      kv('Engine', p.engine ? esc(engineLabelOf(p.engine)) : ''),
       kv('Context', p.ctx_size ? esc(Number(p.ctx_size).toLocaleString()) : ''),
       kv('GPU layers', p.n_gpu_layers != null ? esc(p.n_gpu_layers) : ''),
       kv('Parallel slots', p.parallel ? esc(p.parallel) : ''),

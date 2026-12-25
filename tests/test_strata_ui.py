@@ -97,12 +97,13 @@ class PresetLoadOrderTests(unittest.TestCase):
     def test_strata_fields_applied_before_mmproj_state(self):
         # updateMmprojState clears the PDF toggles when Strata's Image Input
         # is off; run before the preset set Image Input, it wiped a saved
-        # "Accept PDF uploads".
+        # "Accept PDF uploads". Each engine's own fields are applied through
+        # applyEnginePresets (#206).
         with open(os.path.join(REPO_ROOT, "static", "js", "models.js"), encoding="utf-8") as f:
             js = f.read()
         body = js[js.index("function applyPresetToLaunchForm("):]
         body = body[:body.index("\n}\n")]
-        self.assertLess(body.index("applyStrataPresetToLaunchForm(p)"),
+        self.assertLess(body.index("applyEnginePresets(p)"),
                         body.index("updateMmprojState()"))
 
 
@@ -174,8 +175,8 @@ class LaunchFormMarkupTests(unittest.TestCase):
     def test_engine_picker_between_target_node_and_image(self):
         self.assertLess(self.html.index('id="f-node"'), self.html.index('id="f-engine"'))
         self.assertLess(self.html.index('id="f-engine"'), self.html.index('id="f-image"'))
-        self.assertRegex(self.html, r'<option value="llamacpp" selected>llama\.cpp</option>\s*'
-                                    r'<option value="strata">Strata</option>')
+        # Its options come from the target node's engines (#206): see
+        # tests/test_engine_select_ui.py.
 
     def test_dry_explanations_llamacpp_only(self):
         self.assertIn('<p class="hint-text" data-engine-only="llamacpp">Two independent controls.', self.html)

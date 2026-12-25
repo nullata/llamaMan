@@ -515,7 +515,7 @@ class FormTests(unittest.TestCase):
         self.assertIn("1.5 GB of VRAM", html)
 
     def test_the_form_sends_it_and_matches_the_gate(self):
-        js = self._read("static", "js", "engines.js")
+        js = self._read("static", "js", "strata_ui.js")   # Strata's own form code (#206)
         self.assertIn("strata_parallel: parallel", js)
         self.assertIn("max_concurrent: parallel", js)
 

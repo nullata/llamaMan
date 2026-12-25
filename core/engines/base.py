@@ -62,6 +62,9 @@ class Engine:
     name = ""
     # Human-readable name for the UI.
     label = ""
+    # What the UI calls the server in the container ("llama-server"); empty
+    # means the label.
+    server_label = ""
     # Port the server listens on inside its container. Also the port published
     # on the host (bare-metal) and the one reached by container name (Docker).
     internal_port = 8080
@@ -147,6 +150,15 @@ class Engine:
 
     def image(self, config: dict) -> str:
         return (config.get("image") or "").strip() or self.default_image()
+
+    def image_support(self) -> tuple[bool, str]:
+        """(does the Docker Images tab list and pull this engine's images on
+        this node, the reason when it doesn't)."""
+        return True, ""
+
+    def on_image_changed(self) -> None:
+        """An image was pulled or deleted on this node: the engine may now
+        have another image to launch by default."""
 
     def image_missing_message(self, image_name: str) -> str:
         return (f"Docker image '{image_name}' not found. Pull it in the Docker Images tab, "
@@ -290,14 +302,33 @@ class Engine:
         """(can this node launch it, reason when it can't)."""
         return True, ""
 
-    def describe(self, vendor: str | None) -> dict:
-        """JSON-able summary for the API, the UI and the cluster snapshot."""
-        ok, reason = self.availability(vendor)
+    def model_hint(self) -> str:
+        """What the launch form says when the selected model isn't one this
+        engine runs."""
+        return f"{self.label} can't run this model"
+
+    def static_description(self) -> dict:
+        """What the UI needs to show this engine that doesn't depend on the
+        node: the page gets it for every engine when it loads, so labels and
+        badges never name an engine (#206)."""
+        from core.engines import DEFAULT_ENGINE
         return {
             "name": self.name,
             "label": self.label,
-            "available": ok,
-            "reason": reason,
+            "default": self.name == DEFAULT_ENGINE,
+            "server_label": self.server_label or self.label,
             "capabilities": dict(self.capabilities),
             "launch_fields": sorted(self.launch_fields) if self.launch_fields is not None else None,
+            "option_keys": list(self.option_keys),
+            "model_hint": self.model_hint(),
         }
+
+    def describe(self, vendor: str | None) -> dict:
+        """JSON-able summary for the API, the UI and the cluster snapshot:
+        the static description plus this node's availability and image."""
+        ok, reason = self.availability(vendor)
+        try:
+            image = self.default_image()
+        except NotImplementedError:
+            image = ""
+        return {**self.static_description(), "available": ok, "reason": reason, "image": image}

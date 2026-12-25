@@ -93,7 +93,8 @@ def create_app() -> Flask:
 
     @application.route("/")
     def index():
-        resp = make_response(render_template("index.html"))
+        from core.engines import page_engines
+        resp = make_response(render_template("index.html", engines=page_engines()))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 

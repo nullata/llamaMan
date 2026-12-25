@@ -62,6 +62,13 @@ def describe_engines(vendor: str | None) -> list[dict]:
     return [e.describe(vendor) for e in ENGINES.values()]
 
 
+def page_engines() -> list[dict]:
+    """Every engine this version has, as the page shows it (labels, badges,
+    form fields), sent with the page so nothing waits on a request. Whether
+    an engine is available on a node still comes from /api/engines."""
+    return [e.static_description() for e in ENGINES.values()]
+
+
 def available_virtual_models(vendor: str | None) -> list[dict]:
     """Virtual model entries of every engine this node can launch."""
     out = []

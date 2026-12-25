@@ -418,8 +418,8 @@ function _libRowHtml(m, opts = {}) {
   const pretty = getModelPrettyName(m.path);
   const vision = (m.mmproj_paths || []).length
     ? '<i class="fa-solid fa-eye lm-vision" title="Has a paired vision projector"></i>' : '';
-  const strata = (m.engine_only === 'strata' || (m.engine_models && m.engine_models.strata))
-    ? '<span class="lm-engine">Strata</span>' : '';
+  const engineTags = modelEngineTags(knownEngines, m)
+    .map(n => `<span class="lm-engine">${escHtml(engineLabelOf(n))}</span>`).join('');
   const parts = m._parts ? `<span class="lm-parts" title="${escHtml(m._parts.map(p => p.split('/').pop()).join('\n'))}">${m._parts.length} parts${m._incomplete ? ' · incomplete' : ''}</span>` : '';
   const title = opts.child
     ? `<span class="lm-quant">${escHtml(m.quant || m.name)}</span>${pretty ? `<span class="lm-sub">${escHtml(pretty)}</span>` : ''}`
@@ -427,7 +427,7 @@ function _libRowHtml(m, opts = {}) {
   return `<div class="model-item lm-row${opts.child ? ' lm-child' : ''}${m.path === selectedModelPath ? ' selected' : ''}" data-path="${escHtml(m.path)}" role="button" tabindex="0">
     <button type="button" class="lm-star${fav ? ' is-on' : ''}" data-star="${escHtml(m.path)}" title="Toggle favorite" aria-label="Toggle favorite"><i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i></button>
     <span class="lm-main">${title}</span>
-    <span class="lm-meta">${vision}${strata}${parts}<span class="lm-size">${escHtml(m.size_display || '')}</span></span>
+    <span class="lm-meta">${vision}${engineTags}${parts}<span class="lm-size">${escHtml(m.size_display || '')}</span></span>
   </div>`;
 }
 
@@ -682,8 +682,8 @@ function applyPresetToLaunchForm(p) {
     rfEl.value = rf;
   }
   // Thinking override (#142): '' passes the request's own choice through.
-  // A preset from before #176 may hold Qwen4-35B-A3B's level as strata_effort.
-  setThinkingLevel(p.thinking_override || p.strata_effort);
+  // An engine's own older preset key is read by its applyPreset hook.
+  setThinkingLevel(p.thinking_override);
   // Token limit overrides: null/absent means inactive, so blank the input.
   const tbEl = document.getElementById('f-thinking-budget-override');
   if (tbEl) tbEl.value = (Number.isInteger(p.thinking_budget_tokens_override) && p.thinking_budget_tokens_override > 0) ? p.thinking_budget_tokens_override : '';
@@ -737,10 +737,10 @@ function applyPresetToLaunchForm(p) {
   document.getElementById('f-note').value = p.note || '';
   // Per-node hardware (base, overlaid with the selected node's override)
   applyPresetHardwareForNode(p, _launchNode());
-  // Strata's fields first: updateMmprojState reads Image Input
-  // (f-strata-vision) and clears the PDF toggles when it is off, so it must
-  // see the preset's value, not the form's default.
-  if (typeof applyStrataPresetToLaunchForm === 'function') applyStrataPresetToLaunchForm(p);
+  // Each engine's own fields first: updateMmprojState reads an engine's own
+  // image input (Strata's Image Input) and clears the PDF toggles when it is
+  // off, so it must see the preset's value, not the form's default.
+  if (typeof applyEnginePresets === 'function') applyEnginePresets(p);
   if (typeof updateProxySamplingOverrideState === 'function') updateProxySamplingOverrideState();
   if (typeof updateSpecState === 'function') updateSpecState();
   if (typeof updateMmprojState === 'function') updateMmprojState();
@@ -775,16 +775,16 @@ async function selectModel(model, el) {
   if (typeof updateQuickLaunchVisibility === 'function') updateQuickLaunchVisibility();
   updatePortSuggestion();
   if (ctxField) ctxField.value = '';
-  // llama.cpp until the model's preset says otherwise; the Inference Engine
-  // dropdown offers the engines this file can run on. Exception: the user
-  // deliberately picked Strata (e.g. from the catalogue flow with nothing
-  // selected) and this file can run on it - keep Strata instead of flipping.
+  // The default engine until the model's preset says otherwise; the Inference
+  // Engine dropdown offers the engines this file can run on. Exception: the
+  // user deliberately picked another engine (e.g. from its catalogue with
+  // nothing selected) and this file can run on it - keep it instead of flipping.
   if (typeof applyEngineToLaunchForm === 'function') {
-    const keepStrata = currentLaunchEngine() === 'strata'
-      && !!(model.engine_models && model.engine_models.strata);
-    // A file llama.cpp can't read (a .strata build) has one engine only.
-    applyEngineToLaunchForm(model.engine_only || (keepStrata ? 'strata' : 'llamacpp'), model);
-    if (typeof applyStrataPresetToLaunchForm === 'function') applyStrataPresetToLaunchForm({});
+    const picked = currentLaunchEngine();
+    const keep = picked !== defaultEngine() && !!(model.engine_models && model.engine_models[picked]);
+    // A file the default engine can't read has one engine only.
+    applyEngineToLaunchForm(model.engine_only || (keep ? picked : defaultEngine()), model);
+    applyEnginePresets({});
   }
   // Load preset if one exists
   _loadedPreset = null;
@@ -797,7 +797,7 @@ async function selectModel(model, el) {
       _loadedPreset = p;
       _loadedPresetPath = model.path;
       // The preset remembers the engine: show its fields before filling them.
-      const presetEngine = model.engine_only || p.engine || 'llamacpp';
+      const presetEngine = model.engine_only || p.engine || defaultEngine();
       if (typeof applyEngineToLaunchForm === 'function' && presetEngine !== currentLaunchEngine()) {
         applyEngineToLaunchForm(presetEngine, model);
       }
@@ -808,7 +808,7 @@ async function selectModel(model, el) {
   if (seq !== _selectSeq) return;  // a newer select/deselect superseded this one
   prefillMmproj(model);
   prefillPleTable(model);
-  if (typeof refreshStrataSection === 'function') refreshStrataSection();
+  if (typeof refreshEngineSection === 'function') refreshEngineSection();
   if (typeof updateQuickLaunchVisibility === 'function') updateQuickLaunchVisibility();
   // Detect layer count for model
   await updateGpuLayersTotal(model.path);
@@ -914,7 +914,7 @@ function prefillMmproj(model) {
 async function populateLaunchImageSelect() {
   const sel = document.getElementById('f-image');
   if (!sel) return;
-  if (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== 'llamacpp') {
+  if (typeof currentLaunchEngine === 'function' && currentLaunchEngine() !== defaultEngine()) {
     await populateEngineImageSelect();
     return;
   }
@@ -993,7 +993,7 @@ function resetLaunchForm() {
   _loadedPreset = null;
   _loadedPresetPath = null;
   currentModelMeta = null;
-  if (typeof applyEngineToLaunchForm === 'function') applyEngineToLaunchForm('llamacpp', null);
+  if (typeof applyEngineToLaunchForm === 'function') applyEngineToLaunchForm(defaultEngine(), null);
   // form.reset() doesn't fire change events, so the share-queue cluster row
   // (which hides + clears its inputs on toggle-off) needs a manual nudge.
   if (typeof updateShareQueueClusterRow === 'function') updateShareQueueClusterRow();
@@ -1358,7 +1358,7 @@ function clearPresetForm() {
   const ctxField = document.getElementById('f-ctx-size');
   if (ctxField) ctxField.value = '';
   document.getElementById('f-gpu-layers').value = -1;
-  if (typeof applyStrataPresetToLaunchForm === 'function') applyStrataPresetToLaunchForm({});
+  if (typeof applyEnginePresets === 'function') applyEnginePresets({});
   if (typeof updateProxySamplingOverrideState === 'function') updateProxySamplingOverrideState();
   if (typeof updateSpecState === 'function') updateSpecState();
   if (typeof updateMmprojState === 'function') updateMmprojState();
