@@ -307,22 +307,47 @@ def is_ple_table(path: str) -> bool:
     return found
 
 
-def model_folders(models_dir: str) -> list[Path]:
-    """The folders under models_dir that may hold a model: each one holding a
-    config.json or a file matching an engine's folder_markers. A folder that
-    isn't all there yet is left out (#206)."""
-    from core.engines import folder_markers
+def model_folders(models_dir: str) -> dict[Path, dict[str, str]]:
+    """The model folders under models_dir, each with the engines that claim it
+    ({engine name: what it holds}, Engine.folder_kind; empty when none does),
+    in scan order (#206).
+
+    A folder is looked at when it holds a config.json or a file matching an
+    engine's folder_markers. It is a model folder when an engine claims it,
+    or when it holds a config.json and no GGUF or .strata file (a config.json
+    beside those is the GGUF repo's). Never a model folder: the models folder
+    itself, a folder inside another one looked at (text_encoder/, onnx/,
+    tokenizer/: part of that model), a folder an engine keeps for itself
+    (Engine.is_companion_folder), and one that isn't all there yet."""
+    from core.engines import FOLDER_MARKER, folder_engines, folder_markers, is_companion_folder
     base = Path(models_dir)
-    folders: dict[Path, None] = {}
     if not base.exists():
-        return []
+        return {}
+    seen: dict[Path, None] = {}
     for pattern in folder_markers():
         for marker in base.rglob(pattern):
-            if marker.is_file():
-                folders.setdefault(marker.parent, None)
+            if marker.is_file() and marker.parent != base:
+                seen.setdefault(marker.parent, None)
     busy = _unfinished_download_dirs()
-    return [d for d in folders
-            if not any(d == b or b in d.parents for b in busy) and _folder_complete(d)]
+    out: dict[Path, dict[str, str]] = {}
+    for d in seen:
+        if any(p in seen for p in d.parents) or is_companion_folder(str(d)):
+            continue
+        if any(d == b or b in d.parents for b in busy) or not _folder_complete(d):
+            continue
+        claims = folder_engines(str(d))
+        if claims or ((d / FOLDER_MARKER).is_file() and not _holds_model_files(d)):
+            out[d] = claims
+    return out
+
+
+def _holds_model_files(folder: Path) -> bool:
+    """Whether a folder holds GGUF or .strata files of its own."""
+    try:
+        with os.scandir(folder) as it:
+            return any(e.name.lower().endswith((".gguf", ".strata")) and e.is_file() for e in it)
+    except OSError:
+        return False
 
 
 def _unfinished_download_dirs() -> list[Path]:
@@ -362,16 +387,10 @@ def discover_models(models_dir: str) -> list[dict]:
     if not base.exists():
         return found
 
-    # Model folders: each is tagged with the engines that claim it and what it
+    # Model folders, each tagged with the engines that claim it and what it
     # holds (#206). One only a single engine claims is that engine's, like a
-    # .strata file. A folder with a config.json is listed even when no engine
-    # claims it; one found only by an engine's own marker is listed only when
-    # claimed.
-    from core.engines import FOLDER_MARKER, folder_engines
-    for model_dir in model_folders(models_dir):
-        claims = folder_engines(str(model_dir))
-        if not claims and not (model_dir / FOLDER_MARKER).is_file():
-            continue
+    # .strata file.
+    for model_dir, claims in model_folders(models_dir).items():
         size = _dir_size(model_dir)
         entry = {
             "name": model_dir.name,

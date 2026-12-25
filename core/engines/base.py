@@ -274,6 +274,11 @@ class Engine:
         "text-to-speech"), or None when it can't."""
         return None
 
+    def is_companion_folder(self, path: str) -> bool:
+        """A folder this engine keeps for its models (one its setup writes
+        into) that holds no model folder of its own, whatever is in it."""
+        return False
+
     def download_plan(self, model_path: str) -> dict | None:
         """How llamaman's downloader can pre-fetch this model's files:
         {"repo_id", "filename", "revision", "dest_path"}, or None."""

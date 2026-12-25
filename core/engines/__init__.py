@@ -153,6 +153,12 @@ def folder_engines(path: str) -> dict[str, str]:
     return out
 
 
+def is_companion_folder(path: str | None) -> bool:
+    """A folder an engine keeps for its models that is never a model folder
+    (Strata's, under MODELS_DIR/strata/)."""
+    return bool(path) and any(eng.is_companion_folder(path) for eng in ENGINES.values())
+
+
 def is_companion_file(path: str | None) -> bool:
     """A file an engine reads beside one of its models but that is no model
     itself (Qwen4-35B-A3B's PLE table is a GGUF llama.cpp can't run)."""
