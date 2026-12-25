@@ -111,6 +111,17 @@ class ModelFolders(Case):
                                       "c": "model-00002-of-00002.safetensors"}}, f)
         self.assertEqual(Folders().model_memory(path, {}), 40 * MIB)
 
+    def test_with_two_formats_indexed_only_the_safetensors_count(self):
+        # Older repos ship both pytorch_model-*.bin and model-*.safetensors,
+        # each with its own index.
+        path = self.folder({"pytorch_model-00001-of-00001.bin": 40 * MIB,
+                            "model-00001-of-00001.safetensors": 30 * MIB})
+        for index, shard in (("pytorch_model.bin.index.json", "pytorch_model-00001-of-00001.bin"),
+                             ("model.safetensors.index.json", "model-00001-of-00001.safetensors")):
+            with open(os.path.join(path, index), "w") as f:
+                json.dump({"weight_map": {"a": shard}}, f)
+        self.assertEqual(Folders().model_memory(path, {}), 30 * MIB)
+
     def test_without_safetensors_its_other_weight_files_count(self):
         path = self.folder({"config.json": 2048, "pytorch_model.bin": 25 * MIB})
         self.assertEqual(Folders().model_memory(path, {}), 25 * MIB)
