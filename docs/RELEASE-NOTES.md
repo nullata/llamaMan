@@ -1,3 +1,12 @@
+## [2.6.1.3] - 2026-12-25
+
+### Changed
+- **The UI takes its engine choices from the engines themselves.** The Inference Engine dropdown lists the engines the target node has, instead of two fixed entries. Engine names, badges and server labels, the launch form's fields and the Docker Images tab all follow each engine's own description, so a new engine shows up without UI changes. llama.cpp and Strata look and work as before. #215
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.6.1.2] - 2026-12-24
 
 ### Changed
