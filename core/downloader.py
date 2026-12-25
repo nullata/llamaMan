@@ -172,6 +172,13 @@ def list_repo_files(rid=None, tok=None, rev=None):
     Defaults to module-level repo_id/token/revision (script use); pass args
     when imported from another module.
     """
+    return repo_snapshot(rid, tok, rev)[1]
+
+
+def repo_snapshot(rid=None, tok=None, rev=None):
+    """(commit, files) of a repo at a revision: the commit sha the revision
+    is at now, and the file list as list_repo_files gives it. A whole-repo
+    download pins the commit, so every file comes from the same one (#206)."""
     rid = rid or repo_id
     tok = tok if tok is not None else token
     rev = rev or revision
@@ -188,8 +195,9 @@ def list_repo_files(rid=None, tok=None, rev=None):
     if r.status_code == 404:
         raise RuntimeError(f"Repository not found: {rid}")
     r.raise_for_status()
-    siblings = r.json().get("siblings", [])
-    return [
+    info = r.json()
+    siblings = info.get("siblings", [])
+    return info.get("sha") or "", [
         {
             "name": s["rfilename"],
             "size": s.get("size") or s.get("lfs", {}).get("size"),

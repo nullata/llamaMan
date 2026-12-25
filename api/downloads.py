@@ -12,7 +12,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from api.settings import get_hf_token_secret
 from config import DATA_DIR, LOGS_DIR, MODELS_DIR, logger
-from core.downloader import MULTIPART_RE, list_repo_files, missing_shards, resolve_filename
+from core.downloader import MULTIPART_RE, list_repo_files, missing_shards, repo_snapshot, resolve_filename
 from core.helpers import cleanup_download_files, kill_instance_process, public_dict, read_log_file, stream_log_file
 from core.model_sources import record_model_sha, record_model_source
 from core.state import downloads, downloads_lock, save_state
@@ -338,6 +338,15 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         absent = [f for f in extra_files if f not in listed]
         if absent:
             return None, f"{repo_id} has no {', '.join(absent)}", 400
+    else:
+        # A whole repo is fetched from one commit: the one its revision is at
+        # now. Resume and retry fetch that commit too, so a repo that changes
+        # mid-download can't leave a folder mixing two commits (#206).
+        try:
+            commit, repo_files = repo_snapshot(repo_id, token or None, revision or None)
+        except Exception as e:
+            return None, f"Could not list files in {repo_id}: {e}", 502
+        revision = commit or revision
 
     if dest_path is None:
         dest_path = default_dest_path(repo_id, filename)
