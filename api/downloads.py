@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import subprocess
 import time
@@ -12,7 +13,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from api.settings import get_hf_token_secret
 from config import DATA_DIR, LOGS_DIR, MODELS_DIR, logger
-from core.downloader import MULTIPART_RE, list_repo_files, missing_shards, resolve_filename
+from core.downloader import MULTIPART_RE, list_repo_files, missing_shards, repo_snapshot, resolve_filename
 from core.helpers import cleanup_download_files, kill_instance_process, public_dict, read_log_file, stream_log_file
 from core.model_sources import record_model_sha, record_model_source
 from core.state import downloads, downloads_lock, save_state
@@ -27,7 +28,7 @@ def _download_progress_path(dl_id: str) -> str:
 
 def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
                         per_model_mbps: float, progress_file: str = "",
-                        revision: str = "", extra_files=(), joins=None) -> dict:
+                        revision: str = "", extra_files=(), joins=None, only_files=()) -> dict:
     from core.node_settings import effective_from_settings
     global_mbps = float(effective_from_settings(
         get_storage().get_settings(), "global_speed_limit_mbps", 0) or 0)
@@ -41,6 +42,9 @@ def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
         "HF_FILENAME": filename,
         "HF_EXTRA_FILES": "\n".join(extra_files or ()),
         "HF_JOINS": json.dumps(joins or {}),
+        # The repo files a whole-repo download fetches, when its engine picks
+        # them (#206); empty fetches every file.
+        "HF_ONLY_FILES": "\n".join(only_files or ()),
         "HF_TOKEN": token,
         "HF_PROGRESS_FILE": progress_file,
         "HF_SPEED_LIMIT": str(int(effective_mbps * 1_000_000 / 8)) if effective_mbps else "0",
@@ -106,14 +110,14 @@ def _cleanup_download(dl: dict) -> None:
 
 def _spawn_download_process(dl_id: str, repo_id: str, dest_path: str, filename: str,
                             token: str, per_model_mbps: float, log_mode: str = "w",
-                            revision: str = "", extra_files=(), joins=None):
+                            revision: str = "", extra_files=(), joins=None, only_files=()):
     log_file = os.path.join(LOGS_DIR, f"dl-{dl_id}.log")
     progress_file = _download_progress_path(dl_id)
     log_fh = open(log_file, log_mode, buffering=1)
     proc = subprocess.Popen(
         [sys.executable, "-u", "-m", "core.downloader"],
         env=_build_download_env(repo_id, dest_path, filename, token, per_model_mbps,
-                                progress_file, revision, extra_files, joins),
+                                progress_file, revision, extra_files, joins, only_files),
         stdout=log_fh,
         stderr=subprocess.STDOUT,
         close_fds=True,
@@ -147,6 +151,7 @@ def _restart_existing_download(dl: dict):
             revision=dl.get("revision", ""),
             extra_files=dl.get("extra_files") or (),
             joins=dl.get("joins") or None,
+            only_files=dl.get("_only_files") or (),
         ), None)
     except Exception as e:
         return None, None, None, str(e)
@@ -292,11 +297,36 @@ def api_downloads_list():
 ACTIVE_DOWNLOAD_STATUSES = ("pending", "downloading", "paused")
 
 
+def _space_error(repo_id: str, dest_path: str, repo_files: list[dict]) -> str | None:
+    """Why a whole-repo download into dest_path won't fit, or None. Counts
+    what's still to fetch: a file already whole on disk counts as done, a
+    part-fetched one (the downloader resumes it) for what's left, and a file
+    of unknown size as nothing. Free space that can't be read doesn't block."""
+    need = 0
+    for f in repo_files:
+        try:
+            have = os.path.getsize(os.path.join(dest_path, f["name"]))
+        except OSError:
+            have = 0
+        need += max(0, (f.get("size") or 0) - have)
+    where = dest_path
+    while not os.path.isdir(where) and os.path.dirname(where) != where:
+        where = os.path.dirname(where)
+    try:
+        free = shutil.disk_usage(where).free
+    except OSError:
+        return None
+    if need <= free:
+        return None
+    return (f"not enough free space for {repo_id} in {where}: "
+            f"need {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free")
+
+
 def start_download(repo_id: str, filename: str, token: str, token_id: str,
                    per_model_mbps: float, *, dest_path: str | None = None,
                    revision: str = "", record_source: bool = True,
                    extra: dict | None = None,
-                   extra_files=(), joins=None) -> tuple[dict | None, str | None, int]:
+                   extra_files=(), joins=None, engine: str = "") -> tuple[dict | None, str | None, int]:
     """Start a download as an ordinary download record (speed limits, saved
     tokens, progress feed, pause/resume/cancel, auto-retry all apply).
     Returns (download, error, http_status).
@@ -309,9 +339,11 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     `extra_files` are more paths in the same repo fetched by the same download
     (files an engine reads beside the model: Qwen4-35B-A3B's PLE table).
     `joins` names files the repo holds split byte-wise: {file: [its parts]},
-    the parts being among the requested files; the downloader joins them."""
+    the parts being among the requested files; the downloader joins them.
+    `engine` picks the files a whole-repo download fetches (#206)."""
     extra_files = [str(f).strip().lstrip("/") for f in (extra_files or ()) if str(f).strip()]
     absent_shards: list[str] = []
+    only_files: list[str] = []
     if filename:
         try:
             if revision:
@@ -338,6 +370,27 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         absent = [f for f in extra_files if f not in listed]
         if absent:
             return None, f"{repo_id} has no {', '.join(absent)}", 400
+    else:
+        # A whole repo is fetched from one commit: the one its revision is at
+        # now. Resume and retry fetch that commit too, so a repo that changes
+        # mid-download can't leave a folder mixing two commits (#206).
+        try:
+            commit, repo_files = repo_snapshot(repo_id, token or None, revision or None)
+        except Exception as e:
+            return None, f"Could not list files in {repo_id}: {e}", 502
+        revision = commit or revision
+        if engine:
+            from core.engines import ENGINES
+            eng = ENGINES.get(engine)
+            if eng is None:
+                return None, f"unknown engine '{engine}'", 400
+            picked = eng.repo_download_files([f["name"] for f in repo_files])
+            if picked is not None:
+                keep = set(picked)
+                repo_files = [f for f in repo_files if f["name"] in keep]
+                if not repo_files:
+                    return None, f"{repo_id} has no files {eng.label} runs", 400
+                only_files = [f["name"] for f in repo_files]
 
     if dest_path is None:
         dest_path = default_dest_path(repo_id, filename)
@@ -376,17 +429,25 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
             except OSError:
                 pass
 
+    if not filename:
+        # A whole repo can run to hundreds of GB: refuse up front rather
+        # than fill the disk partway through (#206).
+        err = _space_error(repo_id, dest_path, repo_files)
+        if err:
+            return None, err, 507
+
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path
 
     dl_id = str(uuid.uuid4())
 
     try:
-        if revision or extra_files or joins:
+        if revision or extra_files or joins or only_files:
             proc, log_fh, log_file = _spawn_download_process(
                 dl_id, repo_id, dest_path, filename, token, per_model_mbps, log_mode="w",
                 revision=revision, **({"extra_files": extra_files} if extra_files else {}),
                 **({"joins": joins} if joins else {}),
+                **({"only_files": only_files} if only_files else {}),
             )
         else:
             proc, log_fh, log_file = _spawn_download_process(
@@ -422,6 +483,11 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         dl["missing_shards"] = absent_shards
     if kept:
         dl["kept_files"] = kept
+    if engine and not filename:
+        dl["engine"] = engine
+    if only_files:
+        # Underscored: the page doesn't need the list. Saved as only_files.
+        dl["_only_files"] = only_files
     if extra:
         dl.update(extra)
 
@@ -463,8 +529,9 @@ def api_downloads_create():
     if err:
         return jsonify({"error": err}), 400
     per_model_mbps = float(body.get("speed_limit_mbps", 0) or 0)
+    engine = (body.get("engine") or "").strip()
 
-    dl, err, code = start_download(repo_id, filename, token, token_id, per_model_mbps)
+    dl, err, code = start_download(repo_id, filename, token, token_id, per_model_mbps, engine=engine)
     if err:
         return jsonify({"error": err}), code
     return jsonify(public_dict(dl)), 201

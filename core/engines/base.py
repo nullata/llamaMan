@@ -279,6 +279,13 @@ class Engine:
         into) that holds no model folder of its own, whatever is in it."""
         return False
 
+    def repo_download_files(self, names: list[str]) -> list[str] | None:
+        """Which of a repo's files (paths in the repo) a whole-repo download
+        for this engine fetches; None fetches every file. One filter for every
+        engine would drop files some need: speech models ship model.bin and
+        ONNX, not safetensors (#206)."""
+        return None
+
     def download_plan(self, model_path: str) -> dict | None:
         """How llamaman's downloader can pre-fetch this model's files:
         {"repo_id", "filename", "revision", "dest_path"}, or None."""

@@ -272,6 +272,7 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
     retry_enabled, retry_limit = _get_failed_download_retry_settings()
     should_save = False
     landed = False
+    clean_up = None
 
     with downloads_lock:
         dl = downloads.get(dl_id)
@@ -320,7 +321,16 @@ def _handle_download_exit(dl_id: str, exit_code: int) -> None:
             else:
                 dl["status"] = "failed"
                 should_save = True
+            if dl["status"] == "failed" and not dl.get("filename"):
+                # A whole repo that failed for good gives its disk space back
+                # now: it can run to hundreds of GB. Retry starts over (#206).
+                clean_up = dl
 
+    if clean_up is not None:
+        # After downloads_lock: the cleanup takes it.
+        from api.downloads import _cleanup_download
+        _cleanup_download(clean_up)
+        logger.info("Failed download %s: removed its files from %s", dl_id, clean_up.get("dest_path", ""))
     if should_save:
         save_state()
     if landed:

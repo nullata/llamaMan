@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from api.downloads import ACTIVE_DOWNLOAD_STATUSES, _spawn_download_process, default_dest_path
+from api.downloads import ACTIVE_DOWNLOAD_STATUSES, _spawn_download_process, default_dest_path, start_download
 from api.models import model_folders
 from api.settings import get_hf_token_secret
 from config import MODELS_DIR, logger
@@ -49,6 +49,11 @@ def _running_download(repo_id: str, filename: str) -> dict | None:
 
 def _queue_download(repo_id: str, filename: str, token: str, token_id: str) -> tuple[dict | None, str | None]:
     """Start a download and register it in the downloads dict. Returns (dl, error)."""
+    if not filename:
+        # A model folder is a whole-repo download: it goes the same way as
+        # one started from the Downloads page (pinned to a commit, #206).
+        dl, err, _ = start_download(repo_id, "", token, token_id, 0)
+        return dl, err
     dest_path = default_dest_path(repo_id, filename)
     os.makedirs(dest_path, exist_ok=True)
     model_path = os.path.join(dest_path, filename) if filename else dest_path

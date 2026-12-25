@@ -190,9 +190,12 @@ def save_state():
                 # Pinned revision / engine model of an engine pre-download
                 # (api/engines.py); only written when set, so ordinary
                 # download rows are unchanged.
-                for key in ("revision", "engine_model"):
+                for key in ("revision", "engine_model", "engine"):
                     if dl.get(key):
                         row[key] = dl[key]
+                if dl.get("_only_files"):
+                    # The files a whole-repo download's engine picked (#206).
+                    row["only_files"] = list(dl["_only_files"])
                 dl_list.append(row)
 
         t_write0 = time.monotonic()
@@ -506,9 +509,11 @@ def load_state():
             "_process": None,
             "_log_fh": None,
         }
-        for key in ("revision", "engine_model"):
+        for key in ("revision", "engine_model", "engine"):
             if entry.get(key):
                 dl[key] = entry[key]
+        if entry.get("only_files"):
+            dl["_only_files"] = list(entry["only_files"])
         downloads[dl["id"]] = dl
 
     logger.info("Restored state: %d instances, %d downloads",

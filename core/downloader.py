@@ -15,6 +15,9 @@ local_dir = os.environ.get("HF_LOCAL_DIR", "")
 filename = os.environ.get("HF_FILENAME", "").strip()
 # More repo paths fetched by the same download (an engine's files beside the model).
 extra_files = [f.strip().lstrip("/") for f in os.environ.get("HF_EXTRA_FILES", "").splitlines() if f.strip()]
+# The repo files a whole-repo download fetches, when its engine picked them
+# (api/downloads.py, #206). Empty fetches every file.
+only_files = [f.strip() for f in os.environ.get("HF_ONLY_FILES", "").splitlines() if f.strip()]
 # Files a repo holds split byte-wise (`split -b`: <file>.part-aa, .part-ab, ...):
 # {joined file: [its parts in order]}, all of them repo paths in this download.
 # Each part is appended to <file>.joining as it completes and then deleted, so
@@ -35,6 +38,10 @@ _SUBPROCESS_SETTINGS_FILE = os.path.join(
 )
 
 CHUNK_SIZE = 64 * 1024  # 64 KB
+
+# Left in a whole-repo download's folder once every file is in: the repo, the
+# commit and the files it fetched (#206). Not there while it's still fetching.
+COMPLETE_MARKER = ".llamaman-download.json"
 HF_API = "https://huggingface.co"
 
 progress_path = os.environ.get("HF_PROGRESS_FILE", "").strip()
@@ -172,6 +179,13 @@ def list_repo_files(rid=None, tok=None, rev=None):
     Defaults to module-level repo_id/token/revision (script use); pass args
     when imported from another module.
     """
+    return repo_snapshot(rid, tok, rev)[1]
+
+
+def repo_snapshot(rid=None, tok=None, rev=None):
+    """(commit, files) of a repo at a revision: the commit sha the revision
+    is at now, and the file list as list_repo_files gives it. A whole-repo
+    download pins the commit, so every file comes from the same one (#206)."""
     rid = rid or repo_id
     tok = tok if tok is not None else token
     rev = rev or revision
@@ -188,8 +202,9 @@ def list_repo_files(rid=None, tok=None, rev=None):
     if r.status_code == 404:
         raise RuntimeError(f"Repository not found: {rid}")
     r.raise_for_status()
-    siblings = r.json().get("siblings", [])
-    return [
+    info = r.json()
+    siblings = info.get("siblings", [])
+    return info.get("sha") or "", [
         {
             "name": s["rfilename"],
             "size": s.get("size") or s.get("lfs", {}).get("size"),
@@ -396,6 +411,27 @@ def missing_shards(targets: list[dict], repo_files: list[dict]) -> list[str]:
     return [n for n in _shard_names(targets[0]["name"]) if n not in listed]
 
 
+def _marker_path() -> str:
+    return os.path.join(local_dir, COMPLETE_MARKER)
+
+
+def _clear_marker() -> None:
+    try:
+        os.remove(_marker_path())
+    except FileNotFoundError:
+        pass
+
+
+def _write_marker(targets: list[dict]) -> None:
+    path = _marker_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"repo_id": repo_id, "commit": revision,
+                   "files": [t["name"] for t in targets],
+                   "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f, indent=2)
+    os.replace(tmp, path)
+
+
 def main():
     print(f"Starting download: {repo_id}", flush=True)
     if filename:
@@ -408,6 +444,9 @@ def main():
     print("", flush=True)
 
     try:
+        if not filename:
+            # The folder isn't whole again until this download finishes.
+            _clear_marker()
         print("Fetching file list...", flush=True)
         all_files = list_repo_files()
         if not all_files:
@@ -421,6 +460,12 @@ def main():
             targets = [by_path0[p] for p in joins[filename]]
         else:
             targets = resolve_filename(filename, all_files) if filename else all_files
+            if not filename and only_files:
+                by_name = {f["name"]: f for f in all_files}
+                absent = [n for n in only_files if n not in by_name]
+                if absent:
+                    raise RuntimeError(f"{repo_id} has no {', '.join(absent)}")
+                targets = [by_name[n] for n in only_files]
             for name in (missing_shards(targets, all_files) if filename else ()):
                 print(f"Warning: {name} is not in {repo_id}; the model needs it beside it "
                       "or passed with --ple", flush=True)
@@ -463,6 +508,8 @@ def main():
                         raise RuntimeError(f"{target}: not every part is in this download")
                     download_joined(target, [by_name[n][1] for n in names], by_name[names[0]][0], len(targets))
 
+        if not filename:
+            _write_marker(targets)
         _PROGRESS["status"] = "done"
         _write_progress(force=True)
         print(f"\nCompleted: {local_dir}", flush=True)
