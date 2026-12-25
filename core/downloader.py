@@ -35,6 +35,10 @@ _SUBPROCESS_SETTINGS_FILE = os.path.join(
 )
 
 CHUNK_SIZE = 64 * 1024  # 64 KB
+
+# Left in a whole-repo download's folder once every file is in: the repo, the
+# commit and the files it fetched (#206). Not there while it's still fetching.
+COMPLETE_MARKER = ".llamaman-download.json"
 HF_API = "https://huggingface.co"
 
 progress_path = os.environ.get("HF_PROGRESS_FILE", "").strip()
@@ -404,6 +408,27 @@ def missing_shards(targets: list[dict], repo_files: list[dict]) -> list[str]:
     return [n for n in _shard_names(targets[0]["name"]) if n not in listed]
 
 
+def _marker_path() -> str:
+    return os.path.join(local_dir, COMPLETE_MARKER)
+
+
+def _clear_marker() -> None:
+    try:
+        os.remove(_marker_path())
+    except FileNotFoundError:
+        pass
+
+
+def _write_marker(targets: list[dict]) -> None:
+    path = _marker_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"repo_id": repo_id, "commit": revision,
+                   "files": [t["name"] for t in targets],
+                   "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f, indent=2)
+    os.replace(tmp, path)
+
+
 def main():
     print(f"Starting download: {repo_id}", flush=True)
     if filename:
@@ -416,6 +441,9 @@ def main():
     print("", flush=True)
 
     try:
+        if not filename:
+            # The folder isn't whole again until this download finishes.
+            _clear_marker()
         print("Fetching file list...", flush=True)
         all_files = list_repo_files()
         if not all_files:
@@ -471,6 +499,8 @@ def main():
                         raise RuntimeError(f"{target}: not every part is in this download")
                     download_joined(target, [by_name[n][1] for n in names], by_name[names[0]][0], len(targets))
 
+        if not filename:
+            _write_marker(targets)
         _PROGRESS["status"] = "done"
         _write_progress(force=True)
         print(f"\nCompleted: {local_dir}", flush=True)
