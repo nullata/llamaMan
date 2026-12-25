@@ -13,6 +13,7 @@ a Docker daemon.
 """
 
 import json
+import os
 
 # llama.cpp-only launch fields and the values that mean "not used". An engine
 # with an explicit launch_fields set rejects any of these that is set to
@@ -285,6 +286,24 @@ class Engine:
         engine would drop files some need: speech models ship model.bin and
         ONNX, not safetensors (#206)."""
         return None
+
+    def model_memory(self, model_path: str, config: dict) -> int | None:
+        """Bytes of GPU memory the model's weights need when it's launched with
+        this config, or None when unknown. A sleeping model is woken early
+        only if this fits the free VRAM (#206). The default: a model file's
+        size, or its share when only some layers go on the GPU; a model
+        folder's weight files."""
+        from api.models import estimate_model_vram, folder_weight_bytes, get_cached_gguf_metadata
+        if not model_path:
+            return None
+        if os.path.isdir(model_path):
+            return folder_weight_bytes(model_path)
+        if not os.path.isfile(model_path):
+            return None
+        meta = get_cached_gguf_metadata(model_path) or {}
+        arch = meta.get("general.architecture")
+        return estimate_model_vram(os.path.getsize(model_path), int((config or {}).get("n_gpu_layers", -1)),
+                                   int(meta.get(f"{arch}.block_count") or 0) or None)
 
     def download_plan(self, model_path: str) -> dict | None:
         """How llamaman's downloader can pre-fetch this model's files:
