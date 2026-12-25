@@ -1,5 +1,6 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
+import json
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ from core.helpers import format_size
 from core.loop_count import loop_info
 from core.mmproj_pairing import attach_mmproj_pairs, forget_pairings
 from core.model_sources import get_model_sources, remove_model_sources_for_path, resolve_model_source_repo_id
-from core.state import instances, instances_lock
+from core.state import downloads, downloads_lock, instances, instances_lock
 from storage import get_storage
 from core import runtime_settings as rs
 
@@ -308,7 +309,8 @@ def is_ple_table(path: str) -> bool:
 
 def model_folders(models_dir: str) -> list[Path]:
     """The folders under models_dir that may hold a model: each one holding a
-    config.json or a file matching an engine's folder_markers."""
+    config.json or a file matching an engine's folder_markers. A folder that
+    isn't all there yet is left out (#206)."""
     from core.engines import folder_markers
     base = Path(models_dir)
     folders: dict[Path, None] = {}
@@ -318,7 +320,40 @@ def model_folders(models_dir: str) -> list[Path]:
         for marker in base.rglob(pattern):
             if marker.is_file():
                 folders.setdefault(marker.parent, None)
-    return list(folders)
+    busy = _unfinished_download_dirs()
+    return [d for d in folders
+            if not any(d == b or b in d.parents for b in busy) and _folder_complete(d)]
+
+
+def _unfinished_download_dirs() -> list[Path]:
+    """The folders of whole-repo downloads that haven't completed (running,
+    paused, failed). The downloader writes under the final file names, so
+    their files look like a finished model until then."""
+    with downloads_lock:
+        return [Path(d["dest_path"]) for d in downloads.values()
+                if not d.get("filename") and d.get("dest_path")
+                and d.get("status") != "completed"]
+
+
+def _folder_complete(folder: Path) -> bool:
+    """False for a folder that is plainly half there: Hugging Face's own
+    downloader has .incomplete files for it, or a weight index (an
+    *.index.json with a weight_map) names a file that is missing or can't be
+    read."""
+    hub = folder / ".cache" / "huggingface" / "download"
+    if hub.is_dir() and next(hub.rglob("*.incomplete"), None) is not None:
+        return False
+    for index in folder.glob("*.index.json"):
+        try:
+            with open(index) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        weight_map = data.get("weight_map") if isinstance(data, dict) else None
+        if isinstance(weight_map, dict) and any(
+                not (folder / str(name)).is_file() for name in set(weight_map.values())):
+            return False
+    return True
 
 
 def discover_models(models_dir: str) -> list[dict]:
