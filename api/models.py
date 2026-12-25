@@ -306,23 +306,52 @@ def is_ple_table(path: str) -> bool:
     return found
 
 
+def model_folders(models_dir: str) -> list[Path]:
+    """The folders under models_dir that may hold a model: each one holding a
+    config.json or a file matching an engine's folder_markers."""
+    from core.engines import folder_markers
+    base = Path(models_dir)
+    folders: dict[Path, None] = {}
+    if not base.exists():
+        return []
+    for pattern in folder_markers():
+        for marker in base.rglob(pattern):
+            if marker.is_file():
+                folders.setdefault(marker.parent, None)
+    return list(folders)
+
+
 def discover_models(models_dir: str) -> list[dict]:
     found = []
     base = Path(models_dir)
     if not base.exists():
         return found
 
-    for config_file in base.rglob("config.json"):
-        model_dir = config_file.parent
+    # Model folders: each is tagged with the engines that claim it and what it
+    # holds (#206). One only a single engine claims is that engine's, like a
+    # .strata file. A folder with a config.json is listed even when no engine
+    # claims it; one found only by an engine's own marker is listed only when
+    # claimed.
+    from core.engines import FOLDER_MARKER, folder_engines
+    for model_dir in model_folders(models_dir):
+        claims = folder_engines(str(model_dir))
+        if not claims and not (model_dir / FOLDER_MARKER).is_file():
+            continue
         size = _dir_size(model_dir)
-        found.append({
+        entry = {
             "name": model_dir.name,
             "path": str(model_dir),
             "type": "hf",
             "quant": "",
             "size_bytes": size,
             "size_display": format_size(size),
-        })
+        }
+        if claims:
+            entry["kind"] = next(iter(claims.values()))
+            entry["engine_models"] = {name: str(model_dir) for name in claims}
+            if len(claims) == 1:
+                entry["engine_only"] = next(iter(claims))
+        found.append(entry)
 
     from core.engines import is_companion_file
     for gguf_file in base.rglob("*.gguf"):
@@ -376,8 +405,11 @@ def discover_models(models_dir: str) -> list[dict]:
             seen.add(m["path"])
             unique.append(m)
     # Which other engines can run each file (e.g. a downloaded Strata shard).
+    # Folders were tagged above.
     from core.engines import file_engine_models
     for m in unique:
+        if m["type"] == "hf":
+            continue
         engines = file_engine_models(m["path"])
         if engines:
             m["engine_models"] = engines
