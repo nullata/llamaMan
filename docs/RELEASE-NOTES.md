@@ -1,3 +1,19 @@
+## [2.6.1.5] - 2026-12-25
+
+### Changed
+- **Whole-repo downloads are checked before they start.** A repo that can't be listed is refused with "Could not list files in <repo>", and one that won't fit on the disk with "not enough free space … need X GB, Y GB free". Files already on disk count only for the part still to fetch. #217
+- **A whole-repo download fetches one commit.** It's pinned to the commit the repo was at when it started, so Resume, Retry and an app restart fetch the same files even if the repo changes meanwhile. #217
+- **A whole-repo download that fails for good deletes its files.** With automatic retry off (the default), or once its retries are used up, it deletes what it fetched and any folders it left empty. Files it didn't write, and files another download owns, stay. Retry starts over. #217
+- **A finished whole-repo download leaves a note.** `.llamaman-download.json` in its folder lists the repo, the commit, its files and when it finished. #217
+- **Restoring a model folder goes through the same checks.** #217
+- **Engines can pick which of a repo's files to fetch.** The download API takes an optional engine for whole-repo downloads, and the download keeps to that engine's files through resume, retry and restarts. llama.cpp and Strata fetch every file, so nothing changes yet. #217
+
+### Notes
+- No migration. Saved downloads gain two optional fields; older versions ignore them.
+- Single-file downloads are unchanged.
+- In a cluster, a download follows the version of the node it runs on.
+
+
 ## [2.6.1.4] - 2026-12-25
 
 ### Changed
