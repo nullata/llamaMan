@@ -15,6 +15,9 @@ local_dir = os.environ.get("HF_LOCAL_DIR", "")
 filename = os.environ.get("HF_FILENAME", "").strip()
 # More repo paths fetched by the same download (an engine's files beside the model).
 extra_files = [f.strip().lstrip("/") for f in os.environ.get("HF_EXTRA_FILES", "").splitlines() if f.strip()]
+# The repo files a whole-repo download fetches, when its engine picked them
+# (api/downloads.py, #206). Empty fetches every file.
+only_files = [f.strip() for f in os.environ.get("HF_ONLY_FILES", "").splitlines() if f.strip()]
 # Files a repo holds split byte-wise (`split -b`: <file>.part-aa, .part-ab, ...):
 # {joined file: [its parts in order]}, all of them repo paths in this download.
 # Each part is appended to <file>.joining as it completes and then deleted, so
@@ -457,6 +460,12 @@ def main():
             targets = [by_path0[p] for p in joins[filename]]
         else:
             targets = resolve_filename(filename, all_files) if filename else all_files
+            if not filename and only_files:
+                by_name = {f["name"]: f for f in all_files}
+                absent = [n for n in only_files if n not in by_name]
+                if absent:
+                    raise RuntimeError(f"{repo_id} has no {', '.join(absent)}")
+                targets = [by_name[n] for n in only_files]
             for name in (missing_shards(targets, all_files) if filename else ()):
                 print(f"Warning: {name} is not in {repo_id}; the model needs it beside it "
                       "or passed with --ple", flush=True)
