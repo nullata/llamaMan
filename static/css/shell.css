@@ -1536,6 +1536,7 @@ a.btn {
 }
 
 .log-clear-all {
+  margin-left: auto;
   border: 0;
   background: none;
   color: var(--text-subtle);
