@@ -172,6 +172,47 @@ def _rank(instances_list: list[dict], model_path: str) -> int:
     return 2 if limit <= 0 or used < limit else 3
 
 
+def _engines_for(m: dict) -> set[str] | None:
+    """The engines that can run a library entry when only some can (#206): the
+    one engine a file is for (a .strata file), or the engines that claim a
+    folder. None when every node can (a GGUF runs on llama.cpp) or when no
+    engine claims the folder."""
+    if m.get("engine_only"):
+        return {m["engine_only"]}
+    if m.get("type") == "hf" and m.get("engine_models"):
+        return set(m["engine_models"])
+    return None
+
+
+def _peer_has_engine(node: dict, names: set[str]) -> bool:
+    """Whether a peer has one of these engines, as its heartbeat says. A peer
+    that doesn't say counts as having it, as before."""
+    listed = ((((node.get("snapshot") or {}).get("system") or {}).get("engines") or {})
+              .get("engines"))
+    if not isinstance(listed, list):
+        return True
+    return any(isinstance(e, dict) and e.get("name") in names and e.get("available") for e in listed)
+
+
+def _has_engine_here(names: set[str]) -> bool:
+    from core.engines import ENGINES
+    from core.gpu import get_vendor
+    vendor = get_vendor()
+    return any(ENGINES[n].availability(vendor)[0] for n in names if n in ENGINES)
+
+
+def _able_hosts(local: dict | None, peers: list[tuple[dict, dict]]):
+    """This node's entry and the peers, without the nodes that lack the engine
+    a model needs. When none has it, all of them, as before: the node then
+    says why it can't run it."""
+    names = _engines_for(local) if local else None
+    able_local = local if not names or _has_engine_here(names) else None
+    able_peers = [(n, m) for n, m in peers if not (names := _engines_for(m)) or _peer_has_engine(n, names)]
+    if able_local or able_peers:
+        return able_local, able_peers
+    return local, peers
+
+
 def _hosts(name: str, local: dict | None, peers: list[tuple[dict, dict]]) -> list:
     """Hosts in the order to try: running first, then asleep, then with a free
     slot, then the rest. This node first on a tie."""
@@ -230,6 +271,8 @@ def route_model_request(model_name: str, body: dict, groups: bool = True):
     - A model only other nodes have goes to them with "Advertise remote node
       models" on. With it off, it's refused rather than served by a local file
       that merely contains the name.
+    - A model only some engines run (a .strata file, a folder vLLM claims)
+      goes only to nodes that have one of them, this node included (#206).
     `groups=False` (/api/show, not inference) leaves group dispatch out."""
     from api.cluster import _request_hops, dispatch_inference, peer_is_routable
     if not cl.is_cluster_enabled() or not isinstance(body, dict):
@@ -266,7 +309,7 @@ def route_model_request(model_name: str, body: dict, groups: bool = True):
         return base, _error(404, f"model '{base}' is on node {names}; turn on "
                                  f"'Advertise remote node models' to use it from this node")
 
-    for host in _hosts(base, local, peers):
+    for host in _hosts(base, *_able_hosts(local, peers)):
         if host == "self":
             return base, None
         resp = _forward(host, body)

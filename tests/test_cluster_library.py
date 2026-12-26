@@ -26,6 +26,7 @@ os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 import api.cluster as ca
 import api.cluster_library as lib
 import api.llamaman as llamaman
+from core.engines.base import Engine
 from core.state import instances, instances_lock
 
 SELF = ca.cl.get_node_id()
@@ -345,6 +346,96 @@ class UntaggedRoutingTests(_Case):
         self.nodes = [_peer("b", [_model("/models/only-b.gguf")])]
         with patch("core.cluster.is_cluster_enabled", lambda: False):
             self.assertEqual(self.route("only-b@b")[:2], ("only-b@b", None))
+
+
+class _Folders(Engine):
+    """A third engine, made up here: it runs model folders."""
+    name = "folders"
+    label = "Folders"
+
+    def __init__(self, ok):
+        self.ok = ok
+
+    def availability(self, vendor):
+        return self.ok, "" if self.ok else "Folders is off here"
+
+
+def _folder(path):
+    return _model(path, type="hf", quant="", engine_models={"folders": path}, engine_only="folders")
+
+
+def _with_engines(node, **available):
+    """The engines a peer says it has (its heartbeat's /api/engines)."""
+    node["snapshot"]["system"]["engines"] = {
+        "vendor": "cuda", "engines": [{"name": n, "available": a} for n, a in available.items()]}
+    return node
+
+
+class EngineRoutingTests(_Case):
+    """#206 step 6: a model that only some engines run goes only to nodes that
+    have one of them, this node included. If none has, it's tried as before
+    and the node's own error says why. A GGUF (llama.cpp runs it) and a node
+    that doesn't say which engines it has route as before."""
+
+    def setUp(self):
+        super().setUp()
+        for target, value in (("core.gpu.get_vendor", lambda: "cuda"),):
+            p = patch(target, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def engine_here(self, ok):
+        p = patch.dict("core.engines.ENGINES", {"folders": _Folders(ok)})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_it_skips_a_node_without_the_engine(self):
+        self.engine_here(True)
+        self.nodes = [_with_engines(_peer("b", [_folder("/models/fold")]), llamacpp=True, folders=False),
+                      _with_engines(_peer("c", [_folder("/models/fold")]), llamacpp=True, folders=True)]
+        self.route("fold")
+        self.assertEqual([f["node"] for f in self.forwards], ["c"])
+
+    def test_this_node_without_the_engine_sends_it_to_one_that_has_it(self):
+        self.engine_here(False)
+        self.library = [_folder("/models/fold")]
+        self.nodes = [_with_engines(_peer("b", [_folder("/models/fold")]), folders=True)]
+        _, resp, _ = self.route("fold")
+        self.assertIsNotNone(resp, "served here, where its engine is off")
+        self.assertEqual((resp.status_code, self.forwards[0]["node"]), (200, "b"))
+
+    def test_this_node_with_the_engine_serves_it(self):
+        self.engine_here(True)
+        self.library = [_folder("/models/fold")]
+        self.nodes = [_with_engines(_peer("b", [_folder("/models/fold")]), folders=True)]
+        self.assertEqual(self.route("fold")[:2], ("fold", None))
+
+    def test_a_strata_file_goes_to_a_node_with_strata(self):
+        strata = _model("/models/m.strata", type="strata", engine_only="strata")
+        self.nodes = [_with_engines(_peer("b", [strata]), llamacpp=True, strata=False),
+                      _with_engines(_peer("c", [dict(strata)]), llamacpp=True, strata=True)]
+        self.route("m")
+        self.assertEqual([f["node"] for f in self.forwards], ["c"])
+
+    def test_a_gguf_goes_as_before_whatever_engines_a_node_has(self):
+        self.nodes = [_with_engines(_peer("b", [_model("/models/g.gguf")]), llamacpp=True, strata=False),
+                      _with_engines(_peer("c", [_model("/models/g.gguf")]), llamacpp=True, strata=True)]
+        self.route("g")
+        self.assertEqual([f["node"] for f in self.forwards], ["b"])
+
+    def test_a_node_that_doesnt_say_its_engines_is_tried_as_before(self):
+        self.engine_here(True)
+        self.nodes = [_peer("b", [_folder("/models/fold")]),
+                      _with_engines(_peer("c", [_folder("/models/fold")]), folders=True)]
+        self.route("fold")
+        self.assertEqual([f["node"] for f in self.forwards], ["b"])
+
+    def test_with_no_node_that_has_the_engine_it_goes_as_before(self):
+        self.engine_here(False)
+        self.nodes = [_with_engines(_peer("b", [_folder("/models/fold")]), folders=False),
+                      _with_engines(_peer("c", [_folder("/models/fold")]), folders=False)]
+        self.route("fold")
+        self.assertEqual([f["node"] for f in self.forwards], ["b"])
 
 
 class SurfaceTests(_Case):
