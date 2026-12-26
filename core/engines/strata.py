@@ -1801,6 +1801,14 @@ class StrataEngine(Engine):
             return False, "Strata is turned off on this node (Settings -> Node & limits, or STRATA_ENABLED)"
         if vendor in ("cuda", "rocm"):
             return True, ""
+        # Intel Arc is refused on purpose (#222). Strata has an Intel build
+        # (ghcr.io/niko1221/strata:latest-sycl), but its container doesn't
+        # download or prepare models: the pack and MTP layer must be made
+        # beforehand by Strata's Intel installer, outside the container
+        # (Strata docs/DOCKER.md#intel-arc). This engine relies on the
+        # container preparing each model itself, as it does on NVIDIA and AMD.
+        # Strata also calls Intel Arc experimental. Revisit when its Intel
+        # container prepares models like the other two.
         # Vulkan mode attaches /dev/dri only (no /dev/kfd), which the HIP engine can't use.
         found = {"intel": "an Intel GPU",
                  "vulkan": "a Vulkan GPU (set GPU_TYPE=rocm on an AMD node)"}.get(vendor or "", "no GPU")
