@@ -1,3 +1,12 @@
+## [2.6.1.8] - 2026-12-26
+
+### Changed
+- **"Clear all logs" is now one click on the logging page.** The button moved from under the conversation list to the right end of the filters row, after the model and date filters. Reaching it no longer means scrolling past up to 200 rows. Its label dropped the word "recorded". Same confirmation, same effect. #225
+
+### Notes
+- No storage-format or migration changes.
+
+
 ## [2.6.1.7] - 2026-12-26
 
 ### Changed
