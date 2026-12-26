@@ -1,3 +1,13 @@
+## [2.6.1.7] - 2026-12-26
+
+### Changed
+- **A model only some engines run is sent only to nodes that have one.** In a cluster, a `.strata` model now skips nodes where Strata is off or can't run, instead of being sent there and failing. A model folder that only one engine claims will do the same once vLLM or Speaches are added. GGUF models route as before. When no node has the engine, the request is tried as before, so the node's own error says why. #223
+
+### Notes
+- No storage-format or migration changes.
+- Nodes already tell their peers which engines they have, so a cluster with mixed versions works. Older nodes route as before.
+
+
 ## [2.6.1.6] - 2026-12-26
 
 ### Changed
