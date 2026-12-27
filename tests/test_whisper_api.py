@@ -10,6 +10,7 @@ log. A fake whisper-server answers with responses recorded from the real one
 kept out of the Ollama API, and refused by the text routes.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -279,7 +280,8 @@ class LogTests(_Audio):
         self.post(fields={"language": "en"})
         (h,) = self.handles
         self.assertEqual(h.endpoint, "openai_transcription")
-        self.assertEqual(h.body["file"], {"name": "jfk.wav", "size": len(AUDIO)})
+        self.assertEqual(h.body["file"], {"name": "jfk.wav", "size": len(AUDIO),
+                                          "sha256": hashlib.sha256(AUDIO).hexdigest()})
         self.assertEqual(h.body["language"], "en")
         self.assertEqual(h.response["text"], TRANSCRIPT)
 
@@ -297,6 +299,31 @@ class LogTests(_Audio):
     def test_a_translation_is_logged_as_one(self):
         self.post("/v1/audio/translations")
         self.assertEqual(self.handles[0].endpoint, "openai_translation")
+
+    def test_each_recording_is_its_own_conversation(self):
+        from core.request_log import conversation_id
+        self.post(audio=AUDIO)
+        self.post(audio=AUDIO + b"more")
+        self.post(audio=AUDIO, filename="again.wav")
+        first, other, again = (conversation_id(h.body) for h in self.handles)
+        self.assertNotEqual(first, other)
+        self.assertEqual(first, again, "the same audio sent again is the same conversation")
+
+    def test_an_audio_conversation_is_titled_by_its_file(self):
+        from storage.json_backend import JsonBackend
+        from storage.mariadb_backend import MariaDBBackend
+        self.post()
+        request_body = json.dumps(self.handles[0].body)
+        self.assertEqual(MariaDBBackend._extract_title(request_body), "jfk.wav")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        backend = JsonBackend(*(os.path.join(tmp, n) for n in ("s", "p", "u", "set", "k")),
+                              recordings_dir=os.path.join(tmp, "rec"))
+        backend.append_request_log({"conversation_id": "c" * 32, "created_at": "2026-12-27T00:00:00Z",
+                                    "request_body": request_body, "endpoint": "openai_transcription"},
+                                   "per_request")
+        (conv,) = backend.list_conversations()
+        self.assertEqual(conv["title"], "jfk.wav")
 
 
 class KindTests(_Audio):
