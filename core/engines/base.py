@@ -152,6 +152,11 @@ class Engine:
     def image(self, config: dict) -> str:
         return (config.get("image") or "").strip() or self.default_image()
 
+    def node_images(self) -> list[str]:
+        """The images this node's launches of the engine can use, the default
+        first (Docker Images offers them before any is pulled)."""
+        return [self.default_image()]
+
     def image_support(self) -> tuple[bool, str]:
         """(does the Docker Images tab list and pull this engine's images on
         this node, the reason when it doesn't)."""

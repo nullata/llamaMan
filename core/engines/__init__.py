@@ -14,12 +14,14 @@ import os
 from core.engines.base import Engine
 from core.engines.llamacpp import LlamaCppEngine
 from core.engines.strata import StrataEngine
+from core.engines.whisper import WhisperEngine
 
 DEFAULT_ENGINE = "llamacpp"
 
 ENGINES: dict[str, Engine] = {
     LlamaCppEngine.name: LlamaCppEngine(),
     StrataEngine.name: StrataEngine(),
+    WhisperEngine.name: WhisperEngine(),
 }
 
 

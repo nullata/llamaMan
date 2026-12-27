@@ -259,7 +259,8 @@ def _engine_images(di: dict) -> list[dict]:
     """The images of every engine besides the default one that offers them on
     this node (Engine.image_support): the ones pulled for it (`pulled`, never
     touched by the default engine's auto-update), the one its launches use by
-    default, and whatever the engine adds of its own (_ENGINE_IMAGE_EXTRAS)."""
+    default, the ones this node can use (`images`), and whatever the engine
+    adds of its own (_ENGINE_IMAGE_EXTRAS)."""
     out = []
     for name, eng in ENGINES.items():
         if name == DEFAULT_ENGINE or not eng.image_support()[0]:
@@ -268,6 +269,7 @@ def _engine_images(di: dict) -> list[dict]:
             "engine": name,
             "label": eng.label,
             "default_image": eng.default_image(),
+            "images": eng.node_images(),
             "pulled": [_image_row(r) for r in di.get("images", []) if _record_engine(r) == name],
         }
         extra = _ENGINE_IMAGE_EXTRAS.get(name)
