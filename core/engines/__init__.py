@@ -37,11 +37,13 @@ def engine_for_path(model_path: str | None) -> str | None:
 
 def engine_name(config: dict | None, model_path: str | None = None) -> str:
     """The engine an instance config (or preset) runs on: the recorded one,
-    else the engine owning the model path's virtual model, else llama.cpp."""
+    else the engine owning the model path's virtual model, else the one engine
+    that reads the file (a whisper.cpp model started by a request with no
+    preset), else llama.cpp."""
     name = ((config or {}).get("engine") or "").strip().lower()
     if name in ENGINES:
         return name
-    return engine_for_path(model_path) or DEFAULT_ENGINE
+    return engine_for_path(model_path) or file_only_engine(model_path) or DEFAULT_ENGINE
 
 
 def unknown_engine_error(config_or_name: dict | str | None) -> str | None:

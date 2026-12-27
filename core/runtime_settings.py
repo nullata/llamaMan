@@ -59,6 +59,8 @@ SPECS: tuple[Spec, ...] = (
          "Strata load timeout, seconds", minimum=1),
     Spec("pdf_max_concurrent", "LLAMAMAN_PDF_MAX_CONCURRENT", "int", 4, "cluster",
          "PDF pages rasterized at once", minimum=1),
+    Spec("audio_upload_max_mb", "LLAMAMAN_AUDIO_UPLOAD_MAX_MB", "int", 25, "cluster",
+         "Largest audio upload", minimum=1),
     Spec("cluster_online_window_s", "CLUSTER_NODE_ONLINE_WINDOW_S", "int", 45, "cluster",
          "Seconds without a heartbeat before a node counts as offline", minimum=5),
     # ---- hardware (per node) ----
@@ -287,6 +289,10 @@ def strata_load_timeout() -> int:
 
 def pdf_max_concurrent() -> int:
     return get("pdf_max_concurrent")
+
+
+def audio_upload_max_mb() -> int:
+    return get("audio_upload_max_mb")
 
 
 def cluster_online_window() -> int:

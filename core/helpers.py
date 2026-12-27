@@ -10,12 +10,13 @@ import subprocess
 import time
 
 
-_MODEL_FILE_EXTENSIONS = (".gguf", ".strata")
+_MODEL_FILE_EXTENSIONS = (".gguf", ".strata", ".bin")
 
 
 def model_name_from_path(path: str) -> str:
     """Derive a lowercase model name from a path: a model file's name
-    without .gguf / .strata, or a folder model's whole name.
+    without .gguf / .strata / .bin (whisper.cpp), or a folder model's whole
+    name.
 
     An engine's virtual model (e.g. /strata/qwen-IQ2_XS) is named by its
     model id instead ("strata/qwen-iq2_xs"): its "stem" alone would read like

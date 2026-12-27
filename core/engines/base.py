@@ -355,6 +355,11 @@ class Engine:
         instance, beyond the llamaman-wide filename rules."""
         return []
 
+    def audio_upstream(self, task: str, fields: dict) -> tuple[str, dict]:
+        """Where an audio request ("transcriptions" or "translations") goes on
+        this engine's server, and the form fields it sends besides the file."""
+        return f"/v1/audio/{task}", dict(fields)
+
     def upstream_model_name(self, model_path: str) -> str | None:
         """The `model` a request forwarded to this engine's server must carry,
         or None when the server takes any name (llama-server)."""

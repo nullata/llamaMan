@@ -252,7 +252,26 @@ def _forward(node: dict, body: dict):
     qs = request.query_string.decode()
     if qs:
         path = f"{path}?{qs}"
+    if request.mimetype == "multipart/form-data":
+        data, content_type = _upload_as_sent(body)
+        return _forward_inference(node, path, data, content_type, hops=1)
     return _forward_inference(node, path, json.dumps(body).encode(), "application/json", hops=1)
+
+
+def _upload_as_sent(body: dict) -> tuple[bytes, str]:
+    """A multipart upload (audio) for a peer: byte for byte as the client sent
+    it, unless its model name was changed here (a node tag taken off); then
+    rebuilt with the new name and the same files. The route cached the raw
+    body before reading the form (api/llamaman._audio_body)."""
+    if body.get("model") == request.form.get("model"):
+        return request.get_data(), request.headers.get("Content-Type", "")
+    from urllib3 import encode_multipart_formdata
+    fields = [(k, body.get("model") if k == "model" else v) for k, v in request.form.items(multi=True)]
+    for key, upload in request.files.items(multi=True):
+        upload.stream.seek(0)
+        fields.append((key, (upload.filename or key, upload.read(),
+                             upload.mimetype or "application/octet-stream")))
+    return encode_multipart_formdata(fields)
 
 
 def _node_label(node: dict) -> str:

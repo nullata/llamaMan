@@ -222,6 +222,14 @@ class WhisperEngine(Engine):
             return 0
         return os.path.getsize(model_path)
 
+    def audio_upstream(self, task: str, fields: dict) -> tuple[str, dict]:
+        # One upload path for both: a translation is a transcription with
+        # translate=true, and a transcription never translates.
+        fields = {k: v for k, v in fields.items() if k != "translate"}
+        if task == "translations":
+            fields["translate"] = "true"
+        return INFERENCE_PATH, fields
+
     def web_ui_path(self, config: dict) -> str | None:
         # whisper-server's upload page, which posts to the inference path.
         return "/"
