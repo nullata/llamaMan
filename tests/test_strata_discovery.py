@@ -274,7 +274,7 @@ class EnginesEndpointTests(unittest.TestCase):
         with patch("config.STRATA_ENABLED", True), patch("api.engines.get_vendor", return_value="cuda"):
             snap = cluster_api.build_local_snapshot()
         names = [e["name"] for e in snap["system"]["engines"]["engines"]]
-        self.assertEqual(names, ["llamacpp", "strata"])
+        self.assertEqual(names, ["llamacpp", "strata", "whisper"])
 
 
 if __name__ == "__main__":

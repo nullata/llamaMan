@@ -35,11 +35,11 @@ class EngineImagesTests(unittest.TestCase):
             return app.test_client().get("/api/images").get_json()
 
     def test_hidden_when_disabled(self):
-        self.assertEqual(self._get(False, True)["engine_images"], [])
+        self.assertNotIn("strata", [e["engine"] for e in self._get(False, True)["engine_images"]])
 
     def test_strata_built_image_listed(self):
         data = self._get(True, False)
-        (img,) = data["engine_images"]
+        (img,) = [e for e in data["engine_images"] if e["engine"] == "strata"]
         self.assertEqual(img["name"], "strata:latest")
         self.assertFalse(img["present"])
         self.assertEqual(img["build_command"], "docker build -t strata:latest .")
@@ -52,7 +52,7 @@ class EngineImagesTests(unittest.TestCase):
             {"name": "ghcr.io/someone/strata:latest", "engine": "strata", "last_pulled_at": 5},
         ]})
         self.assertNotIn("ghcr.io/someone/strata:latest", [i["name"] for i in data["images"]])
-        (img,) = data["engine_images"]
+        (img,) = [e for e in data["engine_images"] if e["engine"] == "strata"]
         self.assertEqual([p["name"] for p in img["pulled"]], ["ghcr.io/someone/strata:latest"])
         self.assertEqual(img["pulled"][0]["last_pulled_at"], 5)
 
