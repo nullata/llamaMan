@@ -1,5 +1,7 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
+import os
+
 from flask import Blueprint, jsonify, request
 
 from core.engines import ENGINES, describe_engines
@@ -47,7 +49,9 @@ def api_strata_cleanup():
 
 @bp.route("/api/engines/<engine>/download", methods=["POST"])
 def api_engine_model_download(engine):
-    """Pre-download a virtual model's files with llamaman's downloader.
+    """Pre-download a virtual model's files with llamaman's downloader; for an
+    engine without virtual models, one of its recommended model files
+    (_download_recommended: whisper.cpp's, body {"model": "ggml-base.bin"}).
 
     For Strata: the GGUF shards, from the Hugging Face revision Strata pins,
     into MODELS_DIR/strata/<tag>/ - from where they are bind-mounted into the
@@ -65,6 +69,8 @@ def api_engine_model_download(engine):
     if eng is None:
         return jsonify({"error": f"unknown engine '{engine}'"}), 404
     body = request.get_json(force=True) or {}
+    if not eng.capabilities.get("virtual_models"):
+        return _download_recommended(eng, body)
     model_path = eng.canonical_model_path(str(body.get("model") or ""))
     plan = eng.download_plan(model_path) if model_path else None
     if plan is None:
@@ -93,6 +99,52 @@ def api_engine_model_download(engine):
         dest_path=plan["dest_path"], revision=plan["revision"],
         record_source=False, extra={"engine_model": plan["model_id"]},
         extra_files=plan.get("extra_files") or (), joins=plan.get("joins") or None,
+    )
+    if err:
+        return jsonify({"error": err}), code
+    return jsonify(public_dict(dl)), 201
+
+
+def _download_recommended(eng, body: dict):
+    """One of an engine's recommended model files (whisper.cpp's), as an
+    ordinary download into the folder a download of that file always uses,
+    so the same file fetched from the Downloads tab is the same model."""
+    from api.downloads import (ACTIVE_DOWNLOAD_STATUSES, default_dest_path,
+                               resolve_request_token, start_download)
+    from core.helpers import public_dict
+    from core.state import downloads, downloads_lock
+
+    name = str(body.get("model") or "").strip()
+    rec = next((m for m in eng.recommended_models() if m["id"] == name), None)
+    if rec is None:
+        return jsonify({"error": f"'{name}' is not a recommended {eng.label} model"}), 400
+    ok, reason = eng.availability(get_vendor())
+    if not ok:
+        return jsonify({"error": reason}), 400
+
+    dest = default_dest_path(rec["repo_id"], rec["filename"])
+    # The downloader writes to the file's own name, so a file left by a
+    # download that failed or is paused is not a finished model.
+    with downloads_lock:
+        unfinished = next((d for d in downloads.values()
+                           if d.get("dest_path") == dest and d.get("filename") == rec["filename"]
+                           and d.get("status") in (*ACTIVE_DOWNLOAD_STATUSES, "failed")), None)
+    if unfinished:
+        return jsonify({
+            "error": f"{rec['id']} already has a {unfinished['status']} download; "
+                     "resume, retry or cancel it in the Downloads tab",
+            "download_id": unfinished.get("id"),
+        }), 409
+    if os.path.exists(os.path.join(dest, rec["filename"])):
+        return jsonify({"error": f"{rec['id']} is already downloaded"}), 409
+
+    token, token_id, err = resolve_request_token(body)
+    if err:
+        return jsonify({"error": err}), 400
+    dl, err, code = start_download(
+        rec["repo_id"], rec["filename"], token, token_id,
+        float(body.get("speed_limit_mbps", 0) or 0),
+        extra={"engine_model": rec["id"]},
     )
     if err:
         return jsonify({"error": err}), code

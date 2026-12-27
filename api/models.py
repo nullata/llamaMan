@@ -187,8 +187,8 @@ def _prune_side_caches() -> None:
 #
 # api/llamaman's _library() feeds every inference request's model lookup
 # (_find_model_by_name, local_has_model, /api/tags, /v1/models, /api/show,
-# /api/ps). discover_models walks the whole MODELS_DIR three times (config.json
-# / *.gguf / *.strata) plus a full stat walk per HF folder - a syscall storm
+# /api/ps). discover_models walks the whole MODELS_DIR several times (config.json
+# / *.gguf / *.strata / engines' model files) plus a full stat walk per HF folder - a syscall storm
 # per chat request on a big library. The result is cached briefly and
 # invalidated explicitly whenever the app itself changes MODELS_DIR.
 #
@@ -480,6 +480,30 @@ def discover_models(models_dir: str) -> list[dict]:
             "size_display": format_size(size),
             "engine_only": engine,
         })
+
+    # Other engines' model files (whisper.cpp's ggml .bin files): listed only
+    # when the one engine that reads them claims the file, so other files with
+    # the same suffix stay out.
+    from core.engines import ENGINES, model_file_types
+    for pattern, file_type in model_file_types().items():
+        for model_file in base.rglob(pattern):
+            engine = file_only_engine(str(model_file))
+            if not engine or not model_file.is_file():
+                continue
+            size = model_file.stat().st_size
+            entry = {
+                "name": model_file.stem,
+                "path": str(model_file),
+                "type": file_type,
+                "quant": detect_quant(model_file.stem),
+                "size_bytes": size,
+                "size_display": format_size(size),
+                "engine_only": engine,
+            }
+            kind = ENGINES[engine].file_kind(str(model_file))
+            if kind:
+                entry["kind"] = kind
+            found.append(entry)
 
     seen = set()
     unique = []

@@ -264,6 +264,22 @@ class Engine:
         downloaded Strata shard), or None."""
         return None
 
+    # Model files besides GGUFs this engine may claim, {glob: library type}
+    # (whisper.cpp: {"*.bin": "ggml"}). The library lists such a file only
+    # when file_model_id claims it.
+    model_files: dict = {}
+
+    def file_kind(self, path: str) -> str | None:
+        """What a model file this engine claims holds, one of
+        core.engines.FOLDER_KINDS, or None for text."""
+        return None
+
+    def recommended_models(self) -> list[dict]:
+        """Single model files the engine suggests, each {"id", "label",
+        "repo_id", "filename", "size_bytes"}; /api/engines/<engine>/download
+        fetches one by id. Engines with virtual models list theirs there."""
+        return []
+
     def is_companion_file(self, path: str) -> bool:
         """A file that comes with one of this engine's models but is not a
         model of its own (kept out of the library)."""

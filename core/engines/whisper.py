@@ -21,6 +21,7 @@ load leaves /health broken, and a file that isn't a model kills the server.
 """
 
 import os
+import struct
 
 from core.engines.base import Engine
 
@@ -43,6 +44,43 @@ LANGUAGES = frozenset((
     "sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb "
     "my bo tl mg as tt haw ln ha ba jw su yue"
 ).split())
+
+
+# Recommended models: whisper.cpp's own ggml files, multilingual, each also
+# quantized (sizes as published).
+RECOMMENDED_REPO = "ggerganov/whisper.cpp"
+RECOMMENDED = (
+    ("tiny", 77691713), ("tiny-q5_1", 32152673), ("tiny-q8_0", 43537433),
+    ("base", 147951465), ("base-q5_1", 59707625), ("base-q8_0", 81768585),
+    ("small", 487601967), ("small-q5_1", 190085487), ("small-q8_0", 264464607),
+    ("medium", 1533763059), ("medium-q5_0", 539212467), ("medium-q8_0", 823369779),
+    ("large-v3-turbo", 1624555275), ("large-v3-turbo-q5_0", 574041195),
+    ("large-v3-turbo-q8_0", 874188075),
+)
+
+# A whisper model file starts with the "ggml" magic and whisper's settings:
+# n_vocab, n_audio_ctx, n_audio_state, n_audio_head, n_audio_layer,
+# n_text_ctx, n_text_state, n_text_head, n_text_layer, n_mels, ftype.
+# Every whisper model has an audio context of 1500 and a text context of 448;
+# large-v3 and turbo have 128 mel bands, the others 80. Other .bin files
+# (PyTorch weights, pre-GGUF llama.cpp models with the same magic) don't.
+_GGML_MAGIC = 0x67676D6C
+_HEADER = struct.Struct("<I11i")
+
+
+def is_whisper_model(path: str) -> bool:
+    """Whether the file at `path` is a whisper.cpp model, by its header."""
+    if not path or not path.lower().endswith(".bin"):
+        return False
+    try:
+        with open(path, "rb") as f:
+            head = f.read(_HEADER.size)
+    except OSError:
+        return False
+    if len(head) < _HEADER.size:
+        return False
+    magic, _vocab, audio_ctx, _a, _b, _c, text_ctx, _d, _e, _f, n_mels, _ftype = _HEADER.unpack(head)
+    return magic == _GGML_MAGIC and audio_ctx == 1500 and text_ctx == 448 and n_mels in (80, 128)
 
 
 def node_cores() -> int:
@@ -159,6 +197,24 @@ class WhisperEngine(Engine):
         return "none" if self._on_cpu(config, vendor) else "vendor"
 
     # ----------------------------------------------------------------- models
+    # Its model files are listed in the library as "ggml" (when the header
+    # says they are whisper models).
+    model_files = {"*.bin": "ggml"}
+
+    def file_model_id(self, path: str) -> str | None:
+        return path if is_whisper_model(path) else None
+
+    def file_kind(self, path: str) -> str | None:
+        return "speech-to-text" if is_whisper_model(path) else None
+
+    def recommended_models(self) -> list[dict]:
+        return [{"id": f"ggml-{name}.bin", "label": name.replace("-q", " q"),
+                 "repo_id": RECOMMENDED_REPO, "filename": f"ggml-{name}.bin", "size_bytes": size}
+                for name, size in RECOMMENDED]
+
+    def static_description(self) -> dict:
+        return {**super().static_description(), "recommended": self.recommended_models()}
+
     def model_memory(self, model_path: str, config: dict) -> int | None:
         if not model_path or not os.path.isfile(model_path):
             return None
