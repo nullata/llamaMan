@@ -90,8 +90,12 @@ def conversation_id(body: dict | None) -> str:
     Hashes system prompt + first user message. A conversation's Nth request
     replays turns 1..N-1, but those two fields don't change, so every turn
     hashes to the same id. Works for both OpenAI-style messages[] and Ollama's
-    /api/generate (prompt + optional system).
+    /api/generate (prompt + optional system). An audio upload has neither: it
+    is grouped by the audio's own hash, so each recording is one conversation.
     """
+    upload = body.get("file") if isinstance(body, dict) else None
+    if isinstance(upload, dict) and upload.get("sha256"):
+        return hashlib.sha256(f"file\x00{upload['sha256']}".encode("utf-8")).hexdigest()[:32]
     system = ""
     first_user = ""
     msgs = body.get("messages") if isinstance(body, dict) else None

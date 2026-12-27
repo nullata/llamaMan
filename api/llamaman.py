@@ -1,6 +1,7 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
 import base64
+import hashlib
 import json
 import os
 import threading
@@ -2394,10 +2395,13 @@ def _audio_body(route: _Route):
     too_big = route.error(f"the upload is larger than {limit_mb} MB, the audio upload limit", 413)
     if request.content_length is not None and request.content_length > limit:
         return None, too_big
-    # Also stops an upload sent without a length once it passes the limit.
-    request.max_content_length = limit
+    # An upload sent without a length (chunked) is read up to one byte past
+    # the limit: Werkzeug stops there without an error, so a longer read is
+    # the sign it was too big.
+    request.max_content_length = limit + 1
     try:
-        request.get_data(cache=True)
+        if len(request.get_data(cache=True)) > limit:
+            return None, too_big
         form, files = request.form, request.files
     except RequestEntityTooLarge:
         return None, too_big
@@ -2410,7 +2414,7 @@ def _audio_body(route: _Route):
     audio = upload.read()
     name = upload.filename or "audio"
     body = form.to_dict()
-    body["file"] = {"name": name, "size": len(audio)}
+    body["file"] = {"name": name, "size": len(audio), "sha256": hashlib.sha256(audio).hexdigest()}
     body["_audio"] = (name, audio, upload.mimetype or "application/octet-stream")
     return body, None
 

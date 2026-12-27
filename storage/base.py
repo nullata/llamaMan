@@ -1,7 +1,33 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
+import json
 from abc import ABC, abstractmethod
 from copy import deepcopy
+
+
+def request_title(request_body: str | None) -> str:
+    """A logged conversation's title, from its first request: the first user
+    message, else the prompt, else the uploaded file's name (audio)."""
+    try:
+        req = json.loads(request_body or "{}")
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return ""
+    if not isinstance(req, dict):
+        return ""
+    msgs = req.get("messages") or []
+    if isinstance(msgs, list):
+        for m in msgs:
+            if isinstance(m, dict) and m.get("role") == "user":
+                c = m.get("content", "")
+                if isinstance(c, str) and c:
+                    return c[:120]
+    prompt = req.get("prompt")
+    if isinstance(prompt, str) and prompt:
+        return prompt[:120]
+    upload = req.get("file")
+    if isinstance(upload, dict) and isinstance(upload.get("name"), str):
+        return upload["name"][:120]
+    return ""
 
 
 class KBNotSupportedError(RuntimeError):
