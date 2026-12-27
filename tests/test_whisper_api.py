@@ -224,6 +224,29 @@ class TranscriptionTests(_Audio):
         self.ensure.assert_not_called()
         self.assertEqual(self.whisper.requests, [])
 
+    def post_chunked(self, audio):
+        """An upload sent with no length (chunked), as a WSGI server that
+        reads chunked bodies passes it on."""
+        body, ctype = _multipart({"model": "ggml-base"}, audio)
+        return self.app.test_client().post(
+            "/v1/audio/transcriptions", data=body, content_type=ctype,
+            headers={"Transfer-Encoding": "chunked"},
+            environ_overrides={"wsgi.input_terminated": True})
+
+    def test_an_upload_with_no_length_over_the_limit_is_refused(self):
+        with patch("core.runtime_settings.audio_upload_max_mb", return_value=1):
+            r = self.post_chunked(b"\0" * (1024 * 1024 + 1))
+        self.assertEqual(r.status_code, 413, r.get_data(as_text=True))
+        self.assertIn("1 MB", self.error_message(r))
+        self.ensure.assert_not_called()
+        self.assertEqual(self.whisper.requests, [])
+
+    def test_an_upload_with_no_length_under_the_limit_is_transcribed(self):
+        with patch("core.runtime_settings.audio_upload_max_mb", return_value=1):
+            r = self.post_chunked(AUDIO)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(self.upstream()["file"], ("jfk.wav", AUDIO))
+
     def test_the_default_limit_is_25_mb(self):
         from core import runtime_settings as rs
         self.assertEqual(rs.audio_upload_max_mb(), 25)
