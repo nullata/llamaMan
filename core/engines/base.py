@@ -113,6 +113,11 @@ class Engine:
         for the usual low, medium and high (core/thinking.py)."""
         return None
 
+    def reads_field(self, key: str) -> bool:
+        """Whether a launch / preset body's `key` means anything to this
+        engine (an engine without a field list reads them all)."""
+        return self.launch_fields is None or key in self.launch_fields
+
     def reject_unsupported_fields(self, body: dict) -> str | None:
         """An error naming the llama.cpp-only fields a body sets that this
         engine would ignore, or None."""

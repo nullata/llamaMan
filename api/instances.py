@@ -1806,9 +1806,14 @@ def api_instances_create():
     if not model_path:
         return jsonify({"error": "model_path is required"}), 400
 
-    ctx_size, ctx_err = _parse_required_positive_int(body, "ctx_size")
-    if ctx_err:
-        return jsonify({"error": ctx_err}), 400
+    # A context size only for an engine that has one (not whisper.cpp).
+    launch_engine = get_engine(body, model_path)
+    if launch_engine.reads_field("ctx_size"):
+        ctx_size, ctx_err = _parse_required_positive_int(body, "ctx_size")
+        if ctx_err:
+            return jsonify({"error": ctx_err}), 400
+    else:
+        ctx_size = launch_engine.default_ctx_size
     proxy_sampling_config, proxy_sampling_err = parse_proxy_sampling_config(body)
     if proxy_sampling_err:
         return jsonify({"error": proxy_sampling_err}), 400
