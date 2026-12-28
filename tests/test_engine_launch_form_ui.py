@@ -105,7 +105,7 @@ class SharedScriptTests(unittest.TestCase):
     def test_shared_scripts_name_no_engine(self):
         for name in SHARED_SCRIPTS:
             code = _code(_read(os.path.join(JS_DIR, name)))
-            for m in re.finditer(r"strata|llamacpp", code, re.I):
+            for m in re.finditer(r"strata|llamacpp|whisper", code, re.I):
                 line = code[:m.start()].count("\n") + 1
                 self.fail(f"{name}:{line} names an engine: {code.splitlines()[line - 1].strip()}")
 

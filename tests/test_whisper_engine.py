@@ -85,6 +85,14 @@ class DescriptionTests(unittest.TestCase):
         for field in ("ctx_size", "n_gpu_layers", "threads", "flash_attn", "spec_enabled"):
             self.assertNotIn(field, d["launch_fields"])
 
+    def test_the_page_gets_its_languages_and_its_cpu_image(self):
+        from core.engines.whisper import LANGUAGES
+        _whisper()
+        (d,) = [e for e in page_engines() if e["name"] == "whisper"]
+        self.assertEqual(set(d.get("languages") or ()), set(LANGUAGES))
+        self.assertEqual(len(d["languages"]), len(LANGUAGES))
+        self.assertEqual(d.get("cpu_image"), f"{REPO}:main")
+
     def test_it_runs_one_request_at_a_time(self):
         caps = _whisper().capabilities
         self.assertEqual(caps["max_concurrency"], 1)
@@ -150,8 +158,19 @@ class DockerImagesTests(unittest.TestCase):
         (w,) = found
         self.assertEqual(w["label"], "whisper.cpp")
         self.assertEqual(w["default_image"], f"{REPO}:main-cuda")
-        self.assertEqual(w["images"], [f"{REPO}:main-cuda", f"{REPO}:main"])
+        self.assertEqual([i["name"] for i in w["images"]], [f"{REPO}:main-cuda", f"{REPO}:main"])
         self.assertEqual([p["name"] for p in w["pulled"]], [f"{REPO}:main"])
+
+    def test_the_images_this_node_can_use_say_whether_they_are_here(self):
+        # Pulled outside llamaMan or not at all, they are still listed.
+        local = {f"{REPO}:main": {"present": True, "size_mb": 310}}
+        with patch("api.images._get_image_local_info", side_effect=lambda n: local.get(n, {"present": False})):
+            data = self.client.get("/api/images").get_json()
+        (w,) = [e for e in data["engine_images"] if e["engine"] == "whisper"]
+        self.assertEqual([(i["name"], i["present"]) for i in w["images"]],
+                         [(f"{REPO}:main-cuda", False), (f"{REPO}:main", True)])
+        self.assertEqual(w["images"][1]["size_mb"], 310)
+        self.assertEqual(w["images"][1]["last_pulled_at"], 5, "the pulled record's details are kept")
 
     def test_pulling_a_whisper_image_records_it_for_whisper(self):
         with patch("api.images._trigger_pull", return_value=True) as pull:

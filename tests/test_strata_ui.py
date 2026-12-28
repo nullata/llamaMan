@@ -115,7 +115,9 @@ class LaunchFormMarkupTests(unittest.TestCase):
             cls.html = f.read()
 
     def _group_tag(self, field_id):
-        m = re.search(r'<div class="form-group"(?: id="[^"]+")?( data-engine-only="\w+"(?: hidden)?)?>\s*'
+        # data-reads (shown for engines reading a field) is no engine tag.
+        m = re.search(r'<div class="form-group"(?: id="[^"]+")?(?: data-reads="[^"]*")?'
+                      r'( data-engine-only="\w+"(?: hidden)?)?>\s*'
                       r'<span class="label-row">\s*<label for="' + re.escape(field_id) + '">', self.html)
         self.assertIsNotNone(m, field_id)
         return m.group(1)
@@ -183,7 +185,8 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertIn('<span class="text-meta" data-engine-only="llamacpp">Two-tier defense', self.html)
 
     def test_image_pdf_section_shared_mmproj_parts_llamacpp_only(self):
-        sec = re.search(r'<div class="form-group full launch-settings-section" id="image-pdf-section">', self.html)
+        sec = re.search(r'<div class="form-group full launch-settings-section" id="image-pdf-section"'
+                        r'(?: data-reads="[^"]*")?>', self.html)
         self.assertIsNotNone(sec)                                   # not engine-gated
         self.assertRegex(self.html, r'<label class="toggle-switch" for="f-mmproj-enabled" data-engine-only="llamacpp"')
         self.assertEqual(self._group_tag("f-mmproj-path"), ' data-engine-only="llamacpp"')

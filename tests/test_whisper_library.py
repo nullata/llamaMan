@@ -26,7 +26,8 @@ os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 import api.engines as engines_api
 from api.models import discover_models
-from core.engines import file_engine_models, file_only_engine, page_engines, parse_engine, validate_launch
+from core.engines import (describe_engines, file_engine_models, file_only_engine, page_engines,
+                          parse_engine, validate_launch)
 
 MAGIC = 0x67676D6C
 # n_vocab, n_audio_ctx, n_audio_state, n_audio_head, n_audio_layer,
@@ -172,6 +173,59 @@ class RecommendedTests(unittest.TestCase):
 
     def test_they_are_all_multilingual(self):
         self.assertFalse([m["id"] for m in self._recommended() or [] if ".en" in m["id"]])
+
+
+class RecommendedStateTests(unittest.TestCase):
+    """On a node, each recommended model says whether it is downloaded or
+    being downloaded (the launch form's models list)."""
+
+    def setUp(self):
+        self.models = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.models, True)
+        for p in (patch("api.downloads.MODELS_DIR", self.models),
+                  patch.dict("core.state.downloads", {}, clear=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.path = os.path.join(self.models, "ggml-base--ggerganov--whisper.cpp", "ggml-base.bin")
+
+    def _state(self, model_id):
+        (d,) = [e for e in describe_engines(None) if e["name"] == "whisper"]
+        (m,) = [m for m in d["recommended"] if m["id"] == model_id]
+        return m
+
+    def _download(self, status, started_at=1):
+        from core.state import downloads
+        downloads[f"dl-{started_at}"] = {"id": f"dl-{started_at}", "status": status, "started_at": started_at,
+                                         "engine_model": "ggml-base.bin", "repo_id": REPO,
+                                         "filename": "ggml-base.bin", "dest_path": os.path.dirname(self.path)}
+
+    def test_a_model_not_downloaded(self):
+        m = self._state("ggml-base.bin")
+        self.assertIs(m.get("downloaded"), False)
+        self.assertIsNone(m.get("download"))
+
+    def test_a_downloaded_model(self):
+        _ggml(self.path, BASE)
+        self.assertIs(self._state("ggml-base.bin").get("downloaded"), True)
+        self.assertIs(self._state("ggml-tiny.bin").get("downloaded"), False)
+
+    def test_a_model_being_downloaded_shows_its_download(self):
+        _ggml(self.path, BASE)      # the part written so far
+        self._download("failed", started_at=1)
+        self._download("downloading", started_at=2)
+        m = self._state("ggml-base.bin")
+        self.assertEqual(m.get("download"), {"id": "dl-2", "status": "downloading"})
+        self.assertIs(m["downloaded"], False, "an unfinished file is not a model")
+
+    def test_a_finished_download_is_a_downloaded_model(self):
+        _ggml(self.path, BASE)
+        self._download("completed")
+        m = self._state("ggml-base.bin")
+        self.assertIs(m["downloaded"], True)
+
+    def test_the_pages_list_has_no_node_state(self):
+        (d,) = [e for e in page_engines() if e["name"] == "whisper"]
+        self.assertNotIn("downloaded", d["recommended"][0])
 
 
 class RecommendedDownloadTests(unittest.TestCase):
