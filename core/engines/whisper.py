@@ -36,6 +36,11 @@ GPU_IMAGES = {
 }
 INFERENCE_PATH = "/v1/audio/transcriptions"
 
+
+def _own_image(name: str) -> bool:
+    return name in (CPU_IMAGE, *GPU_IMAGES.values())
+
+
 # The spoken languages whisper.cpp knows (g_lang in its src/whisper.cpp). The
 # server exits at startup on any other -l value.
 LANGUAGES = frozenset((
@@ -49,10 +54,6 @@ LANGUAGES = frozenset((
 # Recommended models: whisper.cpp's own ggml files, multilingual, each also
 # quantized (sizes as published).
 RECOMMENDED_REPO = "ggerganov/whisper.cpp"
-
-
-def _own_image(name: str) -> bool:
-    return name in (CPU_IMAGE, *GPU_IMAGES.values())
 RECOMMENDED = (
     ("tiny", 77691713), ("tiny-q5_1", 32152673), ("tiny-q8_0", 43537433),
     ("base", 147951465), ("base-q5_1", 59707625), ("base-q8_0", 81768585),
