@@ -148,6 +148,13 @@ function engineReadsField(desc, key) {
   return !desc || !Array.isArray(desc.launch_fields) || desc.launch_fields.includes(key);
 }
 
+// A shared launch-form group tagged data-reads="<field> ...": shown while the
+// engine reads any of those fields (context size, thinking, sampling... for
+// text models only). The default engine reads them all.
+function engineShowsGroup(desc, reads) {
+  return String(reads || '').split(/\s+/).filter(Boolean).some(key => engineReadsField(desc, key));
+}
+
 // The launch / preset body for an engine: the whole form for the default
 // engine (and no "engine" key - its configs are never stamped with one);
 // for an engine that lists its fields, only those plus its own options, so a
@@ -170,19 +177,73 @@ function engineConcurrencyLock(desc) {
   return { value: cap, title: `${desc.label || desc.name} serves ${what} at a time; extra requests queue in llamaMan` };
 }
 
+// The launch form's image choices for an engine besides the default one:
+// its default image first, then the images the node can use (whisper.cpp:
+// the GPU one and the CPU one), offered even before they are pulled, then
+// the other images pulled for it that are on the node. rec is the engine's
+// /api/images entry (null: the node lists none).
+function engineImageChoices(def, rec) {
+  if (!def) return [];
+  const local = new Map();
+  if (rec) {
+    if (rec.present && rec.name) local.set(rec.name, true);
+    (rec.images || []).forEach(i => { if (i && i.name) local.set(i.name, !!i.present || !!local.get(i.name)); });
+    (rec.pulled || []).forEach(p => { if (p && p.name) local.set(p.name, !!p.present || !!local.get(p.name)); });
+  }
+  const offered = new Set(((rec && rec.images) || []).map(i => i && i.name));
+  const names = [def, ...[...local.keys()].filter(n => n !== def && (local.get(n) || offered.has(n)))];
+  return names.map(name => {
+    const tags = [];
+    if (name === def) tags.push('default');
+    if (rec && !local.get(name)) tags.push('not on this node');
+    return { name, label: name + (tags.length ? `  (${tags.join(', ')})` : '') };
+  });
+}
+
+// The rows of an engine's plain Docker Images card: the images the node can
+// use, pulled or not, then the other images pulled for it.
+function engineImageRows(rec) {
+  const own = ((rec && rec.images) || []).filter(i => i && i.name);
+  const names = new Set(own.map(i => i.name));
+  const rows = [...own, ...((rec && rec.pulled) || []).filter(p => p && p.name && !names.has(p.name))];
+  return rows.map(r => ({ ...r, is_default: !!rec && r.name === rec.default_image }));
+}
+
+// Sizes as the library shows them (core/helpers.format_size).
+function _engineSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return '';
+  return n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`;
+}
+
+// An engine's recommended models (its description's `recommended`, with the
+// target node's download state): what each row shows and offers.
+//   state: downloaded | downloading | paused | pending | failed | download
+function recommendedModelRows(models) {
+  return (models || []).map(m => {
+    const d = m.download;
+    let state = 'download';
+    if (d && ['pending', 'downloading', 'paused'].includes(d.status)) state = d.status;
+    else if (m.downloaded) state = 'downloaded';
+    else if (d && d.status === 'failed') state = 'failed';
+    return { id: m.id, label: m.label || m.id, size: _engineSize(m.size_bytes), state };
+  });
+}
+
 function _engineEsc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// The Docker Images card of an engine without a card of its own: its pulled
-// images (rows filled in by system.js) and a row to pull another.
+// The Docker Images card of an engine without a card of its own: the images
+// the node can use and the ones pulled for it (rows filled in by system.js,
+// engineImageRows) and a row to pull another.
 function engineImagesCard(rec) {
   const name = _engineEsc(rec && rec.engine);
   const label = _engineEsc((rec && (rec.label || rec.engine)) || '');
   return `<section class="img-card" data-engine-images="${name}">
   <div class="img-card-head">
     <span class="img-engine"><span class="badge badge-engine badge-engine-${name}">${label}</span></span>
-    <span class="img-card-sub">pulled ${label} images</span>
+    <span class="img-card-sub">${label} images on this node</span>
   </div>
   <div class="img-table">
     <div class="img-th"><span>Image</span><span>Digest</span><span>Size</span><span>Last pulled</span><span></span></div>
@@ -217,6 +278,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     engineDesc, defaultEngineName, engineLabel, engineServerLabel, modelEngines, modelEngineTags, engineOptions,
     modelLaunchEngine, modelKind, modelKindInfo,
-    engineReadsField, engineLaunchBody, engineConcurrencyLock, engineImagesCard,
+    engineReadsField, engineShowsGroup, engineLaunchBody, engineConcurrencyLock, engineImagesCard,
+    engineImageChoices, engineImageRows, recommendedModelRows,
   };
 }

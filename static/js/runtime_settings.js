@@ -16,13 +16,14 @@
   const UNITS = {
     max_models: 'models', idle_timeout_min: 'minutes', health_check_timeout_s: 'seconds',
     model_load_timeout_s: 'seconds', request_timeout_s: 'seconds', strata_load_timeout_s: 'seconds',
-    pdf_max_concurrent: 'pages', cluster_online_window_s: 'seconds',
+    pdf_max_concurrent: 'pages', audio_upload_max_mb: 'MB', cluster_online_window_s: 'seconds',
   };
   const LABEL = {
     max_models: 'Max models loaded at once', idle_timeout_min: 'Idle timeout for API-loaded models',
     health_check_timeout_s: 'Health check timeout', model_load_timeout_s: 'Model load timeout',
     request_timeout_s: 'Request timeout', strata_load_timeout_s: 'Strata load timeout',
-    pdf_max_concurrent: 'PDF pages rasterized at once', cluster_online_window_s: 'Node offline after',
+    pdf_max_concurrent: 'PDF pages rasterized at once', audio_upload_max_mb: 'Largest audio upload',
+    cluster_online_window_s: 'Node offline after',
     gpu_type: 'GPU type', gpu_devices: 'GPUs instances may use', strata_enabled: 'Strata engine',
     llama_image: 'Default llama.cpp image', strata_image: 'Default Strata image', strata_build_image: 'Built image name',
     strata_repo: 'Repository', strata_repo_ref: 'Branch, tag or commit', strata_web_hosts: 'Extra web app hosts',
@@ -35,6 +36,7 @@
     request_timeout_s: 'How long a request may wait for a slot and run before it is cut off.',
     strata_load_timeout_s: 'A first Strata start downloads and prepares the model, so this is much longer.',
     pdf_max_concurrent: 'PDF pages turned into images at once, across all instances. Each uses CPU and a few hundred MB of RAM.',
+    audio_upload_max_mb: 'Largest file a speech-to-text request may upload (/v1/audio/transcriptions). Larger ones get 413.',
     cluster_online_window_s: 'A node that has not sent a heartbeat for this long is shown as offline.',
     gpu_type: 'Which GPU runtime instances get. Auto-detect covers NVIDIA, AMD and Intel; Vulkan is only ever chosen here.',
     gpu_devices: 'GPU numbers, e.g. 0,1. Empty means all. An instance can still pick its own.',

@@ -2599,11 +2599,13 @@ body.login-page {
   flex: 1;
   min-width: 0;
 }
-.strata-models-list {
+.strata-models-list,
+.engine-models-list {
   display: flex;
   flex-direction: column;
 }
-.strata-model-row {
+.strata-model-row,
+.engine-model-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2611,25 +2613,30 @@ body.login-page {
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
-.strata-model-row:last-child {
+.strata-model-row:last-child,
+.engine-model-row:last-child {
   border-bottom: none;
 }
-.strata-model-main {
+.strata-model-main,
+.engine-model-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.strata-model-main .path {
+.strata-model-main .path,
+.engine-model-main .path {
   font-size: 11px;
   color: var(--muted);
 }
-.strata-model-badges {
+.strata-model-badges,
+.engine-model-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.strata-model-action {
+.strata-model-action,
+.engine-model-action {
   flex-shrink: 0;
 }
 .strata-download-row {

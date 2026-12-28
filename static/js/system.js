@@ -780,8 +780,9 @@ function renderEngineImages(engineImages) {
     const card = [...box.querySelectorAll('[data-engine-images]')].find(c => c.dataset.engineImages === rec.engine);
     if (!card) return;
     const list = card.querySelector('.engine-pulled-list');
-    list.innerHTML = (rec.pulled || []).map(p => imageRowHtml(p, rec.engine, p.name === rec.default_image)).join('')
-      || `<div class="list-empty-state">No pulled ${escHtml(rec.label || rec.engine)} images - add one below.</div>`;
+    // The images the node can use, pulled or not, then the others pulled for it.
+    list.innerHTML = engineImageRows(rec).map(p => imageRowHtml(p, rec.engine, p.is_default)).join('')
+      || `<div class="list-empty-state">No ${escHtml(rec.label || rec.engine)} images - add one below.</div>`;
     bindImageRowButtons(list);
     const input = card.querySelector('.engine-pull-name');
     const btn = card.querySelector('.engine-pull-btn');

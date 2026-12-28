@@ -96,6 +96,22 @@ def _vendor() -> str | None:
     return get_vendor()
 
 
+def _recommended_state(m: dict) -> dict:
+    """{downloaded, download} for a recommended model on this node: its file
+    in the folder a download of it uses (api/engines._download_recommended),
+    and its newest download. A file whose download hasn't finished is not a
+    model yet."""
+    from api.downloads import ACTIVE_DOWNLOAD_STATUSES, default_dest_path
+    from core.state import downloads, downloads_lock
+    with downloads_lock:
+        mine = [dict(d) for d in downloads.values() if d.get("engine_model") == m["id"]]
+    newest = max(mine, key=lambda d: d.get("started_at") or 0) if mine else None
+    unfinished = bool(newest) and newest.get("status") in ACTIVE_DOWNLOAD_STATUSES
+    path = os.path.join(default_dest_path(m["repo_id"], m["filename"]), m["filename"])
+    return {"downloaded": not unfinished and os.path.isfile(path),
+            "download": {"id": newest.get("id"), "status": newest.get("status")} if newest else None}
+
+
 def _flag(value) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in ("1", "true", "on", "yes")
@@ -213,7 +229,15 @@ class WhisperEngine(Engine):
                 for name, size in RECOMMENDED]
 
     def static_description(self) -> dict:
-        return {**super().static_description(), "recommended": self.recommended_models()}
+        return {**super().static_description(), "recommended": self.recommended_models(),
+                "languages": sorted(LANGUAGES), "cpu_image": CPU_IMAGE}
+
+    def describe(self, vendor: str | None) -> dict:
+        # On a node, each recommended model says whether it is downloaded or
+        # being downloaded (the launch form's models list).
+        d = super().describe(vendor)
+        d["recommended"] = [{**m, **_recommended_state(m)} for m in d["recommended"]]
+        return d
 
     def model_memory(self, model_path: str, config: dict) -> int | None:
         if not model_path or not os.path.isfile(model_path):

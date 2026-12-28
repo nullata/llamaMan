@@ -476,7 +476,7 @@
             </section>
             <section class="set-group">
               <h4>All nodes</h4>
-              <div class="set-rows rt-rows" data-rt-keys="idle_timeout_min,health_check_timeout_s,model_load_timeout_s,request_timeout_s,strata_load_timeout_s,pdf_max_concurrent,cluster_online_window_s"></div>
+              <div class="set-rows rt-rows" data-rt-keys="idle_timeout_min,health_check_timeout_s,model_load_timeout_s,request_timeout_s,strata_load_timeout_s,pdf_max_concurrent,audio_upload_max_mb,cluster_online_window_s"></div>
             </section>
             <div class="set-actions">
               <button class="btn btn-primary" type="button" data-rt-save><i class="fa-solid fa-floppy-disk"></i> Save</button>
@@ -1029,6 +1029,19 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="engine-models-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="engine-models-title">Models</h3>
+        <button class="btn-icon" id="btn-close-engine-models" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">A download goes to the target node&#39;s models folder and shows in the Downloads panel; when it finishes the model appears in the library. Bigger models are more accurate and slower; the q5 and q8 ones are smaller and faster for a little accuracy.</p>
+        <div id="engine-models-list" class="engine-models-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="release-notes-modal">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="release-notes-title">
       <div class="modal-header">
@@ -1180,12 +1193,16 @@
                   <div class="form-group">
                     <span class="label-row">
                       <label for="f-engine">Inference Engine</label>
-                      <span class="info-tip" tabindex="0" role="button" aria-label="Inference Engine help" data-tip="What runs the selected model. llama.cpp runs any GGUF. Strata runs only its recommended models (download them from the Strata settings) and needs an NVIDIA GPU or a supported AMD GPU (RX 7000, RX 9000, Strix Halo) with STRATA_ENABLED on the target node. The choice is saved in the model&#39;s preset."><i class="fa-solid fa-circle-info"></i></span>
+                      <span class="info-tip" tabindex="0" role="button" aria-label="Inference Engine help" data-tip="What runs the selected model. llama.cpp runs any GGUF. Strata runs only its recommended models (download them from the Strata settings) and needs an NVIDIA GPU or a supported AMD GPU (RX 7000, RX 9000, Strix Halo) with STRATA_ENABLED on the target node. whisper.cpp runs whisper speech-to-text models (ggml-*.bin) on any node, on a GPU or on the CPU; download them from its Models button. The choice is saved in the model&#39;s preset."><i class="fa-solid fa-circle-info"></i></span>
                     </span>
                     <div class="engine-select-row">
                       <select id="f-engine"></select>
                       <button type="button" class="btn btn-secondary btn-sm" id="btn-strata-models-open" hidden
                         title="The models Strata can run, ready to download">
+                        <i class="fa-solid fa-list"></i> Models
+                      </button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-engine-models-open" hidden
+                        title="The models this engine recommends, ready to download">
                         <i class="fa-solid fa-list"></i> Models
                       </button>
                     </div>
@@ -1228,7 +1245,7 @@
                     <datalist id="strata-context-options"></datalist>
                   </div>
                   <div class="launch-section-grid">
-                    <div class="form-group">
+                    <div class="form-group" data-reads="ctx_size">
                       <span class="label-row">
                         <label for="f-ctx-size">Context Size</label>
                         <span class="info-tip" tabindex="0" role="button" aria-label="Context Size help" data-tip="Maximum prompt + response tokens the model holds in context for one request. Larger = more VRAM/RAM."><i class="fa-solid fa-circle-info"></i></span>
@@ -1324,7 +1341,7 @@
                         <option value="deepseek-legacy">DeepSeek Legacy</option>
                       </select>
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" data-reads="thinking_override">
                       <span class="label-row">
                         <label for="f-thinking-override">Thinking</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking help" data-tip="The thinking level for requests that don't choose one themselves. A request that turns thinking on or off, or names an effort, keeps its own choice. Off sends reasoning_effort none and enable_thinking false (Anthropic API: thinking disabled); Low, Medium and High send that reasoning_effort. Qwen4-35B-A3B on Strata has its own levels: Low, High and X-High. Models whose template ignores these fields are unaffected. Applies on the instance's port and the model API from the next request; a running instance launched without its proxy needs a relaunch for its port."><i class="fa-solid fa-circle-info"></i></span>
@@ -1337,21 +1354,21 @@
                         <option value="high">High</option>
                       </select>
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" data-reads="thinking_budget_tokens_override">
                       <span class="label-row">
                         <label for="f-thinking-budget-override">Thinking Budget (optional)</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Thinking Budget help" data-tip="Token cap on the thinking block, for requests that don't set their own. Blank = inactive. Fill mode: a request that sets its own budget keeps it; Cap mode also lowers a higher request budget to this value. llama.cpp reads it as reasoning_budget_tokens and only honours a per-request budget from build b9982 (July 2026) - older llama-server builds (and Strata's pinned llama.cpp) ignore it silently. Kept below the response cap; on the Anthropic API, a request that enables thinking without a budget gets one stated under the cap (llama.cpp would otherwise default it to 10000). Has no effect while Thinking is Off. Applies from the next request; a running instance launched without its proxy needs a relaunch for its port. Not applied on raw completion endpoints (no chat template)."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
                       <input type="number" id="f-thinking-budget-override" min="1" step="1" placeholder="e.g. 4096">
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" data-reads="max_tokens_override">
                       <span class="label-row">
                         <label for="f-max-tokens-override">Max Response Tokens (optional)</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Max Response Tokens help" data-tip="Cap on generated tokens (thinking included), for requests that don't set their own. Blank = inactive. Fill mode: a request that sets max_tokens / max_completion_tokens / n_predict / max_output_tokens keeps its own value; Cap mode lowers a higher one to this ceiling (never raises it). In Cap mode a request asking for unlimited (-1) is capped too. Applies on the instance port, the model API, and raw completion endpoints from the next request; a running instance launched without its proxy needs a relaunch for its port."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
                       <input type="number" id="f-max-tokens-override" min="1" step="1" placeholder="e.g. 8192">
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" data-reads="token_limit_mode">
                       <span class="label-row">
                         <label for="f-token-limit-mode">Limit Mode</label>
                         <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Limit Mode help" data-tip="How the two token limits above treat a request that set its own value. Fill (default): the request's own value wins, the override only fills the gap. Cap: the override is a ceiling - a request's own higher value is lowered to it, and an unlimited request (-1) gets the ceiling. A ceiling is never used to raise a request's value. Applies to both token limits. Note: Anthropic /v1/messages always sends max_tokens, so Fill rarely bites there - use Cap."><i class="fa-solid fa-circle-info"></i></span>
@@ -1488,6 +1505,21 @@
                       </span>
                       <input id="f-strata-conv-cache-slots" type="number" min="1" max="64" step="1" placeholder="4" />
                     </div>
+                    <!-- whisper.cpp (core/engines/whisper.py) -->
+                    <div class="form-group" data-engine-only="whisper" hidden>
+                      <span class="label-row">
+                        <label for="f-whisper-language">Language</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Language help" data-tip="The spoken language, when a request doesn&#39;t name one (its language field wins). Auto-detect listens to the start of each recording; naming the language is faster and avoids a wrong guess on short clips."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <select id="f-whisper-language"></select>
+                    </div>
+                    <div class="form-group" data-engine-only="whisper" hidden>
+                      <span class="label-row">
+                        <label for="f-whisper-threads">Threads</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="Threads help" data-tip="CPU threads whisper.cpp uses. Blank = half the target node&#39;s cores. On the CPU more threads is much faster; on a GPU it matters little."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <input id="f-whisper-threads" type="number" min="0" step="1" placeholder="half the cores" />
+                    </div>
                   </div>
                 </div>
                 <div class="form-group full launch-settings-section" id="container-proxy-settings-section">
@@ -1554,6 +1586,17 @@
                     <span id="gpu-settings-hint" class="text-meta"></span>
                   </div>
                   <div class="launch-section-grid">
+                    <!-- whisper.cpp (core/engines/whisper.py) -->
+                    <div class="form-group" data-engine-only="whisper" hidden>
+                      <span class="label-row">
+                        <label for="f-whisper-cpu-only">CPU Only</label>
+                        <span class="info-tip" tabindex="0" role="button" aria-label="CPU Only help" data-tip="Run on the CPU even on a node with a GPU: no GPU memory is used, transcription is slower. It runs the CPU image (whisper.cpp:main) unless another image is picked. A node without a GPU always runs on the CPU."><i class="fa-solid fa-circle-info"></i></span>
+                      </span>
+                      <label class="toggle-switch" for="f-whisper-cpu-only" aria-label="Run whisper.cpp on the CPU">
+                        <input id="f-whisper-cpu-only" type="checkbox" />
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
                     <div class="form-group" data-engine-only="llamacpp">
                       <span class="label-row">
                         <label for="f-gpu-layers">GPU Layers <span class="muted">(-1 auto, -2 all, 0 CPU)</span></label>
@@ -1607,7 +1650,7 @@
                     </div>
                   </div>
                 </div>
-                <div class="form-group full launch-settings-section">
+                <div class="form-group full launch-settings-section" data-reads="proxy_sampling_override_enabled">
                   <div class="launch-settings-section-header">
                     <h3>Proxy-Side Sampling Overrides</h3>
                     <label class="toggle-switch" for="f-proxy-sampling-override-enabled"
@@ -1670,7 +1713,7 @@
                      clip), which cuts off every info-tip tooltip in the
                      section. Use plain divs for the outer content; only the
                      two sub-toggle bodies keep the reveal wrappers. -->
-                <div class="form-group full launch-settings-section">
+                <div class="form-group full launch-settings-section" data-reads="loop_detect_enabled dry_enabled">
                   <div class="launch-settings-section-header">
                     <h3>Anti-Loop</h3>
                     <span class="text-meta" data-engine-only="llamacpp">Two-tier defense against output loops</span>
@@ -1843,7 +1886,7 @@
                     </div>
                   </div>
                 </div>
-                <div class="form-group full launch-settings-section" id="image-pdf-section">
+                <div class="form-group full launch-settings-section" id="image-pdf-section" data-reads="pdf_input_enabled mmproj_enabled">
                   <div class="launch-settings-section-header">
                     <h3>Image &amp; PDF Input</h3>
                     <label class="toggle-switch" for="f-mmproj-enabled" data-engine-only="llamacpp"
@@ -2105,6 +2148,7 @@
   <script src="{{ url_for('static', filename='js/models.js') }}"></script>
   <script src="{{ url_for('static', filename='js/engines.js') }}"></script>
   <script src="{{ url_for('static', filename='js/strata_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/whisper_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/logs.js') }}"></script>
   <script src="{{ url_for('static', filename='js/stats.js') }}"></script>
   <script src="{{ url_for('static', filename='js/instances.js') }}"></script>

@@ -265,12 +265,14 @@ def _engine_images(di: dict) -> list[dict]:
     for name, eng in ENGINES.items():
         if name == DEFAULT_ENGINE or not eng.image_support()[0]:
             continue
+        records = {r.get("name"): r for r in di.get("images", []) if _record_engine(r) == name}
         entry = {
             "engine": name,
             "label": eng.label,
             "default_image": eng.default_image(),
-            "images": eng.node_images(),
-            "pulled": [_image_row(r) for r in di.get("images", []) if _record_engine(r) == name],
+            # Listed whether or not they were pulled through llamaMan.
+            "images": [_image_row(records.get(n) or {"name": n}) for n in eng.node_images()],
+            "pulled": [_image_row(r) for r in records.values()],
         }
         extra = _ENGINE_IMAGE_EXTRAS.get(name)
         if extra:
