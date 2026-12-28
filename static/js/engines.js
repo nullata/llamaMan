@@ -244,8 +244,8 @@ const thinkingSelect = document.getElementById('f-thinking-override');
 if (thinkingSelect) thinkingSelect.addEventListener('change', () => { delete thinkingSelect.dataset.want; });
 
 // The launch form's image dropdown for a non-llama.cpp engine: its images on
-// the target node (engineImageChoices: the default first, then the node's
-// own and the pulled ones). A pick left on the default follows it when the
+// the target node (engineImageChoices: the default first, then the other
+// pulled ones). A pick left on the default follows it when the
 // default changes (whisper.cpp: to its CPU image with CPU only ticked);
 // data-auto-image keeps which one that is.
 async function populateEngineImageSelect() {

@@ -178,10 +178,8 @@ function engineConcurrencyLock(desc) {
 }
 
 // The launch form's image choices for an engine besides the default one:
-// its default image first, then the images the node can use (whisper.cpp:
-// the GPU one and the CPU one), offered even before they are pulled, then
-// the other images pulled for it that are on the node. rec is the engine's
-// /api/images entry (null: the node lists none).
+// its default image first, then the other images pulled for it that are on
+// the node. rec is the engine's /api/images entry (null: the node lists none).
 function engineImageChoices(def, rec) {
   if (!def) return [];
   const local = new Map();
@@ -190,8 +188,10 @@ function engineImageChoices(def, rec) {
     (rec.images || []).forEach(i => { if (i && i.name) local.set(i.name, !!i.present || !!local.get(i.name)); });
     (rec.pulled || []).forEach(p => { if (p && p.name) local.set(p.name, !!p.present || !!local.get(p.name)); });
   }
-  const offered = new Set(((rec && rec.images) || []).map(i => i && i.name));
-  const names = [def, ...[...local.keys()].filter(n => n !== def && (local.get(n) || offered.has(n)))];
+  // The engine's own images besides the default are not choices: its
+  // default follows the node and the form (whisper.cpp's GPU or CPU image).
+  const own = new Set(((rec && rec.images) || []).map(i => i && i.name));
+  const names = [def, ...[...local.keys()].filter(n => n !== def && local.get(n) && !own.has(n))];
   return names.map(name => {
     const tags = [];
     if (name === def) tags.push('default');

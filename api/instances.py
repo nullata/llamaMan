@@ -1212,6 +1212,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         for key in eng.option_keys:
             if key in (engine_options or {}):
                 config[key] = engine_options[key]
+        # The image the engine runs for these options (whisper.cpp's CPU
+        # image when CPU only), so the record shows what runs.
+        config["image"] = eng.image(config)
 
     inst_id = str(uuid.uuid4())
     container_name = f"{LLAMA_CONTAINER_PREFIX}{inst_id[:8]}"

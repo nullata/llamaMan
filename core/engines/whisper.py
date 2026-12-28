@@ -49,6 +49,10 @@ LANGUAGES = frozenset((
 # Recommended models: whisper.cpp's own ggml files, multilingual, each also
 # quantized (sizes as published).
 RECOMMENDED_REPO = "ggerganov/whisper.cpp"
+
+
+def _own_image(name: str) -> bool:
+    return name in (CPU_IMAGE, *GPU_IMAGES.values())
 RECOMMENDED = (
     ("tiny", 77691713), ("tiny-q5_1", 32152673), ("tiny-q8_0", 43537433),
     ("base", 147951465), ("base-q5_1", 59707625), ("base-q8_0", 81768585),
@@ -176,8 +180,11 @@ class WhisperEngine(Engine):
         return GPU_IMAGES.get(_vendor() or "", CPU_IMAGE)
 
     def image(self, config: dict) -> str:
+        # whisper.cpp's own images follow the node and CPU only, even when a
+        # config names one (it records what it ran, and CPU only may have
+        # changed since); another image is kept as chosen.
         chosen = ((config or {}).get("image") or "").strip()
-        if chosen:
+        if chosen and not _own_image(chosen):
             return chosen
         return CPU_IMAGE if self._on_cpu(config, _vendor()) else self.default_image()
 
