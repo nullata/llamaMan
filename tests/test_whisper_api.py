@@ -195,6 +195,16 @@ class TranscriptionTests(_Audio):
                 self.assertEqual(r.mimetype, ctype)
                 self.assertEqual(r.get_data(as_text=True), RECORDED[fmt]["body"])
 
+    def test_each_answer_counts_as_a_request_on_the_instance(self):
+        # The dashboard's request count, as for text models.
+        self.post()
+        self.post(fields={"response_format": "srt"})
+        self.assertEqual(self.inst["stats"].get("total_requests"), 2)
+
+    def test_a_request_refused_before_the_engine_is_not_counted(self):
+        self.post(fields={"response_format": "mp3"})
+        self.assertNotIn("total_requests", self.inst["stats"])
+
     def test_language_prompt_and_temperature_are_passed_on(self):
         self.post(fields={"language": "de", "prompt": "Namen: Jörg", "temperature": "0.2"})
         form = self.upstream()["form"]
