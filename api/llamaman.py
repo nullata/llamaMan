@@ -2453,6 +2453,7 @@ def _audio_answer(call: _Call, resp, fmt: str):
     """The engine's answer, as it wrote it, in the format's content type
     (whisper-server labels text as HTML). The log gets the transcript."""
     _touch_instance(call.inst_id)
+    update_instance_stats(call.inst_id)
     status = resp.status_code
     if status >= 400:
         try:
