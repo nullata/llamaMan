@@ -127,18 +127,20 @@ class ImageChoiceTests(unittest.TestCase):
                       {"name": "me/whisper:custom", "present": True},
                       {"name": "me/whisper:gone", "present": False}]}
 
-    def test_the_default_first_then_the_nodes_images_then_other_local_ones(self):
+    def test_the_default_first_then_the_other_local_ones(self):
+        # The engine's own other image is not a choice: the default follows
+        # the node and CPU only (whisper.cpp's GPU or CPU image).
         names = [c["name"] for c in _call(ENGINE_UI_JS, "engineImageChoices", f"{IMG}:main-cuda", self.REC)]
-        self.assertEqual(names, [f"{IMG}:main-cuda", f"{IMG}:main", "me/whisper:custom"])
+        self.assertEqual(names, [f"{IMG}:main-cuda", "me/whisper:custom"])
 
-    def test_an_image_the_node_lacks_says_so(self):
+    def test_the_default_says_so(self):
         labels = {c["name"]: c["label"] for c in _call(ENGINE_UI_JS, "engineImageChoices", f"{IMG}:main-cuda", self.REC)}
         self.assertEqual(labels[f"{IMG}:main-cuda"], f"{IMG}:main-cuda  (default)")
-        self.assertEqual(labels[f"{IMG}:main"], f"{IMG}:main  (not on this node)")
+        self.assertEqual(labels["me/whisper:custom"], "me/whisper:custom")
 
     def test_the_cpu_image_as_the_default(self):
         choices = _call(ENGINE_UI_JS, "engineImageChoices", f"{IMG}:main", self.REC)
-        self.assertEqual([c["name"] for c in choices][:2], [f"{IMG}:main", f"{IMG}:main-cuda"])
+        self.assertEqual([c["name"] for c in choices], [f"{IMG}:main", "me/whisper:custom"])
         self.assertEqual(choices[0]["label"], f"{IMG}:main  (default, not on this node)")
 
     def test_without_the_nodes_list_only_the_default(self):

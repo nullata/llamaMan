@@ -230,6 +230,40 @@ class ContainerSpecTests(unittest.TestCase):
     def test_a_chosen_image_is_kept(self):
         kw = _spec({"image": "my/whisper:dev"}, vendor="cuda")
         self.assertEqual(kw["image"], "my/whisper:dev")
+        self.assertEqual(_spec({"image": "my/whisper:dev", "whisper_cpu_only": True})["image"], "my/whisper:dev")
+
+    def test_its_own_images_follow_cpu_only(self):
+        # A config records the image it ran (a restart reuses it), and a
+        # preset may switch CPU only since: whisper.cpp's own images follow
+        # the switch, so CPU only never runs the CUDA image (it can't start).
+        self.assertEqual(_spec({"image": f"{REPO}:main-cuda", "whisper_cpu_only": True})["image"], f"{REPO}:main")
+        self.assertEqual(_spec({"image": f"{REPO}:main", "whisper_cpu_only": False})["image"], f"{REPO}:main-cuda")
+        self.assertEqual(_spec({"image": f"{REPO}:main-vulkan"}, vendor="rocm")["image"], f"{REPO}:main-vulkan")
+        self.assertEqual(_spec({"image": f"{REPO}:main-cuda"}, vendor=None)["image"], f"{REPO}:main")
+
+    def test_a_launch_records_the_image_it_runs(self):
+        from core.state import instances, instances_lock
+        with instances_lock:
+            saved = dict(instances)
+        self.addCleanup(lambda: (instances.clear(), instances.update(saved)))
+        fake = Mock()
+        fake.id = "cid"
+        for port, (opts, image) in enumerate(
+                (({"whisper_cpu_only": True}, f"{REPO}:main"), ({}, f"{REPO}:main-cuda")), start=8000):
+            with instances_lock:
+                instances.clear()
+            with self.subTest(opts=opts), \
+                 patch("api.instances.save_state"), \
+                 patch("api.instances._run_container", return_value=(fake, None)), \
+                 patch("api.instances.is_port_available", return_value=True), \
+                 patch("api.instances._publish_cluster_heartbeat_safe"), \
+                 patch("core.gpu.get_vendor", return_value="cuda"):
+                inst, err = instances_api.launch_instance(
+                    model_path=MODEL, port=port, engine="whisper",
+                    engine_options={"whisper_cpu_only": False, "whisper_threads": 0,
+                                    "whisper_language": "auto", **opts})
+                self.assertIsNone(err)
+                self.assertEqual(inst["config"]["image"], image)
 
     def test_threads_default_to_half_the_nodes_cores(self):
         self.assertEqual(_flag(_spec(cores=32)["command"], "-t"), "16")
