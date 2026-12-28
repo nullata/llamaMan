@@ -5,7 +5,7 @@
 <h3 align="center">Un único endpoint para todos tus modelos locales.</h3>
 
 <p align="center">
-  Lanza, duerme, despierta y desaloja contenedores de <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> y <a href="STRATA.md">Strata</a> en una máquina o en todo un clúster,<br>detrás de una única API compatible con Ollama, OpenAI y Anthropic, gestionada desde una interfaz web.
+  Lanza, duerme, despierta y desaloja contenedores de <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, <a href="STRATA.md">Strata</a> y <a href="WHISPER.md">whisper.cpp</a> en una máquina o en todo un clúster,<br>detrás de una única API compatible con Ollama, OpenAI y Anthropic, gestionada desde una interfaz web.
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 ## 🦙 Qué es
 
-llamaMan es un motor de orquestación para servidores de inferencia locales. Lanza, pone a dormir, despierta y desaloja containers de [llama.cpp](https://github.com/ggml-org/llama.cpp) y [Strata](STRATA.md) en una o varias máquinas, y los pone todos detrás de un único endpoint compatible con Ollama y OpenAI — manejado desde una UI de navegador y una API REST. Una imagen Docker ya construida está publicada en Docker Hub: **[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**.
+llamaMan es un motor de orquestación para servidores de inferencia locales. Lanza, pone a dormir, despierta y desaloja containers de [llama.cpp](https://github.com/ggml-org/llama.cpp), [Strata](STRATA.md) y [whisper.cpp](WHISPER.md) en una o varias máquinas, y los pone todos detrás de un único endpoint compatible con Ollama y OpenAI — manejado desde una UI de navegador y una API REST. Una imagen Docker ya construida está publicada en Docker Hub: **[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**.
 
 No tiene código de inferencia ni dependencia de GPU propios: los motores corren como containers hermanos a través del socket de Docker, así que actualizar llama.cpp significa hacer pull de una imagen `server` más reciente. Las peticiones a un modelo que no está corriendo lo arrancan o lo despiertan bajo demanda, y cuando alcanzas tu límite de modelos cargados a la vez, se desaloja el que lleva más tiempo inactivo para hacer sitio. Con el clustering activado, los nodes comparten estado mediante una base de datos común y heartbeats, y una petición para un grupo de cola va al miembro despierto menos cargado de cualquier node — si su cola local se satura, pasa a un peer con capacidad libre.
 
@@ -81,8 +81,8 @@ VRAM por GPU, CPU/RAM de container, TTFT / throughput / latencia por instancia
 </td>
 <td valign="top">
 
-**🖼️ Entrada de imagen y PDF**<br>
-modelos de visión con `--mmproj`; PDF rasterizados página por página
+**🖼️ Entrada de imagen, PDF y voz**<br>
+modelos de visión con `--mmproj`; PDF rasterizados página por página; [voz a texto](WHISPER.md) con whisper.cpp, en GPU o CPU
 
 </td>
 </tr>
@@ -264,6 +264,7 @@ Cómo funciona en profundidad - flujo de peticiones, dispatch consciente de cola
 | [Clustering](CLUSTERING.md) | Configuración multi-node: DB compartida, heartbeats, balanceo de carga de cola compartida, despertar bajo carga, errores de enrutamiento |
 | [Knowledge Base & MCP](KNOWLEDGE-BASE.md) | Topics, embeddings, endpoint MCP, modos de acceso |
 | [Strata](STRATA.md) | El segundo motor de inferencia: setup, catálogo, límites, notas de diseño |
+| [Voz a texto](WHISPER.md) | whisper.cpp: modelos, ajustes de lanzamiento, imágenes, `/v1/audio/transcriptions` y `/v1/audio/translations`, el registro de peticiones |
 | [REST API](API.md) | Endpoints núcleo: instancias, descargas, presets, ajustes, request log, rarezas del cuerpo de lanzamiento |
 | [Troubleshooting](TROUBLESHOOTING.md) | La tabla completa síntoma → corrección |
 
@@ -285,7 +286,7 @@ Tabla completa: [Troubleshooting](TROUBLESHOOTING.md).
 
 ## 🙏 Créditos
 
-Este trabajo no habría sido posible sin [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) y [Strata](https://github.com/Niko1221/Strata).
+Este trabajo no habría sido posible sin [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) y [Strata](https://github.com/Niko1221/Strata).
 
 ## 📄 Licencia
 

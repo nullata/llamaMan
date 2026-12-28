@@ -22,6 +22,8 @@ Each instance exposes an OpenAI-compatible API on its assigned port. When a GGUF
 
 ## Launch settings reference
 
+A whisper.cpp model shows a short form of its own (**Language**, **Threads**, **CPU only**): see [Speech to text](WHISPER.md#getting-started).
+
 **Model Settings**
 
 | Setting | Default | Flag | Notes |

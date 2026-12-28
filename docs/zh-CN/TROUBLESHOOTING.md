@@ -18,6 +18,11 @@
 | GPU 状态统计不可用 | NVIDIA：取消 `deploy.resources.reservations` 块的注释。AMD/Intel：确保已挂载 `/sys/class/drm:ro`。Intel Arc 显存显示为 n/a：还需将 `/dev/dri` 作为设备传给 llamaMan 容器（使用 `devices:`，而非卷），并为 A 系列显卡或 6.18 之前的内核添加 `PERFMON` 权能 |
 | 检测到错误的 GPU 厂商 | 设置 **GPU type** `cuda`/`rocm`/`intel` (Settings → Node & limits) 进行强制覆盖 |
 | 裸机运行时实例卡在 **starting** 状态 | 容器本身健康，但 llamaman 无法连接到该容器。如果自动检测对你的运行环境有误，请显式设置 `LLAMAMAN_IN_DOCKER=false`/`true` |
+| whisper.cpp 实例启动后立即停止，退出码 127 | GPU 镜像没有找到 GPU（没有 GPU 时缺少 `libcuda.so.1`）。在启动表单中打开 **CPU only**，或修复 GPU 配置。参见[语音转文字](WHISPER.md#images) |
+| `/v1/audio/transcriptions` 返回 `413` | 文件大于 **Largest audio upload**（**Settings → Node & limits**，默认 25 MB）。调高上限，或发送更短的文件 |
+| _"the file is not audio the model can read"_（`400`） | whisper.cpp 镜像中的 ffmpeg 无法读取上传的文件。请发送音频：mp3、wav、m4a、ogg、flac、webm |
+| _"... is a speech-to-text model; send audio to /v1/audio/transcriptions"_（`422`） | whisper.cpp 模型被发送到了聊天或其他文本路由。语音模型只接受音频 |
+| Ollama 客户端的列表中没有 whisper.cpp 模型 | Ollama API（`/api/tags`）不列出语音模型；`/v1/models` 会列出它们。参见[语音转文字](WHISPER.md#api) |
 | Strata：_"Docker image 'strata:latest' not found"_ | 在 Settings → Docker Images 中拉取或构建 Strata 镜像（或在克隆的 Strata 仓库中执行 `docker build -t strata .`）。参见 [Strata](STRATA.md) |
 | 未列出 Strata 模型 | 设置 **Strata engine** (Settings → Node & limits)；节点必须为 NVIDIA，或处于 ROCm 模式的 AMD（若检测失败请设置 **GPU type** `cuda` / **GPU type** `rocm`；**GPU type** `vulkan` 会被拒绝）。`GET /api/engines` 会显示原因 |
 | **Strata** 引擎选项呈灰色 | 模型库中选中了 Strata 无法运行的模型。Strata 只运行其自身的模型文件（包括 Inkling-2-Mini 的 `.strata` 和 GGUF 文件）、这些文件的重命名副本以及 Qwen3.6-35B-A3B 微调模型（参见 [Strata](STRATA.md#qwen36-35b-a3b-与微调模型)）。再次点击所选模型以取消选择，然后选择 Strata 并打开其 **Models** 列表下载一个模型 |

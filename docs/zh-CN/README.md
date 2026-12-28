@@ -5,7 +5,7 @@
 <h3 align="center">一个端点，接入你所有的本地模型。</h3>
 
 <p align="center">
-  在单机或整个集群上启动、休眠、唤醒和驱逐 <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> 与 <a href="STRATA.md">Strata</a> 容器，<br>统一置于一个兼容 Ollama、OpenAI 和 Anthropic 的 API 之后，通过浏览器界面管理。
+  在单机或整个集群上启动、休眠、唤醒和驱逐 <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>、<a href="STRATA.md">Strata</a> 与 <a href="WHISPER.md">whisper.cpp</a> 容器，<br>统一置于一个兼容 Ollama、OpenAI 和 Anthropic 的 API 之后，通过浏览器界面管理。
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 ## 🦙 简介
 
-llamaMan 是一个面向本地推理服务器的编排引擎。它在单台或多台机器上启动、休眠、唤醒和逐出 [llama.cpp](https://github.com/ggml-org/llama.cpp) 与 [Strata](STRATA.md) 容器，并将它们统一置于一个兼容 Ollama 和 OpenAI 的端点之后 —— 通过浏览器 UI 和 REST API 进行操控。预构建的 Docker 镜像已发布在 Docker Hub：**[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**。
+llamaMan 是一个面向本地推理服务器的编排引擎。它在单台或多台机器上启动、休眠、唤醒和逐出 [llama.cpp](https://github.com/ggml-org/llama.cpp)、[Strata](STRATA.md) 与 [whisper.cpp](WHISPER.md) 容器，并将它们统一置于一个兼容 Ollama 和 OpenAI 的端点之后 —— 通过浏览器 UI 和 REST API 进行操控。预构建的 Docker 镜像已发布在 Docker Hub：**[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**。
 
 它本身不包含推理代码，也没有 GPU 依赖：各引擎通过 Docker socket 作为同级（sibling）容器运行，因此升级 llama.cpp 只需拉取更新的 `server` 镜像。对未运行模型的请求会按需启动或唤醒该模型；当同时加载的模型数量达到上限时，闲置最久的模型会被逐出以腾出空间。启用集群后，各节点通过共享数据库和心跳共享状态，发往队列分组的请求会被路由到任意节点上负载最低的已唤醒成员 —— 若其本地队列积压，请求会转移到有空闲容量的对等节点。
 
@@ -81,8 +81,8 @@ Open WebUI 直接接入；模型按需自动启动，达到 **Max models loaded 
 </td>
 <td valign="top">
 
-**🖼️ 图像与 PDF 输入**<br>
-视觉模型支持 `--mmproj`；PDF 逐页光栅化渲染
+**🖼️ 图像、PDF 与语音输入**<br>
+视觉模型支持 `--mmproj`；PDF 逐页光栅化渲染；使用 whisper.cpp [语音转文字](WHISPER.md)，GPU 或 CPU 均可
 
 </td>
 </tr>
@@ -264,6 +264,7 @@ flowchart LR
 | [集群](CLUSTERING.md) | 多节点设置：共享数据库、心跳检测、共享队列负载均衡、负载下唤醒、路由错误 |
 | [知识库与 MCP](KNOWLEDGE-BASE.md) | 主题、Embedding、MCP endpoint、访问模式 |
 | [Strata](STRATA.md) | 第二推理引擎：安装设置、模型目录、限制、设计说明 |
+| [语音转文字](WHISPER.md) | whisper.cpp：模型、启动设置、镜像、`/v1/audio/transcriptions` 与 `/v1/audio/translations`、请求日志 |
 | [REST API](API.md) | 核心 endpoint：实例、下载、预设、设置、请求日志、启动请求体边界行为 |
 | [故障排除](TROUBLESHOOTING.md) | 完整的“故障现象 → 解决方法”速查表 |
 
@@ -285,7 +286,7 @@ flowchart LR
 
 ## 🙏 致谢
 
-如果没有 [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) 和 [Strata](https://github.com/Niko1221/Strata)，本项目将无法实现。
+如果没有 [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)、[ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) 和 [Strata](https://github.com/Niko1221/Strata)，本项目将无法实现。
 
 ## 📄 许可证
 

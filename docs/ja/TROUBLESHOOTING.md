@@ -18,6 +18,11 @@
 | GPU 統計情報が利用できない | NVIDIA: `deploy.resources.reservations` ブロックのコメントアウトを解除してください。AMD/Intel: `/sys/class/drm:ro` がマウントされていることを確認してください。Intel Arc の VRAM が n/a と表示される場合: `/dev/dri` もデバイスとして llamaMan コンテナに渡し（ボリュームではなく `devices:` で）、A シリーズのカードまたはカーネル 6.18 より前では `PERFMON` ケーパビリティも追加してください |
 | 誤った GPU ベンダーが検出される | **GPU type** `cuda`/`rocm`/`intel` (Settings → Node & limits) を設定して上書きしてください |
 | ベアメタル実行時にインスタンスが **starting** のまま停止する | コンテナ自体は正常ですが、llamaman が接続できません。ランタイム環境に対する自動検出が誤っている場合は、明示的に `LLAMAMAN_IN_DOCKER=false`/`true` を設定してください |
+| whisper.cpp のインスタンスが起動直後に終了する (終了コード 127) | GPU イメージが GPU を見つけられませんでした (GPU がないと `libcuda.so.1` がありません)。起動フォームで **CPU only** をオンにするか、GPU の設定を直してください。[音声のテキスト化](WHISPER.md#images) を参照 |
+| `/v1/audio/transcriptions` から `413` | ファイルが **Largest audio upload** (**Settings → Node & limits**、既定 25 MB) より大きいです。上限を上げるか、短いファイルを送ってください |
+| _"the file is not audio the model can read"_ (`400`) | whisper.cpp イメージ内の ffmpeg がアップロードを読めません。音声を送ってください: mp3、wav、m4a、ogg、flac、webm |
+| _"... is a speech-to-text model; send audio to /v1/audio/transcriptions"_ (`422`) | whisper.cpp のモデルがチャットなどのテキストのルートに送られました。音声モデルは音声だけを受け付けます |
+| Ollama クライアントの一覧に whisper.cpp のモデルがない | Ollama の API (`/api/tags`) は音声モデルを表示しません。`/v1/models` には表示されます。[音声のテキスト化](WHISPER.md#api) を参照 |
 | Strata: _"Docker image 'strata:latest' not found"_ | Settings → Docker Images で Strata イメージをプルまたはビルドしてください（または Strata リポジトリのクローン内で `docker build -t strata .` を実行）。[Strata](STRATA.md) を参照 |
 | Strata モデルが表示されない | **Strata engine** (Settings → Node & limits) を設定してください。ノードは NVIDIA、または ROCm モードの AMD である必要があります（検出に失敗する場合は **GPU type** `cuda` / **GPU type** `rocm`。**GPU type** `vulkan` は拒否されます）。`GET /api/engines` で理由を確認できます |
 | **Strata** エンジンの選択肢がグレーアウトしている | Strata が実行できないモデルがライブラリで選択されています。Strata が実行するのは、自身のモデルファイル（Inkling-2-Mini の `.strata` および GGUF ファイルを含む）、その名前を変えたコピー、Qwen3.6-35B-A3B のファインチューンのみです（[Strata](STRATA.md#qwen36-35b-a3b-とファインチューン) を参照）。選択中のモデルをもう一度クリックして選択を解除し、Strata を選んでその **Models** リストを開き、モデルをダウンロードしてください |

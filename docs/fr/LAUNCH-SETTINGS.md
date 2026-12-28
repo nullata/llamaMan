@@ -26,6 +26,8 @@ Chaque instance expose une API compatible OpenAI sur son port attribué. Quand u
 <a id="launch-settings-reference"></a>
 ## Référence des paramètres de lancement
 
+Un modèle whisper.cpp affiche un court formulaire à lui (**Language**, **Threads**, **CPU only**) : voir [Parole en texte](WHISPER.md#getting-started).
+
 **Model Settings**
 
 | Réglage | Défaut | Flag | Notes |

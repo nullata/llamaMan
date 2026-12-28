@@ -25,6 +25,8 @@
 <a id="launch-settings-reference"></a>
 ## 起動設定リファレンス
 
+whisper.cpp のモデルでは専用の短いフォーム (**Language**、**Threads**、**CPU only**) が表示されます: [音声のテキスト化](WHISPER.md#getting-started) を参照してください。
+
 **モデル設定 (Model Settings)**
 
 | 設定 | デフォルト | フラグ | 説明 |

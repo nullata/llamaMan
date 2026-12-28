@@ -58,7 +58,7 @@ GPU 名称在显卡提供时取自 sysfs。其他 AMD 显卡按 llamaMan 自带�
 <a id="request-recording--stats"></a>
 ## 请求记录与统计
 
-位于 **Settings → App Settings → Request recording**：**Off**（默认关闭）/ **Per request** / **Per conversation**（按 system prompt + 第一条用户消息的内容哈希对对话轮次进行分组）。每条记录都会捕获请求体 + 信封字段（模型、endpoint、状态、耗时、token 计数）以及**精确的单轮指标**（在生成时间窗口内测量的吞吐量；TTFT）。记录存储在 `RECORDINGS_DIR`（JSON）或 `request_log` 表（MariaDB）中。**Retention (days)** 每小时执行修剪清理（`0` = 永久保留）。
+位于 **Settings → App Settings → Request recording**：**Off**（默认关闭）/ **Per request** / **Per conversation**（按 system prompt + 第一条用户消息的内容哈希对对话轮次进行分组）。每条记录都会捕获请求体 + 信封字段（模型、endpoint、状态、耗时、token 计数）以及**精确的单轮指标**（在生成时间窗口内测量的吞吐量；TTFT）。记录存储在 `RECORDINGS_DIR`（JSON）或 `request_log` 表（MariaDB）中。**Retention (days)** 每小时执行修剪清理（`0` = 永久保留）。 语音转文字请求会记录音频的文件名、大小和哈希以及转写结果，从不记录音频本身：参见[语音转文字](WHISPER.md#request-log)。
 
 每个实例卡片都提供一个 **Stats** 按钮（请求数、平均/峰值吞吐量、平均 TTFT/延迟、token 总数、活跃时间跨度），由请求日志汇总生成 —— 因此在实例停止后数据依然保留，而在关闭记录功能时显示为空状态。顶部的 **Logging** 链接可打开全页面仪表盘（概览卡片、近期对话、单对话下钻详情），支持 24h / 7d / 30d / 全部 时间窗口选择器，并在对话列表上提供按模型和按日期的筛选。
 

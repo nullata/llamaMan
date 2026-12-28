@@ -5,7 +5,7 @@
 <h3 align="center">One endpoint for all your local models.</h3>
 
 <p align="center">
-  Launch, sleep, wake and evict <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> and <a href="docs/en/STRATA.md">Strata</a> containers on one machine or a whole cluster,<br>
+  Launch, sleep, wake and evict <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, <a href="docs/en/STRATA.md">Strata</a> and <a href="docs/en/WHISPER.md">whisper.cpp</a> containers on one machine or a whole cluster,<br>
   behind a single Ollama-, OpenAI- and Anthropic-compatible API, driven from a browser UI.
 </p>
 
@@ -80,8 +80,8 @@ Per-GPU VRAM, container CPU/RAM, per-instance throughput and latency, and record
 </td>
 <td valign="top">
 
-**🖼️ Image & PDF input**<br>
-Vision models with `--mmproj`; PDFs rasterized page by page.
+**🖼️ Image, PDF & speech input**<br>
+Vision models with `--mmproj`; PDFs rasterized page by page; [speech to text](docs/en/WHISPER.md) with whisper.cpp, on GPU or CPU.
 
 </td>
 </tr>
@@ -263,6 +263,7 @@ How it works in depth - request flow, queue-aware dispatch, failure behavior, de
 | [Clustering](docs/en/CLUSTERING.md) | Multi-node setup: shared DB, heartbeats, shared-queue load balancing, waking under load, routing errors |
 | [Knowledge Base & MCP](docs/en/KNOWLEDGE-BASE.md) | Topics, embeddings, MCP endpoint, access modes |
 | [Strata](docs/en/STRATA.md) | The second inference engine: setup, catalogue, limits, design notes |
+| [Speech to text](docs/en/WHISPER.md) | whisper.cpp: models, launch settings, images, `/v1/audio/transcriptions` and `/v1/audio/translations`, the request log |
 | [REST API](docs/en/API.md) | Core endpoints: instances, downloads, presets, settings, request log, launch-body quirks |
 | [Troubleshooting](docs/en/TROUBLESHOOTING.md) | The full symptom → fix table |
 
@@ -284,7 +285,7 @@ Full table: [Troubleshooting](docs/en/TROUBLESHOOTING.md).
 
 ## 🙏 Credits
 
-This work would not be possible without [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and [Strata](https://github.com/Niko1221/Strata).
+This work would not be possible without [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [Strata](https://github.com/Niko1221/Strata).
 
 ## 📄 License
 

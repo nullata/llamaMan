@@ -5,7 +5,7 @@
 <h3 align="center">Одна точка входа для всех ваших локальных моделей.</h3>
 
 <p align="center">
-  Запускает, усыпляет, будит и вытесняет контейнеры <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> и <a href="STRATA.md">Strata</a> на одной машине или во всём кластере,<br>за единым Ollama-, OpenAI- и Anthropic-совместимым API, с управлением из браузера.
+  Запускает, усыпляет, будит и вытесняет контейнеры <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, <a href="STRATA.md">Strata</a> и <a href="WHISPER.md">whisper.cpp</a> на одной машине или во всём кластере,<br>за единым Ollama-, OpenAI- и Anthropic-совместимым API, с управлением из браузера.
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 ## 🦙 Что это
 
-llamaMan — движок оркестрации для локальных серверов инференса. Он запускает, усыпляет, будит и вытесняет контейнеры [llama.cpp](https://github.com/ggml-org/llama.cpp) и [Strata](STRATA.md) на одной или нескольких машинах и ставит их все за единый эндпоинт, совместимый с Ollama и OpenAI, — управление через браузерный UI и REST API. Готовый Docker-образ опубликован на Docker Hub: **[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**.
+llamaMan — движок оркестрации для локальных серверов инференса. Он запускает, усыпляет, будит и вытесняет контейнеры [llama.cpp](https://github.com/ggml-org/llama.cpp), [Strata](STRATA.md) и [whisper.cpp](WHISPER.md) на одной или нескольких машинах и ставит их все за единый эндпоинт, совместимый с Ollama и OpenAI, — управление через браузерный UI и REST API. Готовый Docker-образ опубликован на Docker Hub: **[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**.
 
 Собственного кода инференса и зависимости от GPU у него нет: движки работают как соседние контейнеры через Docker-сокет, поэтому обновление llama.cpp — это просто pull более свежего образа `server`. Запрос к незапущенной модели запускает или будит её по требованию, а когда достигнут лимит одновременно загруженных моделей, дольше всех простаивающая вытесняется, чтобы освободить место. При включённой кластеризации узлы делят состояние через общую базу данных и heartbeat-сигналы, а запрос к группе очереди уходит наименее загруженному бодрствующему участнику на любом узле — если его локальная очередь переполняется, запрос переходит к пиру со свободной ёмкостью.
 
@@ -81,8 +81,8 @@ VRAM по GPU, CPU/RAM контейнера, по-инстансные TTFT / th
 </td>
 <td valign="top">
 
-**🖼️ Ввод изображений и PDF**<br>
-vision-модели с `--mmproj`; PDF растеризуются постранично
+**🖼️ Ввод изображений, PDF и речи**<br>
+vision-модели с `--mmproj`; PDF растеризуются постранично; [речь в текст](WHISPER.md) с whisper.cpp, на GPU или CPU
 
 </td>
 </tr>
@@ -264,6 +264,7 @@ flowchart LR
 | [Кластер](CLUSTERING.md) | Многоузловая настройка: общая БД, heartbeat, балансировка общей очереди, пробуждение под нагрузкой, ошибки маршрутизации |
 | [База знаний и MCP](KNOWLEDGE-BASE.md) | Темы, эмбеддинги, MCP-эндпоинт, режимы доступа |
 | [Strata](STRATA.md) | Второй движок инференса: настройка, каталог, ограничения, заметки по дизайну |
+| [Речь в текст](WHISPER.md) | whisper.cpp: модели, параметры запуска, образы, `/v1/audio/transcriptions` и `/v1/audio/translations`, журнал запросов |
 | [REST API](API.md) | Основные эндпоинты: инстансы, загрузки, пресеты, настройки, журнал запросов, особенности тела запуска |
 | [Устранение неполадок](TROUBLESHOOTING.md) | Полная таблица симптом → решение |
 
@@ -285,7 +286,7 @@ flowchart LR
 
 ## 🙏 Благодарности
 
-Эта работа была бы невозможна без [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) и [Strata](https://github.com/Niko1221/Strata).
+Эта работа была бы невозможна без [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) и [Strata](https://github.com/Niko1221/Strata).
 
 ## 📄 Лицензия
 

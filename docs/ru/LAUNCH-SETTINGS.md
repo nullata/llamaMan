@@ -26,6 +26,8 @@
 <a id="launch-settings-reference"></a>
 ## Справочник настроек запуска
 
+У модели whisper.cpp своя короткая форма (**Language**, **Threads**, **CPU only**): см. [Речь в текст](WHISPER.md#getting-started).
+
 **Model Settings**
 
 | Настройка | По умолчанию | Флаг | Заметки |

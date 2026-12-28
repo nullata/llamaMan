@@ -26,6 +26,8 @@ Cada instância expõe uma API compatível com OpenAI na porta atribuída. Quand
 <a id="launch-settings-reference"></a>
 ## Referência das configurações de lançamento
 
+Um modelo whisper.cpp mostra um formulário curto próprio (**Language**, **Threads**, **CPU only**): veja [Fala para texto](WHISPER.md#getting-started).
+
 **Model Settings**
 
 | Configuração | Padrão | Flag | Notas |
