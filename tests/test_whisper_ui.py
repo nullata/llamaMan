@@ -283,6 +283,13 @@ class MarkupTests(unittest.TestCase):
                 self.assertIsNotNone(group, f"{field} is in no group tagged data-reads")
                 self.assertIn(key, re.search(r'data-reads="([^"]*)"', group).group(1).split())
 
+    def test_a_tagged_group_holds_no_required_field(self):
+        # Hidden, a required field stops the browser from sending the form
+        # ("not focusable"); the engines that read it check it themselves.
+        for m in re.finditer(r'<(div)\b[^>]*data-reads="[^"]*"[^>]*>', self.html):
+            group = self.html[m.start():_end(self.html, m.start())]
+            self.assertNotRegex(group, r"<(input|select|textarea)\b[^>]*\brequired\b", m.group(0))
+
     def test_strata_still_reads_every_tagged_group(self):
         from core.engines import page_engines
         (strata,) = [e for e in page_engines() if e["name"] == "strata"]
