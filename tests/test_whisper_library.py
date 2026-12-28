@@ -14,7 +14,7 @@ import shutil
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import Flask
 
@@ -25,6 +25,8 @@ os.environ.setdefault("LOGS_DIR", os.path.join(REPO_ROOT, "test-logs"))
 os.environ.setdefault("LLAMAMAN_NODE_NAME", "test-node")
 
 import api.engines as engines_api
+import api.instances as instances_api
+import api.presets as presets_api
 from api.models import discover_models
 from core.engines import (describe_engines, file_engine_models, file_only_engine, page_engines,
                           parse_engine, validate_launch)
@@ -151,6 +153,82 @@ class LaunchTests(_Dir):
         # Launching checks it again on the node that runs it.
         self.assertEqual(parse_engine({"engine": "whisper"}, self.p("elsewhere", "ggml-base.bin")),
                          ("whisper", None))
+
+
+class FormLaunchTests(_Dir):
+    """The launch form and Save Preset send whisper.cpp no context size: it
+    has none, so neither the launch nor the preset may require one."""
+
+    BODY = {"engine": "whisper", "port": 8000, "gpu_devices": "", "idle_timeout_min": 0, "max_concurrent": 1,
+            "max_queue_depth": 200, "share_queue": False, "share_queue_group": "", "share_queue_fallback": False,
+            "auto_restart_on_crash": False, "exclude_from_max_models": False,
+            "whisper_cpu_only": True, "whisper_threads": 4, "whisper_language": "en"}
+
+    def setUp(self):
+        super().setUp()
+        from core.state import instances, instances_lock
+        with instances_lock:
+            saved = dict(instances)
+            instances.clear()
+
+        def _restore():
+            with instances_lock:
+                instances.clear()
+                instances.update(saved)
+        self.addCleanup(_restore)
+        self.whisper = _ggml(self.p("w", "ggml-base.bin"), BASE)
+        self.gguf = _write(self.p("m", "model.gguf"), b"GGUF" + b"\0" * 64)
+        app = Flask(__name__)
+        app.register_blueprint(instances_api.bp)
+        app.register_blueprint(presets_api.bp)
+        self.client = app.test_client()
+
+    def _launch(self, body):
+        with patch("api.instances.launch_instance", return_value=({"id": "inst-w"}, None)) as launch, \
+             patch("api.instances._public_instance", side_effect=lambda inst: inst), \
+             patch("api.instances.get_vendor", return_value="cuda"), \
+             patch("api.instances._admin_ui_enforces_eviction", return_value=False), \
+             patch("api.instances._would_ui_launch_exceed_limit", return_value=False):
+            resp = self.client.post("/api/instances", json=body)
+        return resp, launch
+
+    def _save(self, path, body):
+        storage = Mock()
+        storage.get_preset.return_value = {}
+        with patch("api.presets.get_storage", return_value=storage), \
+             patch("api.presets._apply_live_preset_changes"):
+            resp = self.client.put(f"/api/presets/{path.lstrip('/')}", json=body)
+        return resp, (storage.save_preset.call_args.args[1] if storage.save_preset.called else None)
+
+    def test_the_form_launches_it_without_a_context_size(self):
+        from core.engines import ENGINES
+        resp, launch = self._launch({**self.BODY, "model_path": self.whisper})
+        self.assertEqual(resp.status_code, 201, resp.get_json())
+        kw = launch.call_args.kwargs
+        self.assertEqual(kw["engine"], "whisper")
+        self.assertEqual(kw["engine_options"],
+                         {"whisper_cpu_only": True, "whisper_threads": 4, "whisper_language": "en"})
+        self.assertEqual(kw["ctx_size"], ENGINES["whisper"].default_ctx_size)
+
+    def test_llamacpp_still_needs_a_context_size(self):
+        resp, launch = self._launch({"model_path": self.gguf, "port": 8000})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("ctx_size is required", resp.get_json()["error"])
+        launch.assert_not_called()
+
+    def test_a_whisper_preset_saves_without_a_context_size(self):
+        resp, saved = self._save(self.whisper, self.BODY)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertEqual(saved.get("engine"), "whisper")
+        self.assertIsNone(saved.get("ctx_size"))
+        self.assertEqual((saved["whisper_cpu_only"], saved["whisper_threads"], saved["whisper_language"]),
+                         (True, 4, "en"))
+
+    def test_a_llamacpp_preset_still_needs_a_context_size(self):
+        resp, saved = self._save(self.gguf, {"n_gpu_layers": -1})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("ctx_size is required", resp.get_json()["error"])
+        self.assertIsNone(saved)
 
 
 class RecommendedTests(unittest.TestCase):
