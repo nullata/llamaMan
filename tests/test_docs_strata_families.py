@@ -41,6 +41,12 @@ class StrataFamilyDocs(unittest.TestCase):
                    "`MODELS_DIR/strata/nemochonk/`", "`tokenizer/`", "`strata/nemochonk-<build>`", "DMTP5", "xhigh")
         self.check("(#nemochonk-nano-95b-a7b)")
 
+    def test_deepseek(self):
+        self.check("DeepSeek-V4.1-Flash-1214", "`DSV41_FAMILIES`", "`ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`",
+                   "`deepseek-ai/DeepSeek-V4.1-Flash-1214`", "IQ4_NL", "MXFP8", "`MODELS_DIR/strata/deepseek41/`",
+                   "`strata/deepseek41-<build>`", "DSpark-3", "`strata_parallel`", "xhigh")
+        self.check("(#deepseek-v41-flash-1214)")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -186,7 +186,7 @@ class CatalogueTests(unittest.TestCase):
 
     def test_a_family_llamaman_does_not_run_yet_is_left_out(self):
         dump = copy.deepcopy(self.dump)
-        dump["builds"][GLIMMER]["kind"] = "dsv41"
+        dump["builds"][GLIMMER]["kind"] = "mystery"
         (families, _, _), log = _convert(dump)
         self.assertNotIn(GLIMMER, families)
         self.assertIn("doesn't run it yet", log.warning.call_args.args[0])
@@ -289,6 +289,7 @@ class LaunchTests(_WithGlimmer):
         self.assertEqual({k: env[k] for k in ("FAMILY", "MODEL", "CONTEXT", "VISION", "PARALLEL", "PARALLEL_SETUP", "MTP")},
                          {"FAMILY": GLIMMER, "MODEL": "UD-Q4_K_XL", "CONTEXT": "1048576", "VISION": "cpu",
                           "PARALLEL": "16", "PARALLEL_SETUP": "1", "MTP": "off"})
+        self.assertNotIn("TAG", env)        # its tag is glimmer-: the entry script's default
         # setup plans its memory for the slots: a new count sets up again
         self.assertEqual(self.eng.setup_settings(self.MODEL, opts)["parallel"], 16)
         self.assertIn('[ -n "${PARALLEL_SETUP:-}" ]; then set -- "$@" --parallel "$PARALLEL"', S.ENTRY_SCRIPT)

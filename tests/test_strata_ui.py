@@ -181,6 +181,25 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertIn("NemoChonk", m.group(1))
         self.assertIn("DMTP5", m.group(1))
 
+    def test_the_drafting_and_slots_tips_name_deepseek(self):
+        # #229: DeepSeek-V4.1-Flash drafts with DSpark-3 and serves up to 8
+        # requests at once, which its setup plans for.
+        tips = {}
+        for field in ("f-strata-mtp", "f-strata-parallel"):
+            m = re.search(r'<label for="' + field + r'">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                          r'data-tip="([^"]*)"', self.html)
+            tips[field] = m.group(1)
+        self.assertIn("DeepSeek-V4.1-Flash", tips["f-strata-mtp"])
+        self.assertIn("DSpark-3", tips["f-strata-mtp"])
+        self.assertIn("1 to 8 on Qwen3.6 and DeepSeek-V4.1-Flash", tips["f-strata-parallel"])
+
+    def test_a_build_with_engram_formats_offers_them_at_download(self):
+        # #229: DeepSeek-V4.1-Flash's Engram is IQ4_NL or MXFP8, picked when it downloads.
+        js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
+        self.assertIn('class="strata-engram"', js)
+        self.assertIn("(m.engrams || [])", js)
+        self.assertIn("JSON.stringify(engram ? { model: modelId, engram } : { model: modelId })", js)
+
     def test_each_model_offers_its_own_context_choices(self):
         js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
         self.assertIn("(m.context_choices || info.context_choices || [])", js)
