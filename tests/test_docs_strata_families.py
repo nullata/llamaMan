@@ -47,6 +47,11 @@ class StrataFamilyDocs(unittest.TestCase):
                    "`strata/deepseek41-<build>`", "DSpark-3", "`strata_parallel`", "xhigh")
         self.check("(#deepseek-v41-flash-1214)")
 
+    def test_qwen4_gguf_builds_from_other_repos(self):
+        self.check("`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`", "`SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF`",
+                   "`Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF`", "`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`",
+                   "`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`", "`<file>-00002-of-00002.gguf`")
+
 
 if __name__ == "__main__":
     unittest.main()
