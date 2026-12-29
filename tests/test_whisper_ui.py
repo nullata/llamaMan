@@ -270,6 +270,12 @@ class MarkupTests(unittest.TestCase):
         self.assertRegex(self.html, r'<input id="f-whisper-threads" type="number" min="0"')
         self.assertRegex(self.html, r'<input id="f-whisper-cpu-only" type="checkbox"')
 
+    def test_cpu_only_sits_in_a_toggle_row_like_the_forms_other_switches(self):
+        # In the field grid a lone switch sits out of line with the inputs
+        # beside it; the form's other switches sit in a toggle row.
+        self.assertIsNotNone(_enclosing(self.html, 'id="f-whisper-cpu-only"', "launch-toggle-table"))
+        self.assertIsNone(_enclosing(self.html, 'id="f-whisper-cpu-only"', "launch-section-grid"))
+
     # The shared fields whisper.cpp doesn't read, and the key each is shown for.
     TAGGED = {'id="f-ctx-size"': "ctx_size", 'id="f-thinking-override"': "thinking_override",
               'id="f-thinking-budget-override"': "thinking_budget_tokens_override",
