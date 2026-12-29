@@ -1668,13 +1668,12 @@ def api_container_stats():
             inst = instances.get(inst_id)
             if not inst:
                 return []
-        # CPU-only launches (GPU Layers = 0) get no GPU attached, so don't
-        # label them with one. Mirrors the device gating in _run_container.
-        try:
-            if int(inst.get("config", {}).get("n_gpu_layers", -1)) == 0:
-                return []
-        except (TypeError, ValueError):
-            pass
+        # An instance given no GPU (llama.cpp's GPU Layers = 0, whisper.cpp's
+        # CPU Only) isn't labelled with one: the engine's own rule, as
+        # _run_container applies it.
+        config = inst.get("config") or {}
+        if get_engine(config, inst.get("model_path")).gpu_attachment(config, vendor) == "none":
+            return []
         if vendor not in ("cuda", "rocm", "intel", "vulkan") or not gpu_map:
             return []
         effective = _resolve_gpu_devices(inst.get("config", {}).get("gpu_devices"))
