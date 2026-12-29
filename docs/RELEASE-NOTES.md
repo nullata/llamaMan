@@ -14,6 +14,9 @@
 - **"MTP Drafting" is now "Drafting"** on the launch form, since it also sets the new families' drafters. #231
 - The startup warnings about Strata families llamaMan doesn't support, Qwen4 builds left out and the dropped Hy4-Flash family are gone. #231
 
+### Fixed
+- **Ctrl+K in an open dialog goes to that dialog's search box.** With the Strata models list open, it jumped to the dashboard's search behind it. A dialog without a search box now keeps the focus where it is. #231
+
 ### Notes
 - No storage-format or migration changes.
 - The new families need a Strata image of 0.2.44 or later.
