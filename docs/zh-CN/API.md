@@ -58,16 +58,19 @@
 | `GET` | `/api/model-layers?path=<path>` | 从 GGUF 元数据中读取层数 |
 | `GET` | `/api/disk-space` | 模型卷的可用/已用空间 |
 | `GET` / `PUT` / `DELETE` | `/api/presets/<model_path>` | 获取 / 保存 / 删除预设（`GET /api/presets` 列出所有预设） |
-| `GET` | `/api/engines` | 当前节点的推理引擎：可用性（附原因）、功能特性、启动字段、Strata 的模型目录 |
+| `GET` | `/api/engines` | 当前节点的推理引擎：可用性（附原因）、功能特性、启动字段、Strata 的模型目录、whisper.cpp 的推荐模型（每个都带有在本节点上的下载状态）及其支持的语言 |
 | `GET` | `/api/archive` | 归档状态（`enabled`、`available`、`reason`、`free_bytes`）及迁移任务 |
 | `POST` | `/api/archive` | 归档模型：`{"path": "/models/..."}`（移动其整个文件夹）。使用中时返回 409 |
 | `POST` | `/api/archive/restore` | 恢复已归档模型：`{"path": "<ARCHIVE_DIR>/..."}` |
 | `DELETE` | `/api/archive/jobs/<id>` | 取消排队中/运行中的迁移（保留源文件），或移除已完成的任务 |
 | `POST` | `/api/engines/strata/download` | 预下载 Strata 模型的分片（`{"model": "strata/qwen-IQ2_XS"}`，可选 `hf_token_id` / `speed_limit_mbps`） |
+| `POST` | `/api/engines/whisper/download` | 下载 whisper.cpp 的一个推荐模型（`{"model": "ggml-base.bin"}`，可选 `hf_token_id` / `speed_limit_mbps`）。已下载或有未完成的下载时返回 409 |
 
 下载请求体：`{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`。留空 `filename` 会拉取整个仓库。
 
 实例和预设支持可选的 `engine`（默认 `llamacpp`，或 `strata`；可从 `/strata/...` 模型路径推断），对于 Strata 还支持 `strata_vision`（`no`/`yes`/`cpu`）、`strata_kv`（`""`/`int8`/`q4_0`/`k8v4`）、`strata_low_ram`（`auto`/`on`/`off`）、`strata_layer_split`（留空 = auto，或后续每块 GPU 起始的层，例如 `18` 或 `16,32`）、`strata_watchdog_s` / `strata_watchdog_io_s`（整数秒；留空 = Strata 默认值，`0` = 关闭）、`strata_conv_cache_mib`（MB；留空 = Strata 的选择，`0` = 关闭）、`strata_conv_cache_slots`（`1`-`64`；留空 = Strata 默认值，4）以及 `strata_route_tail_skip`（`0` = 关闭，默认，或 `1`-`9`；不适用于 Qwen3.6-35B-A3B 和 Inkling-2-Mini）。Qwen3.6-35B-A3B 还支持 `strata_parallel`（`1` 到 `8`，默认 `1`），Inkling-2-Mini 支持 `1` 到 `64`；其他 Strata 系列会拒绝大于 `1` 的值。从 Inkling-2-Mini 的 `.strata` 文件启动时默认使用 `strata`，并拒绝 `llamacpp`。Qwen4-35B-A3B 支持 `strata_kv`（`int8`/`q4_0`/`k8v4`，默认 `int8`）、`strata_mtp`（`auto`/`on`/`off`，默认 `auto`）和 `strata_loop`（`off`/`on`，默认 `off`）；从其 `.strata` 文件启动时同样默认使用 `strata`。其 `thinking_override` 支持 `off`/`low`/`high`/`xhigh`；旧的 `strata_effort` 会按此读取。Ling-3.2-Air 接受 `strata_thinking`（`off`/`on`，默认 `off`）、`strata_mtp`（`auto`/`on`/`off`，默认 `auto`）和 `strata_tier`（`auto`/`A`/`B`/`C`，默认 `auto`）。每一项也接受 `""`（默认）：不传参数，由镜像的 setup 决定（所写默认值为镜像的默认值）。Strata 模型路径为虚拟路径：`/strata/<family>-<SIZE>`，例如 `PUT /api/presets/strata/qwen-IQ2_XS`。参见 [Strata](STRATA.md)。
+
+引擎 `whisper`（whisper.cpp）接受 `whisper_cpu_only`（`true`/`false`）、`whisper_threads`（整数；默认的 `0` 表示节点核心数的一半）和 `whisper_language`（默认的 `auto`，或 whisper.cpp 支持的语言代码，例如 `en`）。它不需要 `ctx_size`，`max_concurrent` 始终为 `1`。whisper.cpp 模型文件（`ggml-*.bin`）默认使用 `whisper`，其他引擎会拒绝它。参见[语音转文字](WHISPER.md)。
 
 <a id="model-errors-on-inference-routes"></a>
 ## 推理路由上的模型错误
@@ -107,4 +110,5 @@ Anthropic：`/v1/messages`（自动按需启动）和 `/v1/messages/count_tokens
 `/v1/models` 同时带有 OpenAI 的字段和 Anthropic 的字段 (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`)，因此两种 SDK 读取的是同一个列表。`/v1/models/<id>` 返回单个模型。
 Rerank：`/v1/rerank`（也可用 `/rerank`、`/v1/reranking`），与 `/v1/embeddings` 一样按 `model` 路由并自动启动。实例必须以 `--reranking` 运行 llama-server（例如在 Extra Args 中加入 `--reranking`）；否则会返回 llama-server 自身的 501 错误。
 决策模型：`/v1/systemone`（自动启动）- 参见[决策模型](MODELS.md#decision-models)。
+语音转文字：`/v1/audio/transcriptions` 与 `/v1/audio/translations`（`multipart/form-data`，自动启动），与其他路由一样按 `model` 路由，集群中也是如此。`/v1/models` 会列出语音模型；Ollama API 不列出它们。模型类型与路由不符时返回 `422`，上传超过上限时返回 `413`。参见[语音转文字](WHISPER.md#api)。
 知识库：`/api/kb/*`（仅限管理员）及 MCP endpoint `/mcp/knowledge` - 参见[知识库与 MCP](KNOWLEDGE-BASE.md)。集群节点间 endpoint 使用 `X-Cluster-Secret` - 参见[集群](CLUSTERING.md)。

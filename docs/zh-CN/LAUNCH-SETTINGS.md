@@ -25,6 +25,8 @@
 <a id="launch-settings-reference"></a>
 ## 启动设置参考
 
+whisper.cpp 模型会显示自己的简短表单（**Language**、**Threads**、**CPU only**）：参见[语音转文字](WHISPER.md#getting-started)。
+
 **模型设置 (Model Settings)**
 
 | 设置项 | 默认值 | 命令行标志 | 说明 |

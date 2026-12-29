@@ -35,11 +35,11 @@ class EngineImagesTests(unittest.TestCase):
             return app.test_client().get("/api/images").get_json()
 
     def test_hidden_when_disabled(self):
-        self.assertEqual(self._get(False, True)["engine_images"], [])
+        self.assertNotIn("strata", [e["engine"] for e in self._get(False, True)["engine_images"]])
 
     def test_strata_built_image_listed(self):
         data = self._get(True, False)
-        (img,) = data["engine_images"]
+        (img,) = [e for e in data["engine_images"] if e["engine"] == "strata"]
         self.assertEqual(img["name"], "strata:latest")
         self.assertFalse(img["present"])
         self.assertEqual(img["build_command"], "docker build -t strata:latest .")
@@ -52,7 +52,7 @@ class EngineImagesTests(unittest.TestCase):
             {"name": "ghcr.io/someone/strata:latest", "engine": "strata", "last_pulled_at": 5},
         ]})
         self.assertNotIn("ghcr.io/someone/strata:latest", [i["name"] for i in data["images"]])
-        (img,) = data["engine_images"]
+        (img,) = [e for e in data["engine_images"] if e["engine"] == "strata"]
         self.assertEqual([p["name"] for p in img["pulled"]], ["ghcr.io/someone/strata:latest"])
         self.assertEqual(img["pulled"][0]["last_pulled_at"], 5)
 
@@ -115,7 +115,9 @@ class LaunchFormMarkupTests(unittest.TestCase):
             cls.html = f.read()
 
     def _group_tag(self, field_id):
-        m = re.search(r'<div class="form-group"(?: id="[^"]+")?( data-engine-only="\w+"(?: hidden)?)?>\s*'
+        # data-reads (shown for engines reading a field) is no engine tag.
+        m = re.search(r'<div class="form-group"(?: id="[^"]+")?(?: data-reads="[^"]*")?'
+                      r'( data-engine-only="\w+"(?: hidden)?)?>\s*'
                       r'<span class="label-row">\s*<label for="' + re.escape(field_id) + '">', self.html)
         self.assertIsNotNone(m, field_id)
         return m.group(1)
@@ -183,7 +185,8 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertIn('<span class="text-meta" data-engine-only="llamacpp">Two-tier defense', self.html)
 
     def test_image_pdf_section_shared_mmproj_parts_llamacpp_only(self):
-        sec = re.search(r'<div class="form-group full launch-settings-section" id="image-pdf-section">', self.html)
+        sec = re.search(r'<div class="form-group full launch-settings-section" id="image-pdf-section"'
+                        r'(?: data-reads="[^"]*")?>', self.html)
         self.assertIsNotNone(sec)                                   # not engine-gated
         self.assertRegex(self.html, r'<label class="toggle-switch" for="f-mmproj-enabled" data-engine-only="llamacpp"')
         self.assertEqual(self._group_tag("f-mmproj-path"), ' data-engine-only="llamacpp"')

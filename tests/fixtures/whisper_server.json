@@ -1,0 +1,43 @@
+{
+ "_about": "Responses recorded from whisper.cpp 1.9.6-dev's whisper-server (ghcr.io/ggml-org/whisper.cpp:main-cuda, ggml-base.bin) for #227: samples/jfk.wav in each response_format, a Hindi clip with translate=true, a request without a file and a file that isn't audio.",
+ "json": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"text\":\" And so my fellow Americans, ask not what your country can do for you,\\n ask what you can do for your country.\\n\"}"
+ },
+ "text": {
+  "status": 200,
+  "content_type": "text/html; charset=utf-8",
+  "body": " And so my fellow Americans, ask not what your country can do for you,\n ask what you can do for your country.\n"
+ },
+ "srt": {
+  "status": 200,
+  "content_type": "application/x-subrip",
+  "body": "1\n00:00:00,000 --> 00:00:07,600\n And so my fellow Americans, ask not what your country can do for you,\n\n2\n00:00:07,600 --> 00:00:10,600\n ask what you can do for your country.\n\n"
+ },
+ "vtt": {
+  "status": 200,
+  "content_type": "text/vtt",
+  "body": "WEBVTT\n\n00:00:00.000 --> 00:00:07.600\n And so my fellow Americans, ask not what your country can do for you,\n\n00:00:07.600 --> 00:00:10.600\n ask what you can do for your country.\n\n"
+ },
+ "verbose_json": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"task\":\"transcribe\",\"language\":\"english\",\"duration\":11.0,\"text\":\" And so my fellow Americans, ask not what your country can\\n do for you,\\n ask what you can do for your country.\\n\",\"segments\":[{\"id\":0,\"text\":\" And so my fellow Americans, ask not what your country can\",\"start\":0.0,\"end\":6.640000000000001,\"tokens\":[400,370,452,7177,6280,11,1029,406,437,428,1941,393],\"words\":[{\"word\":\" And\",\"start\":0.32,\"end\":0.4,\"t_dtw\":-1,\"probability\":0.6731274127960205},{\"word\":\" so\",\"start\":0.4,\"end\":0.52,\"t_dtw\":-1,\"probability\":0.99112468957901},{\"word\":\" my\",\"start\":0.6900000000000001,\"end\":0.9400000000000001,\"t_dtw\":-1,\"probability\":0.7284020185470581},{\"word\":\" fellow\",\"start\":0.9400000000000001,\"end\":1.75,\"t_dtw\":-1,\"probability\":0.9967741370201111},{\"word\":\" Americans\",\"start\":1.75,\"end\":2.11,\"t_dtw\":-1,\"probability\":0.9207978248596191},{\"word\":\",\",\"start\":3.29,\"end\":3.49,\"t_dtw\":-1,\"probability\":0.3498859703540802},{\"word\":\" ask\",\"start\":3.49,\"end\":4.24,\"t_dtw\":-1,\"probability\":0.7497057318687439},{\"word\":\" not\",\"start\":4.24,\"end\":4.3,\"t_dtw\":-1,\"probability\":0.8231205940246582},{\"word\":\" what\",\"start\":5.03,\"end\":5.3500000000000005,\"t_dtw\":-1,\"probability\":0.8134068250656128},{\"word\":\" your\",\"start\":5.41,\"end\":5.74,\"t_dtw\":-1,\"probability\":0.9785096049308777},{\"word\":\" country\",\"start\":5.74,\"end\":6.390000000000001,\"t_dtw\":-1,\"probability\":0.9975082874298096},{\"word\":\" can\",\"start\":6.390000000000001,\"end\":6.63,\"t_dtw\":-1,\"probability\":0.9771890640258789}],\"temperature\":0.0,\"avg_logprob\":-0.19954439997673035,\"no_speech_prob\":0.04476993903517723},{\"id\":1,\"text\":\" do for you,\",\"start\":6.640000000000001,\"end\":7.6000000000000005,\"tokens\":[360,337,291,11],\"words\":[{\"word\":\" do\",\"start\":6.640000000000001,\"end\":6.92,\"t_dtw\":-1,\"probability\":0.9808977246284485},{\"word\":\" for\",\"start\":7.01,\"end\":7.2700000000000005,\"t_dtw\":-1,\"probability\":0.9675782322883606},{\"word\":\" you\",\"start\":7.2700000000000005,\"end\":7.49,\"t_dtw\":-1,\"probability\":0.980003833770752},{\"word\":\",\",\"start\":7.55,\"end\":7.59,\"t_dtw\":-1,\"probability\":0.6389205455780029}],\"temperature\":0.0,\"avg_logprob\":-0.10408401489257813,\"no_speech_prob\":0.0},{\"id\":2,\"text\":\" ask what you can do for your country.\",\"start\":7.6000000000000005,\"end\":10.6,\"tokens\":[1029,437,291,393,360,337,428,1941,13],\"words\":[{\"word\":\" ask\",\"start\":7.88,\"end\":7.88,\"t_dtw\":-1,\"probability\":0.9269185662269592},{\"word\":\" what\",\"start\":7.930000000000001,\"end\":8.13,\"t_dtw\":-1,\"probability\":0.9733237028121948},{\"word\":\" you\",\"start\":8.290000000000001,\"end\":8.53,\"t_dtw\":-1,\"probability\":0.9908865094184875},{\"word\":\" can\",\"start\":8.53,\"end\":8.81,\"t_dtw\":-1,\"probability\":0.9971506595611572},{\"word\":\" do\",\"start\":8.81,\"end\":8.99,\"t_dtw\":-1,\"probability\":0.9957670569419861},{\"word\":\" for\",\"start\":8.99,\"end\":9.27,\"t_dtw\":-1,\"probability\":0.9975159168243408},{\"word\":\" your\",\"start\":9.27,\"end\":9.58,\"t_dtw\":-1,\"probability\":0.9973218441009521},{\"word\":\" country\",\"start\":9.63,\"end\":10.200000000000001,\"t_dtw\":-1,\"probability\":0.9995652437210083},{\"word\":\".\",\"start\":10.27,\"end\":10.6,\"t_dtw\":-1,\"probability\":0.9023604393005371}],\"temperature\":0.0,\"avg_logprob\":-0.02275237999856472,\"no_speech_prob\":0.04476993903517723}],\"detected_language\":\"english\",\"detected_language_probability\":0.958601713180542,\"language_probabilities\":{\"en\":0.958601713180542,\"de\":0.0017872753087431192,\"es\":0.004240633454173803,\"fr\":0.0019503351068124175,\"ja\":0.0011534730438143015,\"pt\":0.0069481246173381805,\"nl\":0.0016606480348855257,\"ar\":0.001996237551793456,\"it\":0.0014554327353835106,\"he\":0.0012868535704910755,\"el\":0.001803371123969555,\"ur\":0.0011285176733508706,\"la\":0.0024208391550928354,\"cy\":0.0013586089480668306}}"
+ },
+ "translate": {
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"text\":\" There are so many different types of vibhindas in Mirchi.\\n\"}"
+ },
+ "no_file": {
+  "status": 400,
+  "content_type": "text/plain",
+  "body": "Invalid request"
+ },
+ "not_audio": {
+  "status": 500,
+  "content_type": "application/json",
+  "body": "{\"error\":\"FFmpeg conversion failed.\"}"
+ }
+}

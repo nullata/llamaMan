@@ -1,6 +1,7 @@
 # Copyright (c) llamaMan. Licensed under the Elastic License 2.0 - see LICENSE.
 
 import base64
+import hashlib
 import json
 import os
 import threading
@@ -8,11 +9,13 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
 import requests as http_requests
 from flask import Blueprint, Response, jsonify, request
+from werkzeug.formparser import FormDataParser
 
 from config import (
     MODELS_DIR,
@@ -25,7 +28,7 @@ from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
     is_container_running, is_later_split_part,
-    model_name_from_path,
+    model_name_from_path, model_names_from_path,
     request_local_worker,
 )
 from core.loop_detect import (
@@ -149,7 +152,7 @@ def _find_model_by_name(name: str) -> dict | None:
     # one is still matched below, then resolved to part 1 or the file its
     # instance runs (#164).
     for m in models:
-        if model_name_from_path(m["path"]) == name_lower and not is_later_split_part(m["path"]):
+        if name_lower in model_names_from_path(m["path"]) and not is_later_split_part(m["path"]):
             return m
     # A downloaded file another engine runs also answers to that engine's
     # names for it (Strata's "strata/qwen-iq2_xs" or its served
@@ -441,7 +444,7 @@ def _names_file_exactly(model: dict | None, name: str) -> bool:
     """`model` (from _find_model_by_name) was found by its exact file name or an
     engine's served name for it, not by the substring rule."""
     return bool(model) and (
-        bool(model.get("_engine")) or model_name_from_path(model["path"]) == _alias_request(name))
+        bool(model.get("_engine")) or _alias_request(name) in model_names_from_path(model["path"]))
 
 
 def _stopped_alias_error(name: str, model: dict | None) -> "ModelUnavailable | None":
@@ -952,10 +955,11 @@ def _cluster_group_entries(taken_lower: set[str], builder) -> list[dict]:
     return out
 
 
-def _remote_library_entries(taken_lower: set[str], builder) -> list[dict]:
+def _remote_library_entries(taken_lower: set[str], builder, text_only: bool = False) -> list[dict]:
     """Listing entries for other nodes' models ("Advertise remote node models",
     #150). A name already listed is skipped: without node tags the same model
-    on two nodes is one entry, and the request is routed to one of them."""
+    on two nodes is one entry, and the request is routed to one of them.
+    `text_only` (the Ollama API) leaves speech models out."""
     from api.cluster_library import remote_models
     out = []
     try:
@@ -964,7 +968,7 @@ def _remote_library_entries(taken_lower: set[str], builder) -> list[dict]:
         return out
     for node, m, name in found:
         key = name.lower()
-        if key in taken_lower:
+        if key in taken_lower or (text_only and _library_kind(m) != "text"):
             continue
         taken_lower.add(key)
         out.append(builder(node, m, name))
@@ -1076,6 +1080,9 @@ def _list_loaded_models() -> list[dict]:
             continue
 
         model_path = inst["model_path"]
+        # Ollama lists text models only.
+        if _library_kind(model_index.get(os.path.realpath(model_path))) != "text":
+            continue
         server_host = inst.get("_server_host", "localhost")
         server_port = inst.get("_server_port") or inst.get("_internal_port") or inst["port"]
         ready = _probe_server_ready(server_host, server_port)
@@ -1580,6 +1587,8 @@ class _Route:
     check: Callable | None = None      # (inst, model_name) -> 422 message or None
     early: Callable | None = None      # (body, model_name) -> response before any model work
     log_returns: bool = False          # log each non-streamed answer (chat routes)
+    kind: str = "text"                 # the models it serves (core.engines.FOLDER_KINDS)
+    parse: Callable | None = None      # (route) -> (body, refusal): a body that isn't JSON
 
     def error(self, message: str, status: int):
         return jsonify(error_payload(self.family, message, status)), status
@@ -1626,7 +1635,12 @@ def _mark_loaded(inst_id: str) -> None:
 
 
 def _serve(route: _Route):
-    body = request.get_json(force=True)
+    if route.parse is not None:
+        body, refused = route.parse(route)
+        if refused is not None:
+            return refused
+    else:
+        body = request.get_json(force=True)
     raw_name = body.get("model") if isinstance(body, dict) else None
     model_name = raw_name.strip() if isinstance(raw_name, str) else ""
     if not model_name:
@@ -1641,6 +1655,12 @@ def _serve(route: _Route):
     model_name, forwarded = route_model_request(model_name, body)
     if forwarded is not None:
         return forwarded
+
+    # A speech model on a text route, or the other way round: refused before
+    # it is started for nothing.
+    refusal = _kind_refusal(route, model_name)
+    if refusal:
+        return route.error(refusal, 422)
 
     inst, err = _ensure_model_running(model_name, **route.ensure_kwargs())
     if err:
@@ -1701,6 +1721,27 @@ def _serve(route: _Route):
             gate.release()
             if call.handle:
                 finalize_async(call.handle, streamed=False)
+
+
+def _library_kind(m: dict | None) -> str:
+    """What a library entry holds: its engine's kind, text when none says."""
+    return (m or {}).get("kind") or "text"
+
+
+def _kind_refusal(route: _Route, model_name: str) -> str | None:
+    """Why this node's model by that name can't be served on this route, or
+    None (a model this node doesn't have is left to the usual lookup)."""
+    m = _find_model_by_name(model_name)
+    if m is None:
+        return None
+    kind = _library_kind(m)
+    if kind == route.kind:
+        return None
+    if route.kind != "text":
+        return f"model '{model_name}' is not a {route.kind} model"
+    if kind == "speech-to-text":
+        return f"model '{model_name}' is a speech-to-text model; send audio to /v1/audio/transcriptions"
+    return f"model '{model_name}' is a {kind} model, not a text model"
 
 
 def _generation_check(what: str):
@@ -1799,13 +1840,14 @@ _OLLAMA_GENERATE = _Route(endpoint="ollama_generate", family="ollama", prepare=_
 @bp.route("/api/tags", methods=["GET"])
 def llamaman_tags():
     from api.cluster_library import advertise_tag, ollama_remote_entry, self_tag, tagged
-    models = _advertised_library()
+    # The Ollama API serves text models only: speech models aren't listed.
+    models = [m for m in _advertised_library() if _library_kind(m) == "text"]
     entries = [_llamaman_model_entry(m) for m in models]
     if advertise_tag():
         for e in entries:
             e["name"] = e["model"] = tagged(e["name"], self_tag())
     taken = {e["name"].lower() for e in entries}
-    entries.extend(_remote_library_entries(taken, ollama_remote_entry))
+    entries.extend(_remote_library_entries(taken, ollama_remote_entry, text_only=True))
     entries.extend(_cluster_group_entries(taken, _llamaman_group_entry))
     return jsonify({"models": entries})
 
@@ -1879,6 +1921,9 @@ def llamaman_show():
     if forwarded is not None:
         return forwarded
     model = _find_model_by_name(model_name)
+    if _library_kind(model) != "text":
+        return jsonify({"error": f"model '{model_name}' is a {_library_kind(model)} model; "
+                                 "the Ollama API serves text models only"}), 422
     # A share_queue_group name wins over a file it only partially matches, the
     # same rule the request path follows (_ensure_model_running): asked for
     # "humanizer-12b", a node holding humanizer-12b-Q8_0.gguf must describe the
@@ -2334,6 +2379,136 @@ _RERANK = _Route(
     forward=_openai_forwarder("/v1/rerank", _json_text, _json_usage, unreachable_status=502))
 
 
+# --- Speech to text: /v1/audio/transcriptions, /v1/audio/translations ------
+# OpenAI's multipart upload (file, model, language, prompt, response_format,
+# temperature) through the same pipeline. The raw body is cached before the
+# form is read, so a peer gets the upload byte for byte
+# (cluster_library._upload_as_sent). The log records the form and the file's
+# name and size, never the audio.
+
+_AUDIO_FORMATS = {"json": "application/json", "verbose_json": "application/json",
+                  "text": "text/plain", "srt": "application/x-subrip", "vtt": "text/vtt"}
+
+
+def _memory_stream(*_args, **_kwargs) -> BytesIO:
+    return BytesIO()
+
+
+class _InMemoryFormDataParser(FormDataParser):
+    """Werkzeug's form parser with every file part kept in memory: its own
+    writes a file over 500 KB to a temp file on disk, and recordings stay off
+    the disk. The whole upload is in memory already, capped by the limit."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**{**kwargs, "stream_factory": _memory_stream})
+
+
+def _audio_body(route: _Route):
+    from werkzeug.exceptions import RequestEntityTooLarge
+    # Before the form is first read, here or when it is sent on to another
+    # node (api/cluster_library._upload_as_sent).
+    request.form_data_parser_class = _InMemoryFormDataParser
+    limit_mb = rs.audio_upload_max_mb()
+    limit = limit_mb * 1024 * 1024
+    too_big = route.error(f"the upload is larger than {limit_mb} MB, the audio upload limit", 413)
+    if request.content_length is not None and request.content_length > limit:
+        return None, too_big
+    # An upload sent without a length (chunked) is read up to one byte past
+    # the limit: Werkzeug stops there without an error, so a longer read is
+    # the sign it was too big.
+    request.max_content_length = limit + 1
+    try:
+        if len(request.get_data(cache=True)) > limit:
+            return None, too_big
+        form, files = request.form, request.files
+    except RequestEntityTooLarge:
+        return None, too_big
+    upload = files.get("file")
+    if upload is None:
+        return None, route.error("file is required: the audio, sent as multipart/form-data", 400)
+    fmt = (form.get("response_format") or "json").strip()
+    if fmt not in _AUDIO_FORMATS:
+        return None, route.error(f"response_format must be one of {', '.join(_AUDIO_FORMATS)}", 400)
+    audio = upload.read()
+    name = upload.filename or "audio"
+    body = form.to_dict()
+    body["file"] = {"name": name, "size": len(audio), "sha256": hashlib.sha256(audio).hexdigest()}
+    body["_audio"] = (name, audio, upload.mimetype or "application/octet-stream")
+    return body, None
+
+
+def _audio_prepare(task: str):
+    """The form as the engine's server takes it (core.engines Engine.audio_upstream),
+    and the body to log: the same without the audio."""
+    def prepare(body: dict, inst: dict):
+        from core.engines import get_engine
+        fields = {k: v for k, v in body.items() if k not in ("model", "file", "_audio")}
+        path, fields = get_engine(inst.get("config"), inst.get("model_path")).audio_upstream(task, fields)
+        log_body = {k: v for k, v in body.items() if k != "_audio"}
+        return log_body, {"path": path, "fields": fields, "audio": body["_audio"]}
+    return prepare
+
+
+def _audio_forward(call: _Call, stream: bool):
+    from urllib3 import encode_multipart_formdata
+    up = call.upstream_json
+    data, content_type = encode_multipart_formdata([*up["fields"].items(), ("file", up["audio"])])
+    try:
+        resp = request_local_worker(f"http://{call.host}:{call.port}{up['path']}",
+                                    data=data, headers={"Content-Type": content_type})
+    except Exception as e:
+        _report_local_worker_unreachable(call.inst_id, e)
+        if call.handle:
+            call.handle.set_error(502, str(e))
+        return call.route.error(str(e), 502), False
+    try:
+        return _audio_answer(call, resp, up["fields"].get("response_format") or "json"), False
+    finally:
+        resp.close()
+
+
+def _audio_answer(call: _Call, resp, fmt: str):
+    """The engine's answer, as it wrote it, in the format's content type
+    (whisper-server labels text as HTML). The log gets the transcript."""
+    _touch_instance(call.inst_id)
+    update_instance_stats(call.inst_id)
+    status = resp.status_code
+    if status >= 400:
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        msg = data.get("error") if isinstance(data, dict) else None
+        msg = (msg if isinstance(msg, str) else "") or (resp.text or "").strip() or f"upstream returned {status}"
+        # whisper-server answers 500 when ffmpeg can't read the upload: the
+        # client's file is the problem, not the server.
+        if status == 500 and "ffmpeg" in msg.lower():
+            status, msg = 400, f"the file is not audio the model can read ({msg})"
+        if call.handle:
+            call.handle.set_error(status, msg[:500])
+        return call.route.error(msg, status)
+    if _AUDIO_FORMATS[fmt] == "application/json":
+        try:
+            text = (resp.json() or {}).get("text") or ""
+        except (ValueError, AttributeError):
+            if call.handle:
+                call.handle.set_error(502, "the model's answer is not JSON")
+            return call.route.error("the model's answer is not JSON", 502)
+    else:
+        text = resp.text
+    if call.handle:
+        call.handle.set_response(text=text, usage=None, status_code=status)
+    return Response(resp.content, status=status, mimetype=_AUDIO_FORMATS[fmt])
+
+
+_AUDIO_TRANSCRIPTIONS = _Route(
+    endpoint="openai_transcription", family="openai", kind="speech-to-text", parse=_audio_body,
+    prepare=_audio_prepare("transcriptions"), forward=_audio_forward)
+_AUDIO_TRANSLATIONS = _Route(
+    endpoint="openai_translation", family="openai", kind="speech-to-text", parse=_audio_body,
+    prepare=_audio_prepare("translations"), forward=_audio_forward)
+
+
 # --- Anthropic: /v1/messages, /v1/messages/count_tokens ----------------------
 # llama-server and Strata serve the Messages API themselves, so the body goes
 # as sent, with sampling overrides, Thinking and token limits on Anthropic's
@@ -2417,6 +2592,17 @@ def llamaman_rerank():
     llama-server serves it when started with --reranking. All three paths
     llama-server registers go to its /v1/rerank."""
     return _serve(_RERANK)
+
+
+@bp.route("/v1/audio/transcriptions", methods=["POST"])
+def llamaman_v1_audio_transcriptions():
+    return _serve(_AUDIO_TRANSCRIPTIONS)
+
+
+@bp.route("/v1/audio/translations", methods=["POST"])
+def llamaman_v1_audio_translations():
+    """Speech in any language as English text."""
+    return _serve(_AUDIO_TRANSLATIONS)
 
 
 def _touch_instance(inst_id: str):

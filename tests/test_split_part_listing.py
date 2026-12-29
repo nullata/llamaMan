@@ -38,7 +38,7 @@ class _Case(unittest.TestCase):
     def setUp(self):
         for target, value in (
             ("api.llamaman._library", lambda: [_entry(p) for p in (PART2, PART3, PART1, PLAIN)]),
-            ("api.llamaman._remote_library_entries", lambda taken, builder: []),
+            ("api.llamaman._remote_library_entries", lambda taken, builder, **_kw: []),
             ("api.llamaman._cluster_group_entries", lambda taken, builder: []),
             ("api.llamaman._gguf_meta_for", lambda *_a, **_k: {}),
             ("core.model_alias.resolve_to_path", lambda _name: None),

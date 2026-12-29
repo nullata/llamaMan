@@ -14,12 +14,14 @@ import os
 from core.engines.base import Engine
 from core.engines.llamacpp import LlamaCppEngine
 from core.engines.strata import StrataEngine
+from core.engines.whisper import WhisperEngine
 
 DEFAULT_ENGINE = "llamacpp"
 
 ENGINES: dict[str, Engine] = {
     LlamaCppEngine.name: LlamaCppEngine(),
     StrataEngine.name: StrataEngine(),
+    WhisperEngine.name: WhisperEngine(),
 }
 
 
@@ -35,11 +37,13 @@ def engine_for_path(model_path: str | None) -> str | None:
 
 def engine_name(config: dict | None, model_path: str | None = None) -> str:
     """The engine an instance config (or preset) runs on: the recorded one,
-    else the engine owning the model path's virtual model, else llama.cpp."""
+    else the engine owning the model path's virtual model, else the one engine
+    that reads the file (a whisper.cpp model started by a request with no
+    preset), else llama.cpp."""
     name = ((config or {}).get("engine") or "").strip().lower()
     if name in ENGINES:
         return name
-    return engine_for_path(model_path) or DEFAULT_ENGINE
+    return engine_for_path(model_path) or file_only_engine(model_path) or DEFAULT_ENGINE
 
 
 def unknown_engine_error(config_or_name: dict | str | None) -> str | None:
@@ -133,6 +137,23 @@ FOLDER_KINDS = ("text", "speech-to-text", "text-to-speech")
 FOLDER_MARKER = "config.json"
 
 
+def model_file_types() -> dict[str, str]:
+    """{glob: library type} of the model files besides GGUFs that engines may
+    claim (Engine.model_files)."""
+    out = {}
+    for eng in ENGINES.values():
+        for pattern, kind in (eng.model_files or {}).items():
+            out.setdefault(pattern, kind)
+    return out
+
+
+def _claims(eng: Engine, path: str) -> bool:
+    """Whether `eng` says it can run the local model at `path`."""
+    if os.path.isdir(path):
+        return eng.folder_kind(path) in FOLDER_KINDS
+    return bool(eng.file_model_id(path))
+
+
 def folder_markers() -> list[str]:
     """The file-name patterns that make a folder a possible model folder:
     FOLDER_MARKER, then each engine's own folder_markers."""
@@ -197,9 +218,16 @@ def parse_engine(body: dict | None, model_path: str | None = None) -> tuple[str,
     if model_path and (owner or DEFAULT_ENGINE) != name:
         if owner:
             return name, f"'{model_path}' is a {ENGINES[owner].label} model, not {ENGINES[name].label}"
-        if ENGINES[name].capabilities.get("virtual_models") and not ENGINES[name].file_model_id(model_path):
-            return name, (f"{ENGINES[name].label} cannot run '{model_path}': it runs only its "
-                          f"recommended models (download one from the {ENGINES[name].label} settings)")
+        eng = ENGINES[name]
+        if eng.capabilities.get("virtual_models"):
+            if not eng.file_model_id(model_path):
+                return name, (f"{eng.label} cannot run '{model_path}': it runs only its "
+                              f"recommended models (download one from the {eng.label} settings)")
+        # Any other engine runs only the models it claims. A path this node
+        # doesn't have (a shared preset saved elsewhere) is checked again by
+        # the node that launches it.
+        elif os.path.exists(model_path) and not _claims(eng, model_path):
+            return name, f"{eng.label} cannot run '{model_path}': {eng.model_hint()}"
     return name, None
 
 

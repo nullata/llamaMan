@@ -10,7 +10,7 @@
 
 ## 模型
 
-将模型以 `.gguf` 文件或包含 `config.json` 的 HuggingFace 仓库目录形式放置在 `/models` 卷下，或直接使用 UI 中的 **Download** 按钮。
+将模型以 `.gguf` 文件或包含 `config.json` 的 HuggingFace 仓库目录形式放置在 `/models` 卷下，或直接使用 UI 中的 **Download** 按钮。 whisper.cpp 的语音模型（`ggml-*.bin`）也放在这里：参见[语音转文字](WHISPER.md)。
 
 ### 分片 GGUF 与 PLE 表
 
@@ -88,7 +88,7 @@ curl http://localhost:42069/v1/systemone -H "Content-Type: application/json" -d 
 <a id="docker-image-management"></a>
 ## Docker 镜像管理
 
-**Settings → Docker Images**：按名称拉取任意 llama.cpp 镜像，删除旧的本地镜像（默认镜像不可删除；若容器正在使用导致 Docker 拒绝则返回错误），并可按计划自动更新节点的 llama.cpp 镜像（默认镜像以及在此拉取的所有镜像）。每个引擎有自己的卡片，包含其镜像、添加行、默认镜像和自动更新；**Strata engine** 开启时显示 Strata 卡片（Strata 没有默认来源，请输入名称）。**Pull repo & build latest** 将 Strata 仓库的最新提交（GitHub tarball）下载到 `STRATA_SRC_DIR`，并通过 Docker socket 用 BuildKit 构建 *Built image name*。Strata 自己的自动更新会重新拉取已拉取的 Strata 镜像；若仓库已下载，则获取其最新提交，在有变化（或镜像缺失）时重新构建；它从不自行下载仓库。**Delete image & repo** 删除构建的镜像（有运行中的实例使用时拒绝）和已下载的仓库，适用于运行拉取镜像的节点。Strata 启动时优先使用节点上的 **Default Strata image**，否则使用构建的镜像，再否则使用拉取的镜像。参见 [Strata](STRATA.md)。
+**Settings → Docker Images**：按名称拉取任意 llama.cpp 镜像，删除旧的本地镜像（默认镜像不可删除；若容器正在使用导致 Docker 拒绝则返回错误），并可按计划自动更新节点的 llama.cpp 镜像（默认镜像以及在此拉取的所有镜像）。每个引擎有自己的卡片，包含其镜像、添加行、默认镜像和自动更新；**Strata engine** 开启时显示 Strata 卡片（Strata 没有默认来源，请输入名称）。**Pull repo & build latest** 将 Strata 仓库的最新提交（GitHub tarball）下载到 `STRATA_SRC_DIR`，并通过 Docker socket 用 BuildKit 构建 *Built image name*。Strata 自己的自动更新会重新拉取已拉取的 Strata 镜像；若仓库已下载，则获取其最新提交，在有变化（或镜像缺失）时重新构建；它从不自行下载仓库。**Delete image & repo** 删除构建的镜像（有运行中的实例使用时拒绝）和已下载的仓库，适用于运行拉取镜像的节点。Strata 启动时优先使用节点上的 **Default Strata image**，否则使用构建的镜像，再否则使用拉取的镜像。参见 [Strata](STRATA.md)。 whisper.cpp 卡片列出节点的 whisper.cpp 镜像（对应其 GPU 的镜像和 CPU 镜像），以及为它拉取的其他镜像；参见[语音转文字](WHISPER.md#images)。
 
 <a id="model-archive"></a>
 ## 模型归档

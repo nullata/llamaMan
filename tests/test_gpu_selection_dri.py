@@ -229,10 +229,10 @@ class GpuLabelTests(unittest.TestCase):
             instances.clear()
             instances.update(self._saved)
 
-    def labels(self, vendor, gpu_devices=""):
+    def labels(self, vendor, gpu_devices="", **config):
         with instances_lock:
             instances["inst-1"] = {"id": "inst-1", "status": "healthy", "container_id": "c1",
-                                   "config": {"gpu_devices": gpu_devices}}
+                                   "config": {"gpu_devices": gpu_devices, **config}}
         docker_client = Mock()
         docker_client.containers.get.side_effect = Exception("no docker here")
         with patch("core.gpu.get_vendor", return_value=vendor), \
@@ -245,6 +245,13 @@ class GpuLabelTests(unittest.TestCase):
         for vendor in ("vulkan", "intel"):
             self.assertEqual(self.labels(vendor, "0"), ["RX 9070 XT [0]"], vendor)
             self.assertEqual(self.labels(vendor), ["RX 9070 XT [0]", "iGPU [1]"], vendor)
+
+    def test_an_instance_given_no_gpu_names_none(self):
+        # The engine's own rule, as at launch: llama.cpp with GPU Layers 0,
+        # whisper.cpp with CPU Only (#227), which used to name every GPU.
+        self.assertEqual(self.labels("cuda", n_gpu_layers=0), [])
+        self.assertEqual(self.labels("cuda", engine="whisper", whisper_cpu_only=True), [])
+        self.assertEqual(self.labels("cuda", "1", engine="whisper"), ["iGPU [1]"])
 
 
 if __name__ == "__main__":

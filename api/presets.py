@@ -94,13 +94,13 @@ def validate_pretty_name(pretty: str, model_path: str) -> tuple[str, str]:
 
     from api.models import list_models
     from config import MODELS_DIR
-    from core.helpers import model_name_from_path
+    from core.helpers import model_names_from_path
 
     normalized_target = _normalize_model_path(model_path)
     for m in list_models(MODELS_DIR):
         if _normalize_model_path(m["path"]) == normalized_target:
             continue
-        if model_name_from_path(m["path"]) == key:
+        if key in model_names_from_path(m["path"]):
             return "", f"'{pretty}' is already the filename of another model"
 
     taken = existing_aliases(exclude_path=normalized_target)
@@ -139,22 +139,25 @@ def api_preset_get(model_path):
 def api_preset_save(model_path):
     model_path = _normalize_model_path(model_path)
     body = request.get_json(force=True)
-    ctx_size = body.get("ctx_size")
-    if ctx_size in (None, ""):
-        return jsonify({"error": "ctx_size is required"}), 400
-    try:
-        ctx_size = int(ctx_size)
-    except (TypeError, ValueError):
-        return jsonify({"error": "ctx_size must be an integer"}), 400
-    if ctx_size <= 0:
-        return jsonify({"error": "ctx_size must be greater than 0"}), 400
+    from core.engines import get_engine
+    # A context size only for an engine that has one (not whisper.cpp).
+    ctx_size = None
+    if get_engine(body, model_path).reads_field("ctx_size"):
+        ctx_size = body.get("ctx_size")
+        if ctx_size in (None, ""):
+            return jsonify({"error": "ctx_size is required"}), 400
+        try:
+            ctx_size = int(ctx_size)
+        except (TypeError, ValueError):
+            return jsonify({"error": "ctx_size must be an integer"}), 400
+        if ctx_size <= 0:
+            return jsonify({"error": "ctx_size must be greater than 0"}), 400
     proxy_sampling_config, proxy_sampling_err = parse_proxy_sampling_config(body)
     if proxy_sampling_err:
         return jsonify({"error": proxy_sampling_err}), 400
     spec_config, spec_err = parse_spec_config(body)
     if spec_err:
         return jsonify({"error": spec_err}), 400
-    from core.engines import get_engine
     mmproj_config, mmproj_err = parse_mmproj_config(
         body, get_engine(body, model_path).image_input_enabled(body))
     if mmproj_err:

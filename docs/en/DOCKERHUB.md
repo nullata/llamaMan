@@ -2,7 +2,7 @@
 
 ### One endpoint for all your local models.
 
-Launch, sleep, wake and evict [llama.cpp](https://github.com/ggml-org/llama.cpp) and [Strata](https://github.com/Niko1221/Strata) containers on one machine or a whole cluster, behind a single Ollama- and OpenAI-compatible API, driven from a browser UI.
+Launch, sleep, wake and evict [llama.cpp](https://github.com/ggml-org/llama.cpp), [Strata](https://github.com/Niko1221/Strata) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) containers on one machine or a whole cluster, behind a single Ollama- and OpenAI-compatible API, driven from a browser UI.
 
 **[Source & full docs on GitHub](https://github.com/nullata/llamaMan)** · [Releases](https://github.com/nullata/llamaMan/releases) · [Also on ghcr.io](https://github.com/nullata/llamaMan/pkgs/container/llamaman) · [Elastic License 2.0](https://github.com/nullata/llamaMan/blob/main/LICENSE)
 
@@ -32,6 +32,7 @@ Requests for a model that isn't running start or wake it on demand, and when you
 - 📝 **Request recording + logging dashboard** - opt-in per-request or per-conversation recording with retention, plus a dedicated logging page
 - 🧠 **Knowledge base + MCP server** - opt-in (MariaDB 11.8+): store documents as topics, search them by meaning with your own embedding model, and serve them to MCP clients at `:42069/mcp/knowledge`, with an optional private knowledge base per API key. See the [Knowledge Base & MCP docs on GitHub](https://github.com/nullata/llamaman/blob/main/docs/en/KNOWLEDGE-BASE.md)
 - ⚡ **Strata engine** - opt-in (NVIDIA or AMD): launch [Strata](https://github.com/Niko1221/Strata) instances next to llama.cpp ones. See the [Strata docs on GitHub](https://github.com/nullata/llamaman/blob/main/docs/en/STRATA.md)
+- 🎙️ **Speech to text** - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on any node, GPU or CPU only, served as OpenAI's `/v1/audio/transcriptions` and `/v1/audio/translations`, with its recommended models a click away. See the [speech-to-text docs on GitHub](https://github.com/nullata/llamaman/blob/main/docs/en/WHISPER.md)
 
 ## 🏷️ Tags
 
@@ -197,7 +198,7 @@ Three toggles under **Settings → App Settings** relax these defaults ("Enforce
 
 ## 🙏 Credits
 
-This work would not be possible without [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) and [Strata](https://github.com/Niko1221/Strata).
+This work would not be possible without [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [Strata](https://github.com/Niko1221/Strata).
 
 ## 🔗 Links
 

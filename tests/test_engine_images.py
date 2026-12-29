@@ -100,8 +100,9 @@ class ListTests(_Api):
         self.assertNotIn("dummy:2", [i["name"] for i in data["images"]])
 
     def test_an_engine_that_offers_no_images_here_is_left_out(self):
-        data = self.client.get("/api/images").get_json()
-        self.assertEqual([e["engine"] for e in data["engine_images"]], ["dummy"])
+        listed = [e["engine"] for e in self.client.get("/api/images").get_json()["engine_images"]]
+        self.assertIn("dummy", listed)
+        self.assertNotIn("off", listed)
 
 
 class PullTests(_Api):

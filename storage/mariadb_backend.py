@@ -18,7 +18,7 @@ from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
 
 from core.timeutil import to_iso, parse_iso
 from storage.base import (
-    KBUnavailableError, StorageBackend,
+    KBUnavailableError, StorageBackend, request_title,
 )
 
 logger = logging.getLogger("llamaman")
@@ -820,23 +820,7 @@ class MariaDBBackend(StorageBackend):
 
     @staticmethod
     def _extract_title(request_body: str) -> str:
-        try:
-            req = json.loads(request_body or "{}")
-        except (json.JSONDecodeError, ValueError, TypeError):
-            return ""
-        if not isinstance(req, dict):
-            return ""
-        msgs = req.get("messages") or []
-        if isinstance(msgs, list):
-            for m in msgs:
-                if isinstance(m, dict) and m.get("role") == "user":
-                    c = m.get("content", "")
-                    if isinstance(c, str) and c:
-                        return c[:120]
-        prompt = req.get("prompt")
-        if isinstance(prompt, str):
-            return prompt[:120]
-        return ""
+        return request_title(request_body)
 
     def _conversation_titles(self, cids: list[str]) -> dict[str, str]:
         """Map each conversation id to its title (first user message of the

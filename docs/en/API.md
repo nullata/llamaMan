@@ -56,16 +56,19 @@ Boundary quirks worth pinning:
 | `GET` | `/api/model-layers?path=<path>` | Read layer count from GGUF metadata |
 | `GET` | `/api/disk-space` | Free/used space on the models volume |
 | `GET` / `PUT` / `DELETE` | `/api/presets/<model_path>` | Get / save / delete a preset (`GET /api/presets` lists all) |
-| `GET` | `/api/engines` | This node's inference engines: availability (with reason), capabilities, launch fields, Strata's model catalogue |
+| `GET` | `/api/engines` | This node's inference engines: availability (with reason), capabilities, launch fields, Strata's model catalogue, whisper.cpp's recommended models (each with its download state on this node) and languages |
 | `GET` | `/api/archive` | Archive status (`enabled`, `available`, `reason`, `free_bytes`) and move jobs |
 | `POST` | `/api/archive` | Archive a model: `{"path": "/models/..."}` (moves its whole folder). 409 when in use |
 | `POST` | `/api/archive/restore` | Restore an archived model: `{"path": "<ARCHIVE_DIR>/..."}` |
 | `DELETE` | `/api/archive/jobs/<id>` | Cancel a queued/running move (source kept), or remove a finished one |
 | `POST` | `/api/engines/strata/download` | Pre-download a Strata model's shards (`{"model": "strata/qwen-IQ2_XS"}`, optional `hf_token_id` / `speed_limit_mbps`) |
+| `POST` | `/api/engines/whisper/download` | Download one of whisper.cpp's recommended models (`{"model": "ggml-base.bin"}`, optional `hf_token_id` / `speed_limit_mbps`). 409 when it is already downloaded or has an unfinished download |
 
 Download body: `{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`. Blank `filename` pulls the full repo.
 
 Instances and presets take an optional `engine` (`llamacpp` default, or `strata`; inferred from a `/strata/...` model path) plus, for Strata, `strata_vision` (`no`/`yes`/`cpu`), `strata_kv` (`""`/`int8`/`q4_0`/`k8v4`) `strata_low_ram` (`auto`/`on`/`off`), `strata_layer_split` (empty = auto, or the layer each later GPU starts at, e.g. `18` or `16,32`), `strata_watchdog_s` / `strata_watchdog_io_s` (whole seconds; empty = Strata's default, `0` = off), `strata_conv_cache_mib` (MB; empty = Strata's choice, `0` = off), `strata_conv_cache_slots` (`1`-`64`; empty = Strata's default, 4) and `strata_route_tail_skip` (`0` = off, the default, or `1`-`9`; not for Qwen3.6-35B-A3B or Inkling-2-Mini). Qwen3.6-35B-A3B also takes `strata_parallel` (`1` to `8`, default `1`) and Inkling-2-Mini takes it from `1` to `64`; any other Strata family refuses it above `1`. Qwen4-35B-A3B takes `strata_kv` (`int8`/`q4_0`/`k8v4`, default `int8`), `strata_mtp` (`auto`/`on`/`off`, default `auto`) and `strata_loop` (`off`/`on`, default `off`). Its `thinking_override` takes `off`/`low`/`high`/`xhigh`; an older `strata_effort` is read as that. Ling-3.2-Air takes `strata_thinking` (`off`/`on`, default `off`), `strata_mtp` (`auto`/`on`/`off`, default `auto`) and `strata_tier` (`auto`/`A`/`B`/`C`, default `auto`). Each of these also takes `""`, the default: no flag, so the image's setup picks (the defaults named are the image's). A launch from an Inkling-2-Mini or Qwen4-35B-A3B `.strata` file defaults to `strata`, and `llamacpp` is refused for it. Strata model paths are virtual: `/strata/<family>-<SIZE>`, e.g. `PUT /api/presets/strata/qwen-IQ2_XS`. See [Strata](STRATA.md).
+
+The engine `whisper` (whisper.cpp) takes `whisper_cpu_only` (`true`/`false`), `whisper_threads` (a whole number; `0`, the default, is half the node's cores) and `whisper_language` (`auto`, the default, or a language code whisper.cpp knows, such as `en`). It needs no `ctx_size`, and `max_concurrent` is always `1`. A whisper.cpp model file (`ggml-*.bin`) defaults to `whisper`, and the other engines refuse it. See [Speech to text](WHISPER.md).
 
 ## Model errors on inference routes
 
@@ -104,4 +107,5 @@ Anthropic: `/v1/messages` (auto-starts) and `/v1/messages/count_tokens`, routed 
 `/v1/models` carries OpenAI's fields and Anthropic's (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`), so both SDKs read the same list. `/v1/models/<id>` returns one model.
 Rerank: `/v1/rerank` (also `/rerank`, `/v1/reranking`), routed by `model` like `/v1/embeddings` and auto-started. The instance must run llama-server with `--reranking` (e.g. Extra Args `--reranking`); otherwise llama-server's own 501 error is returned.
 Decision models: `/v1/systemone` (auto-starts) - see [Decision Models](MODELS.md#decision-models).
+Speech to text: `/v1/audio/transcriptions` and `/v1/audio/translations` (`multipart/form-data`, auto-start), routed by `model` like the other routes, across a cluster too. `/v1/models` lists speech models; the Ollama API leaves them out. A model of the wrong kind for the route returns `422`, and an upload over the limit `413`. See [Speech to text](WHISPER.md#api).
 Knowledge base: `/api/kb/*` (admin-only) and the MCP endpoint `/mcp/knowledge` - see [Knowledge Base & MCP](KNOWLEDGE-BASE.md). Cluster node-to-node endpoints use `X-Cluster-Secret` - see [Clustering](CLUSTERING.md).

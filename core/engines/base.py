@@ -113,6 +113,11 @@ class Engine:
         for the usual low, medium and high (core/thinking.py)."""
         return None
 
+    def reads_field(self, key: str) -> bool:
+        """Whether a launch / preset body's `key` means anything to this
+        engine (an engine without a field list reads them all)."""
+        return self.launch_fields is None or key in self.launch_fields
+
     def reject_unsupported_fields(self, body: dict) -> str | None:
         """An error naming the llama.cpp-only fields a body sets that this
         engine would ignore, or None."""
@@ -151,6 +156,11 @@ class Engine:
 
     def image(self, config: dict) -> str:
         return (config.get("image") or "").strip() or self.default_image()
+
+    def node_images(self) -> list[str]:
+        """The images this node's launches of the engine can use, the default
+        first (Docker Images offers them before any is pulled)."""
+        return [self.default_image()]
 
     def image_support(self) -> tuple[bool, str]:
         """(does the Docker Images tab list and pull this engine's images on
@@ -259,6 +269,22 @@ class Engine:
         downloaded Strata shard), or None."""
         return None
 
+    # Model files besides GGUFs this engine may claim, {glob: library type}
+    # (whisper.cpp: {"*.bin": "ggml"}). The library lists such a file only
+    # when file_model_id claims it.
+    model_files: dict = {}
+
+    def file_kind(self, path: str) -> str | None:
+        """What a model file this engine claims holds, one of
+        core.engines.FOLDER_KINDS, or None for text."""
+        return None
+
+    def recommended_models(self) -> list[dict]:
+        """Single model files the engine suggests, each {"id", "label",
+        "repo_id", "filename", "size_bytes"}; /api/engines/<engine>/download
+        fetches one by id. Engines with virtual models list theirs there."""
+        return []
+
     def is_companion_file(self, path: str) -> bool:
         """A file that comes with one of this engine's models but is not a
         model of its own (kept out of the library)."""
@@ -333,6 +359,11 @@ class Engine:
         """Lowercase names a request's `model` field may carry for this
         instance, beyond the llamaman-wide filename rules."""
         return []
+
+    def audio_upstream(self, task: str, fields: dict) -> tuple[str, dict]:
+        """Where an audio request ("transcriptions" or "translations") goes on
+        this engine's server, and the form fields it sends besides the file."""
+        return f"/v1/audio/{task}", dict(fields)
 
     def upstream_model_name(self, model_path: str) -> str | None:
         """The `model` a request forwarded to this engine's server must carry,

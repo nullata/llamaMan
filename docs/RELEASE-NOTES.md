@@ -1,3 +1,22 @@
+## [2.7.0] - 2026-12-29
+
+### Added
+- **Speech to text with whisper.cpp.** A new engine: pick **whisper.cpp** as the **Inference Engine** and launch a whisper model like any other. Each instance runs whisper-server in its own container, on the node's image: CUDA, Vulkan (AMD), Intel, or the CPU image. **CPU Only** runs it on the CPU on a node with a GPU, with no GPU attached. #230
+- **Whisper models to download.** The launch form's **Models** button lists whisper.cpp models from tiny to large-v3-turbo, quantized ones included, and downloads them. Any whisper `ggml-*.bin` file in the models folder works too, and the library lists it as **Speech to text**. #230
+- **`POST /v1/audio/transcriptions` and `POST /v1/audio/translations`** on the model API take OpenAI's multipart upload and answer in `json`, `text`, `srt`, `vtt` or `verbose_json`. The first request starts the model. Requests queue, share queues and go to other nodes the way text requests do. A translation gives English text. #230
+- **Largest audio upload** in **Settings → Node & limits**, 25 MB by default. A larger upload gets a 413. #230
+- **Transcriptions in the request log:** the transcript, and the file's name, size and `sha256`. The audio itself is never stored, and never written to disk: llamaMan reads the upload in memory, and whisper.cpp's temp folder is in memory. #230
+- **Docs:** a Speech to text page, in every language. #230
+
+### Changed
+- **A model file answers to its file name too**, such as `ggml-base.bin` or `model.gguf`, as well as to its name without the extension. #230
+- Speech models are listed in `/v1/models` and left out of the Ollama API. The text routes refuse them with a 422, and the audio routes refuse text models the same way. #230
+
+### Notes
+- No storage-format or migration changes.
+- In a cluster, send audio to a node on 2.7.0. Nodes on 2.6.1.8 have no audio routes, and list another node's whisper model under its file name, which 2.7.0 now accepts.
+
+
 ## [2.6.1.8] - 2026-12-26
 
 ### Changed

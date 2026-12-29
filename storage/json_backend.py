@@ -12,7 +12,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from core.timeutil import epoch_ms_to_iso, epoch_s_to_iso, now_iso, parse_iso, to_iso
-from storage.base import StorageBackend
+from storage.base import StorageBackend, request_title
 
 logger = logging.getLogger("llamaman")
 
@@ -603,21 +603,7 @@ class JsonBackend(StorageBackend):
                 entry["last_seen_at"] = created
             # Title = first user message from the first (earliest) request body
             if not entry["title"]:
-                try:
-                    req = json.loads(rec.get("request_body") or "{}")
-                    msgs = req.get("messages") or []
-                    for m in msgs:
-                        if isinstance(m, dict) and m.get("role") == "user":
-                            content = m.get("content", "")
-                            if isinstance(content, str) and content:
-                                entry["title"] = content[:120]
-                                break
-                    if not entry["title"]:
-                        prompt = req.get("prompt")
-                        if isinstance(prompt, str):
-                            entry["title"] = prompt[:120]
-                except (json.JSONDecodeError, ValueError, TypeError):
-                    pass
+                entry["title"] = request_title(rec.get("request_body"))
         out = sorted(rollup.values(), key=lambda e: e["last_seen_at"] or "", reverse=True)
         return out[:limit]
 

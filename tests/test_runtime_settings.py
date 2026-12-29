@@ -41,7 +41,9 @@ class RuntimeSettingsTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         for spec in rs.SPECS:
-            os.environ.pop(spec.env, None)
+            if spec.env:
+                os.environ.pop(spec.env, None)
+        os.environ.pop("LLAMAMAN_AUDIO_UPLOAD_MAX_MB", None)
         rs.invalidate()
 
     def test_default_when_nothing_is_set(self):
@@ -71,6 +73,18 @@ class RuntimeSettingsTests(unittest.TestCase):
     def test_invalid_environment_value_falls_back_to_default(self):
         os.environ["MODEL_LOAD_TIMEOUT"] = "soon"
         self.assertEqual(rs.resolve("model_load_timeout_s"), (300, "default"))
+
+    def test_a_setting_added_after_the_move_has_no_environment_variable(self):
+        # Environment configuration is deprecated, so a setting added since
+        # (the audio upload limit, #227) is set in Settings only.
+        self.assertIsNone(rs.BY_KEY["audio_upload_max_mb"].env)
+        os.environ["LLAMAMAN_AUDIO_UPLOAD_MAX_MB"] = "100"
+        self.assertEqual(rs.resolve("audio_upload_max_mb"), (25, "default"))
+        row = next(d for d in rs.describe() if d["key"] == "audio_upload_max_mb")
+        self.assertEqual((row["env"], row["env_set"], row["source"]), (None, False, "default"))
+        self.assertEqual(rs.env_sourced(), [])
+        rs.save({"audio_upload_max_mb": 50})
+        self.assertEqual(rs.resolve("audio_upload_max_mb"), (50, "stored"))
 
     def test_env_sourced_lists_variables_still_in_use(self):
         os.environ["LLAMAMAN_MAX_MODELS"] = "2"

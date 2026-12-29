@@ -1212,6 +1212,9 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         for key in eng.option_keys:
             if key in (engine_options or {}):
                 config[key] = engine_options[key]
+        # The image the engine runs for these options (whisper.cpp's CPU
+        # image when CPU only), so the record shows what runs.
+        config["image"] = eng.image(config)
 
     inst_id = str(uuid.uuid4())
     container_name = f"{LLAMA_CONTAINER_PREFIX}{inst_id[:8]}"
@@ -1665,13 +1668,12 @@ def api_container_stats():
             inst = instances.get(inst_id)
             if not inst:
                 return []
-        # CPU-only launches (GPU Layers = 0) get no GPU attached, so don't
-        # label them with one. Mirrors the device gating in _run_container.
-        try:
-            if int(inst.get("config", {}).get("n_gpu_layers", -1)) == 0:
-                return []
-        except (TypeError, ValueError):
-            pass
+        # An instance given no GPU (llama.cpp's GPU Layers = 0, whisper.cpp's
+        # CPU Only) isn't labelled with one: the engine's own rule, as
+        # _run_container applies it.
+        config = inst.get("config") or {}
+        if get_engine(config, inst.get("model_path")).gpu_attachment(config, vendor) == "none":
+            return []
         if vendor not in ("cuda", "rocm", "intel", "vulkan") or not gpu_map:
             return []
         effective = _resolve_gpu_devices(inst.get("config", {}).get("gpu_devices"))
@@ -1806,9 +1808,14 @@ def api_instances_create():
     if not model_path:
         return jsonify({"error": "model_path is required"}), 400
 
-    ctx_size, ctx_err = _parse_required_positive_int(body, "ctx_size")
-    if ctx_err:
-        return jsonify({"error": ctx_err}), 400
+    # A context size only for an engine that has one (not whisper.cpp).
+    launch_engine = get_engine(body, model_path)
+    if launch_engine.reads_field("ctx_size"):
+        ctx_size, ctx_err = _parse_required_positive_int(body, "ctx_size")
+        if ctx_err:
+            return jsonify({"error": ctx_err}), 400
+    else:
+        ctx_size = launch_engine.default_ctx_size
     proxy_sampling_config, proxy_sampling_err = parse_proxy_sampling_config(body)
     if proxy_sampling_err:
         return jsonify({"error": proxy_sampling_err}), 400

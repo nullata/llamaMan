@@ -5,7 +5,7 @@
 <h3 align="center">すべてのローカルモデルを、ひとつのエンドポイントで。</h3>
 
 <p align="center">
-  <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> と <a href="STRATA.md">Strata</a> のコンテナを、1 台のマシンでもクラスター全体でも起動・スリープ・ウェイク・退避し、<br>Ollama / OpenAI / Anthropic 互換の単一 API の背後にまとめ、ブラウザ UI から操作します。
+  <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>、<a href="STRATA.md">Strata</a>、<a href="WHISPER.md">whisper.cpp</a> のコンテナを、1 台のマシンでもクラスター全体でも起動・スリープ・ウェイク・退避し、<br>Ollama / OpenAI / Anthropic 互換の単一 API の背後にまとめ、ブラウザ UI から操作します。
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 ## 🦙 概要
 
-llamaMan はローカル推論サーバーのためのオーケストレーションエンジンです。1 台または複数台のマシン上で [llama.cpp](https://github.com/ggml-org/llama.cpp) と [Strata](STRATA.md) のコンテナを起動・スリープ・ウェイク・エビクションし、それらすべてを Ollama および OpenAI 互換の単一エンドポイントの背後にまとめます。操作はブラウザ UI と REST API から行います。ビルド済みの Docker イメージが Docker Hub で公開されています：**[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**。
+llamaMan はローカル推論サーバーのためのオーケストレーションエンジンです。1 台または複数台のマシン上で [llama.cpp](https://github.com/ggml-org/llama.cpp)、[Strata](STRATA.md)、[whisper.cpp](WHISPER.md) のコンテナを起動・スリープ・ウェイク・エビクションし、それらすべてを Ollama および OpenAI 互換の単一エンドポイントの背後にまとめます。操作はブラウザ UI と REST API から行います。ビルド済みの Docker イメージが Docker Hub で公開されています：**[nullata/llamaman](https://hub.docker.com/r/nullata/llamaman)**。
 
 llamaMan 自体には推論コードも GPU への依存関係もありません。エンジンは Docker ソケット経由で兄弟コンテナとして実行されるため、llama.cpp のアップグレードはより新しい `server` イメージを pull するだけです。実行されていないモデルへのリクエストは、そのモデルをオンデマンドで起動またはウェイクします。同時にロードできるモデル数の上限に達すると、最も長くアイドル状態のモデルがエビクションされて空きが作られます。クラスタリングを有効にすると、ノードは共通データベースとハートビートを通じて状態を共有し、キューグループへのリクエストはいずれかのノード上で最も負荷の低い起動中のメンバーに送られます。そのローカルキューが詰まった場合は、空き容量のあるピアへ移されます。
 
@@ -81,8 +81,8 @@ GPU ごとの VRAM、コンテナの CPU/RAM、インスタンスごとの TTFT 
 </td>
 <td valign="top">
 
-**🖼️ 画像および PDF 入力**<br>
-`--mmproj` によるビジョンモデル対応。PDF をページ単位でラスタライズ
+**🖼️ 画像、PDF、音声の入力**<br>
+`--mmproj` によるビジョンモデル対応。PDF をページ単位でラスタライズ。whisper.cpp による[音声のテキスト化](WHISPER.md) (GPU または CPU)
 
 </td>
 </tr>
@@ -264,6 +264,7 @@ flowchart LR
 | [クラスタリング](CLUSTERING.md) | マルチノードセットアップ: 共有 DB、ハートビート、共有キューによる負荷分散、負荷時のウェイク、ルーティングエラー |
 | [ナレッジベース & MCP](KNOWLEDGE-BASE.md) | トピック、埋め込み、MCP エンドポイント、アクセスモード |
 | [Strata](STRATA.md) | 第 2 の推論エンジン: セットアップ、カタログ、制限事項、設計ノート |
+| [音声のテキスト化](WHISPER.md) | whisper.cpp: モデル、起動設定、イメージ、`/v1/audio/transcriptions` と `/v1/audio/translations`、リクエストログ |
 | [REST API](API.md) | コアエンドポイント: インスタンス、ダウンロード、プリセット、設定、リクエストログ、起動リクエスト本文の特殊動作 |
 | [トラブルシューティング](TROUBLESHOOTING.md) | 完全な「症状 → 解決策」対応表 |
 
@@ -285,7 +286,7 @@ flowchart LR
 
 ## 🙏 クレジット
 
-この成果は [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) と [Strata](https://github.com/Niko1221/Strata) なしには実現できませんでした。
+この成果は [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)、[ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[Strata](https://github.com/Niko1221/Strata) なしには実現できませんでした。
 
 ## 📄 ライセンス
 

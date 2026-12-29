@@ -125,7 +125,7 @@ class PageTests(unittest.TestCase):
         from core.engines import page_engines
         with patch.dict(ENGINES, {"dummy": DummyEngine()}):
             listed = {e["name"]: e for e in page_engines()}
-        self.assertEqual(set(listed), {"llamacpp", "strata", "dummy"})
+        self.assertEqual(set(listed), {"llamacpp", "strata", "whisper", "dummy"})
         self.assertEqual(listed["dummy"]["label"], "Dummy")
         self.assertEqual(listed["dummy"]["server_label"], "Dummy")
         self.assertFalse(listed["dummy"]["default"])

@@ -259,16 +259,20 @@ def _engine_images(di: dict) -> list[dict]:
     """The images of every engine besides the default one that offers them on
     this node (Engine.image_support): the ones pulled for it (`pulled`, never
     touched by the default engine's auto-update), the one its launches use by
-    default, and whatever the engine adds of its own (_ENGINE_IMAGE_EXTRAS)."""
+    default, the ones this node can use (`images`), and whatever the engine
+    adds of its own (_ENGINE_IMAGE_EXTRAS)."""
     out = []
     for name, eng in ENGINES.items():
         if name == DEFAULT_ENGINE or not eng.image_support()[0]:
             continue
+        records = {r.get("name"): r for r in di.get("images", []) if _record_engine(r) == name}
         entry = {
             "engine": name,
             "label": eng.label,
             "default_image": eng.default_image(),
-            "pulled": [_image_row(r) for r in di.get("images", []) if _record_engine(r) == name],
+            # Listed whether or not they were pulled through llamaMan.
+            "images": [_image_row(records.get(n) or {"name": n}) for n in eng.node_images()],
+            "pulled": [_image_row(r) for r in records.values()],
         }
         extra = _ENGINE_IMAGE_EXTRAS.get(name)
         if extra:

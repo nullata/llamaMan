@@ -29,7 +29,9 @@ _CACHE_TTL_S = 5.0
 @dataclass(frozen=True)
 class Spec:
     key: str
-    env: str
+    # None: Settings only (added after environment configuration was
+    # deprecated, so there is no variable to read).
+    env: str | None
     kind: str            # int | bool | str | choice | list
     default: object
     scope: str           # node | cluster
@@ -59,6 +61,8 @@ SPECS: tuple[Spec, ...] = (
          "Strata load timeout, seconds", minimum=1),
     Spec("pdf_max_concurrent", "LLAMAMAN_PDF_MAX_CONCURRENT", "int", 4, "cluster",
          "PDF pages rasterized at once", minimum=1),
+    Spec("audio_upload_max_mb", None, "int", 25, "cluster",
+         "Largest audio upload", minimum=1),
     Spec("cluster_online_window_s", "CLUSTER_NODE_ONLINE_WINDOW_S", "int", 45, "cluster",
          "Seconds without a heartbeat before a node counts as offline", minimum=5),
     # ---- hardware (per node) ----
@@ -156,9 +160,13 @@ def _stored(spec: Spec, settings: dict):
     return (settings.get("runtime") or {}).get(spec.key)
 
 
+def _env_raw(spec: Spec) -> str:
+    return os.environ.get(spec.env, "") if spec.env else ""
+
+
 def _env_value(spec: Spec):
-    raw = os.environ.get(spec.env)
-    if raw is None or raw.strip() == "":
+    raw = _env_raw(spec)
+    if raw.strip() == "":
         return None
     try:
         return _parse(spec, raw)
@@ -195,7 +203,7 @@ def resolve(key: str) -> tuple[object, str]:
             return value, "stored"
         except SettingError:
             logger.warning("Stored %s is invalid (%r); ignoring it", key, stored)
-    source = "env" if os.environ.get(spec.env, "").strip() else "default"
+    source = "env" if _env_raw(spec).strip() else "default"
     if spec.fallback:
         return _fallback_value(spec), source
     env = _env_value(spec)
@@ -220,7 +228,7 @@ def describe() -> list[dict]:
             "source": source,
             "scope": spec.scope,
             "env": spec.env,
-            "env_set": bool(os.environ.get(spec.env, "").strip()),
+            "env_set": bool(_env_raw(spec).strip()),
             "default": spec.default,
             "kind": spec.kind,
             "minimum": spec.minimum,
@@ -249,7 +257,7 @@ def save(values: dict) -> list[dict]:
         invalidate()
         for key in values:
             spec = BY_KEY[key]
-            if os.environ.get(spec.env, "").strip():
+            if _env_raw(spec).strip():
                 logger.info("%s is now stored in settings; the %s environment variable is ignored",
                             key, spec.env)
     return describe()
@@ -287,6 +295,10 @@ def strata_load_timeout() -> int:
 
 def pdf_max_concurrent() -> int:
     return get("pdf_max_concurrent")
+
+
+def audio_upload_max_mb() -> int:
+    return get("audio_upload_max_mb")
 
 
 def cluster_online_window() -> int:

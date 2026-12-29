@@ -7,7 +7,8 @@
 // comes from its description (engine_ui.js), and an engine's own form code
 // (static/js/strata_ui.js for Strata) plugs in through registerEngineUi.
 // Elements tagged data-engine-only="<engine>" are shown only for that
-// engine. The server enforces the same rules (rejects fields an engine
+// engine; shared ones tagged data-reads="<field> ..." only for an engine that
+// reads one of those fields (engineShowsGroup). The server enforces the same rules (rejects fields an engine
 // doesn't read, caps Max Concurrent); this file only keeps the form honest.
 // -------------------------------------------------------------------------
 
@@ -31,6 +32,9 @@ function currentLaunchEngine() { return launchEngine; }
 //   onGpuState(state)   GPU Settings changed: {splitMeaningful, visibleCount}
 //   images(rec)         draw its own Docker Images card(s) from its
 //                       /api/images entry (null: the node lists none)
+//   defaultImage(info)  the image a launch runs when none is picked, when it
+//                       isn't the node's /api/engines `image` (whisper.cpp:
+//                       its CPU image with CPU only ticked)
 const _engineUis = {};
 function registerEngineUi(name, hooks) { _engineUis[name] = hooks || {}; }
 function engineUi(name) { return _engineUis[name] || {}; }
@@ -181,6 +185,10 @@ function applyEngineToLaunchForm(engine, model) {
   document.querySelectorAll('[data-engine-only]').forEach(el => {
     el.hidden = el.dataset.engineOnly !== launchEngine;
   });
+  document.querySelectorAll('[data-reads]').forEach(el => {
+    el.hidden = !engineShowsGroup(launchEngineDesc(), el.dataset.reads);
+  });
+  updateEngineModelsButton();
 
   // An engine that serves only so many requests at once: the server forces
   // the gate to that and queues the rest in llamaman.
@@ -236,33 +244,140 @@ const thinkingSelect = document.getElementById('f-thinking-override');
 if (thinkingSelect) thinkingSelect.addEventListener('change', () => { delete thinkingSelect.dataset.want; });
 
 // The launch form's image dropdown for a non-llama.cpp engine: its images on
-// the target node (Strata: the default first, then the built and pulled ones).
+// the target node (engineImageChoices: the default first, then the other
+// pulled ones). A pick left on the default follows it when the
+// default changes (whisper.cpp: to its CPU image with CPU only ticked);
+// data-auto-image keeps which one that is.
 async function populateEngineImageSelect() {
   const sel = document.getElementById('f-image');
   if (!sel) return;
+  const engine = launchEngine;
   const data = await fetchEnginesForNode(_launchNode());
-  const info = _engineInfo(data, launchEngine);
-  const prev = sel.value;
-  sel.innerHTML = '';
-  const def = (info && info.image) || '';
-  if (!def) return;
+  const info = _engineInfo(data, engine);
+  const own = engineUi(engine).defaultImage;
+  const def = (own && own(info)) || (info && info.image) || '';
   let rec = null;
   try {
     const res = await _nf(_launchNode(), '/api/images');
-    if (res && res.ok) rec = ((await res.json()).engine_images || []).find(i => i.engine === launchEngine) || null;
+    if (res && res.ok) rec = ((await res.json()).engine_images || []).find(i => i.engine === engine) || null;
   } catch (e) { /* ignore */ }
-  const local = new Map();
-  if (rec) {
-    if (rec.present) local.set(rec.name, true);
-    (rec.pulled || []).forEach(p => local.set(p.name, !!p.present));
-  }
-  const names = [def, ...[...local.keys()].filter(n => n !== def && local.get(n))];
-  names.forEach(name => {
+  if (engine !== launchEngine) return;     // another engine was picked meanwhile
+  const prev = sel.value;
+  const prevAuto = sel.dataset.autoImage;
+  sel.innerHTML = '';
+  sel.dataset.autoImage = def;
+  const choices = engineImageChoices(def, rec);
+  choices.forEach(c => {
     const opt = document.createElement('option');
-    opt.value = name;
-    const missing = rec && !local.get(name) && !(name === rec.name && rec.present);
-    opt.textContent = name + (name === def ? '  (default)' : '') + (missing ? '  (not on this node)' : '');
+    opt.value = c.name;
+    opt.textContent = c.label;
     sel.appendChild(opt);
   });
-  sel.value = names.includes(prev) ? prev : def;
+  const keep = prev && prev !== prevAuto && choices.some(c => c.name === prev);
+  sel.value = keep ? prev : def;
 }
+
+// -------------------------------------------------------------------------
+// Recommended models: an engine whose description lists some (whisper.cpp)
+// gets a Models button beside the engine picker and a list of them, each
+// downloadable into the target node's models folder
+// (POST /api/engines/<engine>/download). A downloaded one appears in the
+// library as an ordinary file.
+// -------------------------------------------------------------------------
+
+function _recommendedOf(name) {
+  return ((engineDesc(knownEngines, name) || {}).recommended) || [];
+}
+
+async function updateEngineModelsButton() {
+  const btn = document.getElementById('btn-engine-models-open');
+  if (!btn) return;
+  const engine = launchEngine;
+  if (!_recommendedOf(engine).length) { btn.hidden = true; return; }
+  const info = _engineInfo(await fetchEnginesForNode(_launchNode()), engine);
+  if (engine !== launchEngine) return;
+  btn.hidden = !(info && info.available);
+  btn.title = `The models ${engineLabelOf(engine)} recommends, ready to download`;
+}
+
+const _ENGINE_MODEL_STATE = {
+  downloaded: () => '<span class="badge badge-ok">downloaded</span>',
+  failed: () => '<span class="badge badge-warn">failed - retry it in Downloads</span>',
+  download: r => `<button type="button" class="btn btn-secondary btn-sm btn-engine-model-download" data-model="${escHtml(r.id)}">
+    <i class="fa-solid fa-download"></i> Download</button>`,
+};
+
+async function renderEngineModelsList(force = true) {
+  const list = document.getElementById('engine-models-list');
+  if (!list) return;
+  const engine = list.dataset.engine;
+  const info = _engineInfo(await fetchEnginesForNode(_launchNode(), force), engine);
+  if (!info) { list.innerHTML = '<p class="text-meta">Could not reach the target node.</p>'; return; }
+  if (!info.available) {
+    list.innerHTML = `<p class="text-meta">${escHtml(info.reason || `${engineLabelOf(engine)} is unavailable on the target node.`)}</p>`;
+    return;
+  }
+  const rows = recommendedModelRows(info.recommended || _recommendedOf(engine));
+  list.innerHTML = rows.map(r => `
+    <div class="engine-model-row">
+      <div class="engine-model-main">
+        <div class="name">${escHtml(r.label)}</div>
+        <div class="engine-model-badges"><span class="badge" title="Download size">${escHtml(r.size)}</span></div>
+        <span class="path">${escHtml(r.id)}</span>
+      </div>
+      <div class="engine-model-action">${(_ENGINE_MODEL_STATE[r.state]
+        || (() => `<span class="badge badge-warn">${escHtml(r.state)} - see Downloads</span>`))(r)}</div>
+    </div>`).join('') || '<p class="text-meta">No recommended models.</p>';
+  list.querySelectorAll('.btn-engine-model-download').forEach(btn => {
+    btn.addEventListener('click', () => downloadEngineModel(engine, btn.dataset.model, btn));
+  });
+}
+
+async function downloadEngineModel(engine, modelId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await _nf(_launchNode(), `/api/engines/${encodeURIComponent(engine)}/download`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelId }),
+    });
+    const data = await readApiResponse(res);
+    if (!res.ok) { toast(`Download failed: ${data.error}`, 'error'); return; }
+    toast(`Downloading ${modelId}`, 'success');
+    if (typeof pollDownloads === 'function') pollDownloads();
+    // Show it where it's tracked: the Downloads section of the Models page.
+    closeEngineModelsModal();
+    if (typeof gotoView === 'function') gotoView('models');
+    const body = document.querySelector('.collapsible-body[data-section="lib-downloads"]');
+    if (body && body.classList.contains('hidden') && typeof toggleSection === 'function') toggleSection('lib-downloads');
+    setTimeout(() => document.getElementById('lib-downloads-section')?.scrollIntoView({ behavior: 'smooth' }), 400);
+  } catch (e) {
+    toast('Error starting download: ' + e.message, 'error');
+  } finally {
+    renderEngineModelsList(true);
+  }
+}
+
+function openEngineModelsModal() {
+  // The list replaces the launcher on screen; the target node it lists for
+  // stays the launcher's.
+  const engine = launchEngine;
+  if (typeof closeLauncher === 'function') closeLauncher();
+  const title = document.getElementById('engine-models-title');
+  if (title) title.textContent = `${engineLabelOf(engine)} models`;
+  const list = document.getElementById('engine-models-list');
+  if (list) { list.dataset.engine = engine; list.innerHTML = ''; }
+  document.getElementById('engine-models-modal')?.classList.add('open');
+  renderEngineModelsList(true);
+}
+
+function closeEngineModelsModal() {
+  document.getElementById('engine-models-modal')?.classList.remove('open');
+}
+
+document.getElementById('btn-engine-models-open')?.addEventListener('click', openEngineModelsModal);
+document.getElementById('btn-close-engine-models')?.addEventListener('click', closeEngineModelsModal);
+const _engineModelsModal = document.getElementById('engine-models-modal');
+if (_engineModelsModal) _engineModelsModal.addEventListener('click', (e) => {
+  if (e.target === _engineModelsModal) closeEngineModelsModal();
+});

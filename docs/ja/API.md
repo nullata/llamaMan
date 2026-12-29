@@ -58,16 +58,19 @@
 | `GET` | `/api/model-layers?path=<path>` | GGUF メタデータからレイヤー数を読み取り |
 | `GET` | `/api/disk-space` | モデルボリュームの空き/使用済み容量 |
 | `GET` / `PUT` / `DELETE` | `/api/presets/<model_path>` | プリセットの取得 / 保存 / 削除（`GET /api/presets` で一覧表示） |
-| `GET` | `/api/engines` | このノードの推論エンジン: 利用可能性（理由付き）、機能、起動フィールド、Strata のモデルカタログ |
+| `GET` | `/api/engines` | このノードの推論エンジン: 利用可能性（理由付き）、機能、起動フィールド、Strata のモデルカタログ、whisper.cpp の推奨モデル (それぞれこのノードでのダウンロード状態付き) と対応言語 |
 | `GET` | `/api/archive` | アーカイブ状態（`enabled`、`available`、`reason`、`free_bytes`）と移動ジョブ |
 | `POST` | `/api/archive` | モデルのアーカイブ: `{"path": "/models/..."}`（フォルダ全体を移動）。使用中は 409 |
 | `POST` | `/api/archive/restore` | アーカイブされたモデルの復元: `{"path": "<ARCHIVE_DIR>/..."}` |
 | `DELETE` | `/api/archive/jobs/<id>` | キュー中/実行中の移動をキャンセル（ソースは保持）、または完了したジョブを削除 |
 | `POST` | `/api/engines/strata/download` | Strata モデルのシャードを事前ダウンロード（`{"model": "strata/qwen-IQ2_XS"}`、オプションで `hf_token_id` / `speed_limit_mbps`） |
+| `POST` | `/api/engines/whisper/download` | whisper.cpp の推奨モデルを 1 つダウンロード (`{"model": "ggml-base.bin"}`、任意で `hf_token_id` / `speed_limit_mbps`)。ダウンロード済み、または未完了のダウンロードがある場合は 409 |
 
 ダウンロードボディ: `{"repo_id": "...", "filename": "...", "hf_token": "...", "speed_limit_mbps": 0}`。`filename` を空にするとリポジトリ全体をプルします。
 
 インスタンスとプリセットは、オプションの `engine`（デフォルトは `llamacpp`、または `strata`。`/strata/...` モデルパスから推測）、および Strata の場合は `strata_vision`（`no`/`yes`/`cpu`）、`strata_kv`（`""`/`int8`/`q4_0`/`k8v4`）、`strata_low_ram`（`auto`/`on`/`off`）、`strata_layer_split`（空 = auto、または 2 枚目以降の各 GPU が開始するレイヤー。例: `18` や `16,32`）、`strata_watchdog_s` / `strata_watchdog_io_s`（整数の秒数。空 = Strata のデフォルト、`0` = オフ）、`strata_conv_cache_mib`（MB。空 = Strata の選択、`0` = オフ）、`strata_conv_cache_slots`（`1`-`64`。空 = Strata のデフォルト、4）、`strata_route_tail_skip`（`0` = オフ（デフォルト）、または `1`〜`9`。Qwen3.6-35B-A3B では不可）を受け入れます。Qwen3.6-35B-A3B はさらに `strata_parallel`（`1` 〜 `8`、デフォルト `1`）も受け入れ、Inkling-2-Mini は `1` 〜 `64` を受け入れます。他の Strata ファミリーは `1` を超える値を拒否します。Inkling-2-Mini の `.strata` ファイルからの起動はデフォルトで `strata` になり、`llamacpp` は拒否されます。Qwen4-35B-A3B は `strata_kv`（`int8`/`q4_0`/`k8v4`、デフォルト `int8`）、`strata_mtp`（`auto`/`on`/`off`、デフォルト `auto`）、`strata_loop`（`off`/`on`、デフォルト `off`）を受け付けます。その `thinking_override` は `off`/`low`/`high`/`xhigh` を受け付け、以前の `strata_effort` はこれとして読み込まれます。Ling-3.2-Air は `strata_thinking`（`off`/`on`、既定 `off`）、`strata_mtp`（`auto`/`on`/`off`、既定 `auto`）、`strata_tier`（`auto`/`A`/`B`/`C`、既定 `auto`）を受け付けます。どれも `""`（デフォルト）を受け付け、フラグを渡さずイメージの setup に任せます（記載の既定値はイメージのものです）。その `.strata` ファイルからの起動もデフォルトで `strata` になります。Strata のモデルパスは仮想パスです: `/strata/<family>-<SIZE>`（例: `PUT /api/presets/strata/qwen-IQ2_XS`）。[Strata](STRATA.md) を参照してください。
+
+エンジン `whisper` (whisper.cpp) は `whisper_cpu_only` (`true`/`false`)、`whisper_threads` (整数。既定の `0` はノードのコア数の半分)、`whisper_language` (既定の `auto`、または whisper.cpp が知っている言語コード、例: `en`) を受け付けます。`ctx_size` は不要で、`max_concurrent` は常に `1` です。whisper.cpp のモデルファイル (`ggml-*.bin`) の既定は `whisper` で、ほかのエンジンはそれを拒否します。[音声のテキスト化](WHISPER.md) を参照してください。
 
 <a id="model-errors-on-inference-routes"></a>
 ## 推論ルートのモデルエラー
@@ -107,4 +110,5 @@ Anthropic: `/v1/messages`（自動起動）と `/v1/messages/count_tokens`。Ope
 `/v1/models` は OpenAI のフィールドと Anthropic のフィールド (`type`, `display_name`, `created_at`, `max_input_tokens`, `has_more`, `first_id`, `last_id`) の両方を持つため、どちらの SDK も同じ一覧を読めます。`/v1/models/<id>` はモデルを 1 つ返します。
 Rerank: `/v1/rerank`（`/rerank`、`/v1/reranking` も可）は `/v1/embeddings` と同様に `model` でルーティングされ、自動起動します。インスタンスは `--reranking` 付きで llama-server を実行している必要があります（例: Extra Args に `--reranking`）。そうでない場合は llama-server 自身の 501 エラーが返されます。
 意思決定モデル: `/v1/systemone`（自動起動）- [Decision Models](MODELS.md#decision-models) を参照。
+音声のテキスト化: `/v1/audio/transcriptions` と `/v1/audio/translations` (`multipart/form-data`、自動起動)。ほかのルートと同じく `model` でルーティングされ、クラスターでも同様です。`/v1/models` は音声モデルを表示し、Ollama の API には表示されません。ルートに合わない種類のモデルは `422`、上限を超えるアップロードは `413` を返します。[音声のテキスト化](WHISPER.md#api) を参照してください。
 ナレッジベース: `/api/kb/*`（管理者専用）および MCP エンドポイント `/mcp/knowledge` - [Knowledge Base & MCP](KNOWLEDGE-BASE.md) を参照。クラスタのノード間エンドポイントは `X-Cluster-Secret` を使用 - [Clustering](CLUSTERING.md) を参照。
