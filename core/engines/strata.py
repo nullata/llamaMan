@@ -596,13 +596,17 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
     the repo holds in parts is in "joins". None (logged) when it doesn't fit."""
     from config import logger
     src = _hf_source([f.get("base")])
+    # Builds the image still runs but no longer offers (Hy4.0's, once it names
+    # no source for them) need no repo: they are never downloaded.
+    kept_only = False
     try:
+        kept_only = bool(f["models"]) and all(m.get("legacy") for m in f["models"].values())
         files = {str(n): (int(v["bytes"]), [str(p) for p in v["paths"]]) for n, v in f["files"].items()}
         joins = {}
         for name, (_, paths) in files.items():
             if len(paths) > 1:
                 joins[name] = paths
-            elif paths != [name]:
+            elif paths != [name] and not (kept_only and not src and not paths):
                 raise ValueError(name)
         companions = [str(c) for c in f["companions"]]
         extra = sum(files[c][0] for c in companions)
@@ -617,13 +621,14 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
             raise ValueError("options")
     except (KeyError, TypeError, ValueError, AttributeError):
         models = {}
-    if not src or not models or any("/" in m["file"] for m in models.values()):
+    if not (src or kept_only) or not models or any("/" in m["file"] for m in models.values()):
         logger.warning("strata: leaving out the %s family: unexpected entry", key)
         return None
-    revisions.setdefault(src[0], src[1])
+    if src:
+        revisions.setdefault(src[0], src[1])
     return {
         "title": str(f.get("title") or key), "served": str(f.get("name") or key),
-        "repo": src[0], "subdir": False, "file": "", "shards": 1,
+        "repo": src[0] if src else "", "subdir": False, "file": "", "shards": 1,
         "vision": bool(f.get("vision")), "experimental": False, "own_path": True,
         str(f.get("kind") or "files"): True,
         "arch": str(f.get("arch") or ""), "models": models, "max_context": ctx, "parallel_max": 1,
