@@ -198,7 +198,8 @@ class LaunchTests(unittest.TestCase):
                          (FAM, "SQ-20", "65536", "4"))
         self.assertNotIn("ROUTE_TAIL_SKIP", env)
         # the entrypoint's tag for that FAMILY / MODEL is the one setup writes
-        self.assertIn('case "$FAMILY" in qwen) prefix="" ;; *) prefix="$FAMILY-" ;; esac', S.ENTRY_SCRIPT)
+        self.assertIn('case "$FAMILY" in qwen) prefix="" ;; *) prefix="${TAG:-$FAMILY-}" ;; esac', S.ENTRY_SCRIPT)
+        self.assertNotIn("TAG", env)        # its tag is inkling-2-mini-: the default
         self.assertIn('[ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"', S.ENTRY_SCRIPT)
 
     def test_slots_are_part_of_the_setup(self):

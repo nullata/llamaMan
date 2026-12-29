@@ -237,6 +237,12 @@ class LaunchTests(_WithDeepSeek):
         # The run config, the pack and the setup fingerprint (and the cleanup
         # of what a deleted model's setup left) go by setup's own name.
         self.assertEqual(S.setup_tag(DS, BUILD), "deepseek-v4.1-flash-gsq-rco-iq1_s")
+        line = next(x for x in S.ENTRY_SCRIPT.splitlines() if x.startswith('case "$FAMILY" in qwen)'))
+        out = subprocess.run(
+            ["sh", "-c", f'FAMILY={DS} TAG=deepseek-v4.1-flash- MODEL={BUILD}; {line}; '
+                         '''printf '%s%s' "$prefix" "$MODEL" | tr 'A-Z' 'a-z' '''],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout, S.setup_tag(DS, BUILD))
 
     def test_levels_and_drafting(self):
         self.assertEqual(self.eng.thinking_levels(MODEL), ("low", "medium", "high", "xhigh"))
