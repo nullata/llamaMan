@@ -582,27 +582,46 @@ def _qwen4_gguf_builds(key: str, f: dict, revisions: dict) -> dict:
     that don't fit are left out (logged)."""
     from config import logger
     out = {}
-    repo = str(f.get("gguf_repo") or "")
+    repo, rev = str(f.get("gguf_repo") or ""), str(f.get("gguf_revision") or "main")
     for b, m in (f.get("gguf") or {}).items():
         try:
             b = str(b)
-            shard1 = str(m["shard1"])
-            str(m["shard2"])  # presence check: a missing shard2 excludes the build (KeyError below)
+            shard1, shard2 = str(m["shard1"]), str(m["shard2"])
             pattern = shard1.replace("-00001-of-00002.gguf", "-0000{i}-of-00002.gguf")
-            ok = (repo and "{i}" in pattern and "/" not in shard1 and str(m["remote"]) == f"{b}/{shard1}")
-            if not ok:
+            if "{i}" not in pattern or "/" in shard1 or "/" in shard2 or "\\" in shard1 + shard2:
                 raise ValueError(b)
-            out[b] = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
-                      "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
-                      "max_context": int(m["max_context"]), "companions": [], "prep": True,
-                      "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())],
-                      # what setup writes beside the shards: kept out of the library
-                      "prepared": [str(m["trunk"])] if m.get("trunk") else [],
-                      "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+            entry = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
+                     "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
+                     "max_context": int(m["max_context"]), "companions": [], "prep": True,
+                     "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())],
+                     # what setup writes beside the shards: kept out of the library
+                     "prepared": [str(m["trunk"])] if m.get("trunk") else [],
+                     "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+            srcs = m.get("sources")
+            if repo and str(m["remote"]) == f"{b}/{shard1}" and (
+                    not srcs or [str(x or "main") for x in srcs["shard1"][:2]] == [repo, rev]):
+                out[b] = entry                  # both shards from the build's folder in Unsloth's repo
+                continue
+            if not srcs:
+                raise ValueError(b)
+            # From another repo (ISTA-DASLab's, AtomicChat's...): its first file
+            # from there, its word table from the folder of the Unsloth build
+            # that has it. The table is saved beside the first file as its second
+            # part (the library sees one whole model) and mounted under the
+            # table's own name, the one setup looks for first.
+            (repo1, rev1, path1), (repo2, rev2, path2) = (
+                [str(x or "") for x in srcs[role]] for role in ("shard1", "shard2"))
+            if not (repo1 and repo2 and _in_folder(path1) and _in_folder(path2)):
+                raise ValueError(b)
+            second = pattern.format(i=2)
+            entry.update({"repo": repo1, "subdir": False, "mounted_as": [shard1, shard2],
+                          "sources": {shard1: [repo1, rev1 or "main", path1], second: [repo2, rev2 or "main", path2]}})
+            revisions.setdefault(repo1, rev1 or "main")
+            out[b] = entry
         except (KeyError, TypeError, ValueError, AttributeError):
             logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
-    if out:
-        revisions.setdefault(repo, str(f.get("gguf_revision") or "main"))
+    if any(m["repo"] == repo for m in out.values()):
+        revisions.setdefault(repo, rev)
     return out
 
 
@@ -784,8 +803,9 @@ def catalogue_source() -> dict:
 # read again (2: per-model vision / experimental / file / shards; 3: 0.2.x
 # images, packs and single-file families left out; 4: own-path families;
 # 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats;
-# 10: families of the common module shape, read as their files: Muse-Glimmer).
-_DUMP_VERSION = 10
+# 10: families of the common module shape, read as their files: Muse-Glimmer;
+# 11: Hy4.1-Flash, NemoChonk, DeepSeek's Engram formats, Qwen4's GGUF sources).
+_DUMP_VERSION = 11
 
 
 def _cache_key(image_id: str) -> str:
@@ -1013,15 +1033,15 @@ def _gguf_arch(path: str) -> str | None:
 def _shard_pairs(path: str, parsed: tuple[str, str]) -> list[tuple[str, str]]:
     """(the sibling shard's path, its published name) for every shard of the
     model `path` belongs to, whether or not they exist."""
-    published = shard_files(*parsed)
+    files, published = shard_files(*parsed), mount_names(*parsed)
     name = os.path.basename(path)
-    if name in published:
-        own = published
+    if name in files:
+        own = files
     elif not _SHARD_RE.match(name):
         own = [name]                 # a single file under its own name
     else:
         stem = _SHARD_RE.match(name).group("stem")
-        own = ["%s-%05d-of-%05d.gguf" % (stem, i, len(published)) for i in range(1, len(published) + 1)]
+        own = ["%s-%05d-of-%05d.gguf" % (stem, i, len(files)) for i in range(1, len(files) + 1)]
     d = os.path.dirname(path)
     return [(os.path.join(d, n), pub) for n, pub in zip(own, published)]
 
@@ -1085,6 +1105,13 @@ def setup_tag(family: str, size: str) -> str:
 def shard_files(family: str, size: str) -> list[str]:
     file = model_attr(family, size, "file")
     return [file.format(q=size, i=i) for i in range(1, model_attr(family, size, "shards") + 1)]
+
+
+def mount_names(family: str, size: str) -> list[str]:
+    """The names setup finds the shards under in the container: their own,
+    or a size's "mounted_as" (a Qwen4 GGUF build's word table, saved as the
+    build's second part, is read under the table's own name)."""
+    return list(family_sizes(family).get(size, {}).get("mounted_as") or shard_files(family, size))
 
 
 def repo_files(family: str, size: str) -> list[str]:
@@ -1451,15 +1478,19 @@ class StrataEngine(Engine):
         if own:
             # Each file from its own repo (Muse-Glimmer's Unsloth builds read the
             # drafter and the picture reader from ISTA-DASLab's).
-            model_file = model_attr(family, size, "file")
+            model_file = shard_files(family, size)[0]
             revision, held = own[model_file][1], own[model_file][2]
-            wanted = [*companion_files(family, size), *engrams.get(engram, ())]
+            # Its other parts from their own sources (a Qwen4 GGUF build's word table).
+            others = [n for n in shard_files(family, size)[1:] if n in own]
+            wanted = [*others, *companion_files(family, size), *engrams.get(engram, ())]
             extra = [n for n in wanted if own[n] == [repo, revision, n]]
             sources = [{"name": n, "repo": own[n][0], "revision": own[n][1], "path": own[n][2]}
                        for n in wanted if n not in extra]
             # Saved under its own name when its repo holds it under another
-            # (NemoChonk's CHiPS packs carry the official pack's name there).
-            held = "" if held == model_file else held
+            # (NemoChonk's CHiPS packs carry the official pack's name there),
+            # and fetched alone when its other parts come from elsewhere: the
+            # repo's own second part may not be the build's (ukisai's 41 GB one).
+            held = "" if held == model_file and not others else held
         return {
             "repo_id": repo,
             # Shard 1: the downloader expands a split GGUF to all its shards.
@@ -1875,7 +1906,8 @@ class StrataEngine(Engine):
             # shards are mounted into it under the published names.
             if not mounts:
                 d = local_shard_dir(family, size)
-                mounts = [(os.path.join(d, n), n) for n in shard_files(family, size)] if d else None
+                mounts = [(os.path.join(d, n), pub) for n, pub in zip(shard_files(family, size),
+                                                                       mount_names(family, size))] if d else None
             if not mounts:
                 return {}
             work = shards_base_dir(family, size)

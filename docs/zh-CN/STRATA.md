@@ -104,6 +104,7 @@ Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 
 - **一次处理一个请求。** **上下文：**最多 512K token。
 - **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
 - **Unsloth 的 GGUF 构建**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB，均含两个分片）可从目录下载，或从模型库直接启动。首次启动时 setup 会为引擎准备它们，向 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` 写入约 20-27 GB（trunk 视图、pack，以及从 Qwen 仓库获取的 MTP 草稿层），之后的启动会复用。你自己的文件只会被校验，不会被修改。上下文最多 1M token；不支持 Loop（其文件不在 Unsloth 的仓库中）。
+- **来自其他仓库的构建**（23 个，23.1 到 60.0 GB）：ISTA-DASLab 的 GSQ-RCO 文件（`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`）、`SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF` 和 `Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF` 的 abliterated 版、ukisai 的 Swift 版（`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`）以及 AtomicChat 的 Uncensored 版（`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`）。下载时，构建的第一个文件从它自己的仓库、在 Strata 固定的提交上获取，词表则从 Unsloth 的仓库获取。词表以 `<file>-00002-of-00002.gguf` 的名字保存在第一个文件旁边，所以模型库里显示为一个模型；llamaMan 再以词表本来的名字把它挂载给 setup。每个构建各自保留一份词表（11.5 到 21.8 GB）。setup 像准备 Unsloth 的构建一样准备它们。
 - **暂未列出：**Q8_0 PLE 表。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
 - Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 

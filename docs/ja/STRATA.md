@@ -104,6 +104,7 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 - **一度に1リクエストのみ。** **コンテキスト:** 最大 512K トークン。
 - **画像はオフです。** エンジンは `.strata` ビルドではまだ画像を読めません。
 - **Unsloth の GGUF ビルド**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB、いずれも 2 シャード）は、カタログからダウンロードするか、ライブラリーから起動できます。初回起動時に setup がエンジン用に準備し、約 20-27 GB（trunk ビュー、pack、Qwen のリポジトリーから取得する MTP ドラフター）を `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に書き込むので、以降の起動ではそれを再利用します。自分のファイルは検査されるだけで、変更されません。コンテキストは最大 1M トークン。Loop はありません（そのファイルが Unsloth のリポジトリーにないため）。
+- **他のリポジトリーのビルド**（23 個、23.1〜60.0 GB）: ISTA-DASLab の GSQ-RCO ファイル（`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`）、`SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF` と `Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF` の abliterated 版、ukisai の Swift 版（`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`）、AtomicChat の Uncensored 版（`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`）。ダウンロードでは、ビルドの最初のファイルをそのリポジトリーから Strata が固定するコミットで取得し、単語テーブルを Unsloth のリポジトリーから取得します。テーブルは最初のファイルの横に `<file>-00002-of-00002.gguf` として保存されるので、ライブラリーには 1 つのモデルとして表示されます。llamaMan は setup のためにテーブル本来の名前でマウントします。テーブル（11.5〜21.8 GB）はビルドごとに 1 部ずつ持ちます。setup は Unsloth のビルドと同じように準備します。
 - **まだ表示されないもの:** Q8_0 の PLE テーブル。イメージに含まれていて llamaMan が対応していないファミリーは llamaMan のログに表示されます。
 - Low-RAM Mode、Layer Split、Skip Rarely Used Experts は適用されず、非表示になります。
 

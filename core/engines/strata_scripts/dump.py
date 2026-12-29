@@ -65,6 +65,11 @@ if getattr(s, "QWEN4_FAMILIES", None):
                          "bytes": files["shard1"][1] + files["shard2"][1], "remote": QF.gguf_remote(b)["shard1"],
                          "trunk": QF.gguf_trunk_view(b),
                          "max_context": QFIT.max_context_for(b), "kv": kvs(b)}
+                # 0.2.31+: a build's first file from its own repo (ISTA-DASLab's,
+                # AtomicChat's...), its word table (shard 2) from Unsloth's.
+                if hasattr(QF, "gguf_source"):
+                    remote = QF.gguf_remote(b)
+                    gg[b]["sources"] = {role: [*QF.gguf_source(b, role), remote[role]] for role in ("shard1", "shard2")}
             q4[k].update(gguf=gg, gguf_repo=QF.GGUF_REPO, gguf_revision=QF.GGUF_REVISION or "main")
         except Exception:
             pass
