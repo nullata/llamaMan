@@ -1,3 +1,25 @@
+## [2.7.1] - 2026-12-30
+
+### Added
+- **Strata: Muse-Glimmer 1.5 30B.** Meta's dense model, which also reads pictures, on an engine of its own (`strata-glimmer`). llamaMan offers all 41 builds the image lists, from ISTA-DASLab, Unsloth, Meta and Kujirachan's CHiPS repos: about 14 to 59 GB each with the DFlash-2 drafter and the picture reader. Context up to 1M tokens, Requests at Once 1 to 64, Thinking from low to xhigh. #231
+- **Strata: NemoChonk-Nano-95B-A7B** (Mistral 5 Nano), which also reads pictures, on an engine of its own (`strata-nemochonk`). 9 builds: Strata's Ultra and Compact, Kujirachan's CHiPS versions of them, and ISTA-DASLab's GSQ-RCO GGUFs, 31.0 to 53.6 GB. A CHiPS build is saved under its own name, so it never replaces the official one. Context up to 1M tokens, one request at a time. #231
+- **Strata: DeepSeek-V4.1-Flash-1214**, which also reads pictures, on an engine of its own (`strata-dsv41`). 3 builds: GSQ-RCO IQ1_S, IQ1_M and IQ2_XXS. A list next to the Download button picks the Engram format: IQ4_NL (about 111 GB, the default; 223.5 to 258.4 GB in all) or MXFP8 (about 203 GB; 315.9 to 350.9 GB in all). The download API takes it as `engram`. Context up to 1M tokens, up to 8 requests at once. #231
+- **Strata: Hy4.1-Flash.** Its 11 GGUF builds from ISTA-DASLab, AngelSlim and Xylolabs, 93.6 to 197.1 GB, with the DFly2.1 drafter and the picture reader. Context up to 1M tokens, and images work. #231
+- **Strata: 23 more Qwen4-35B-A3B GGUF builds** from ISTA-DASLab, SC117, Abiray, ukisai and AtomicChat, 23.1 to 60.0 GB. A download takes the build's first file from its own repo and its word table from Unsloth's. All 30 of Qwen4's GGUF builds are now offered. #231
+- **One download, several repos.** A Strata build whose files live in different repos is fetched in one job, each file from its own repo, into the family's folder. A second build of the same family keeps the shared files already there. #231
+- **Docs:** the Strata guide has new sections for Muse-Glimmer, NemoChonk and DeepSeek-V4.1-Flash, and covers Hy4.1-Flash and the new Qwen4 builds, in every language. #231
+
+### Changed
+- **Hy4-Flash's `.strata` builds (SQ-64, SQ-96, SQ-128) are listed only once downloaded.** Strata now treats them as legacy: setup still runs them, but they're no longer offered for download. #231
+- **"MTP Drafting" is now "Drafting"** on the launch form, since it also sets the new families' drafters. #231
+- The startup warnings about Strata families llamaMan doesn't support, Qwen4 builds left out and the dropped Hy4-Flash family are gone. #231
+
+### Notes
+- No storage-format or migration changes.
+- The new families need a Strata image of 0.2.44 or later.
+- Hy4.1-Flash's AngelSlim and Xylolabs builds, and Qwen4's builds from other repos, each keep their own copy of a file other builds also have: Hy4.1's second part (35.6 to 63.4 GB) and Qwen4's word table (11.5 to 21.8 GB). Setup reads only a build's own files.
+
+
 ## [2.7.0] - 2026-12-29
 
 ### Added
