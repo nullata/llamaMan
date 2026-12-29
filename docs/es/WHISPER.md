@@ -100,7 +100,7 @@ Los errores tienen la forma de OpenAI ([Errores del modelo en rutas de inferenci
 <a id="request-log"></a>
 ## Registro de peticiones
 
-Con la grabación de peticiones activada, una transcripción se graba como un turno de chat: los campos del formulario, el nombre, el tamaño y el `sha256` del audio, y la transcripción como respuesta. El audio en sí nunca se guarda. Cada grabación es su propia conversación, titulada con su nombre de archivo, y el mismo archivo enviado de nuevo se une a ella.
+Con la grabación de peticiones activada, una transcripción se graba como un turno de chat: los campos del formulario, el nombre, el tamaño y el `sha256` del audio, y la transcripción como respuesta. El audio en sí nunca se guarda. Tampoco se escribe nunca en disco: llamaMan lee el archivo subido en memoria, y whisper.cpp lo convierte en el `/tmp` de la instancia, una carpeta en memoria (`tmpfs`) que desaparece cuando la instancia se detiene. Cada grabación es su propia conversación, titulada con su nombre de archivo, y el mismo archivo enviado de nuevo se une a ella.
 
 La tarjeta de la instancia cuenta las transcripciones como peticiones. Sus tokens por segundo y tiempo hasta el primer token quedan vacíos, ya que whisper.cpp no informa de tokens.
 

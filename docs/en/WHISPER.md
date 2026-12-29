@@ -93,7 +93,7 @@ Errors have the OpenAI shape ([Model errors on inference routes](API.md#model-er
 
 ## Request log
 
-With request recording on, a transcription is recorded like a chat turn: the form fields, the audio's file name, size and `sha256`, and the transcript as the answer. The audio itself is never stored. Each recording is its own conversation, titled by its file name, and the same file sent again joins it.
+With request recording on, a transcription is recorded like a chat turn: the form fields, the audio's file name, size and `sha256`, and the transcript as the answer. The audio itself is never stored. It is never written to disk either: llamaMan reads the upload in memory, and whisper.cpp converts it in the instance's `/tmp`, an in-memory folder (`tmpfs`) that goes when the instance stops. Each recording is its own conversation, titled by its file name, and the same file sent again joins it.
 
 The instance card counts transcriptions as requests. Its tokens per second and time to first token stay empty, since whisper.cpp reports no tokens.
 

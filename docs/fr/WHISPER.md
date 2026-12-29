@@ -100,7 +100,7 @@ Les erreurs ont la forme OpenAI ([Erreurs de modèle sur les routes d'inférence
 <a id="request-log"></a>
 ## Journal des requêtes
 
-Avec l'enregistrement des requêtes activé, une transcription est enregistrée comme un tour de chat : les champs du formulaire, le nom, la taille et le `sha256` de l'audio, et la transcription comme réponse. L'audio lui-même n'est jamais stocké. Chaque enregistrement est sa propre conversation, intitulée d'après son nom de fichier, et le même fichier renvoyé la rejoint.
+Avec l'enregistrement des requêtes activé, une transcription est enregistrée comme un tour de chat : les champs du formulaire, le nom, la taille et le `sha256` de l'audio, et la transcription comme réponse. L'audio lui-même n'est jamais stocké. Il n'est jamais écrit sur le disque non plus : llamaMan lit le fichier envoyé en mémoire, et whisper.cpp le convertit dans le `/tmp` de l'instance, un dossier en mémoire (`tmpfs`) qui disparaît quand l'instance s'arrête. Chaque enregistrement est sa propre conversation, intitulée d'après son nom de fichier, et le même fichier renvoyé la rejoint.
 
 La carte de l'instance compte les transcriptions comme requêtes. Ses tokens par seconde et son temps jusqu'au premier token restent vides, car whisper.cpp ne rapporte pas de tokens.
 

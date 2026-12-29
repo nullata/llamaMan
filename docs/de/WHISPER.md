@@ -100,7 +100,7 @@ Fehler haben die OpenAI-Form ([Modellfehler auf Inferenz-Routen](API.md#model-er
 <a id="request-log"></a>
 ## Request-Log
 
-Mit eingeschaltetem Request-Recording wird eine Transkription wie ein Chat-Turn aufgezeichnet: die Formularfelder, Dateiname, Größe und `sha256` des Audios und das Transkript als Antwort. Das Audio selbst wird nie gespeichert. Jede Aufnahme ist ihre eigene Konversation, benannt nach ihrem Dateinamen, und dieselbe Datei kommt bei erneutem Senden dazu.
+Mit eingeschaltetem Request-Recording wird eine Transkription wie ein Chat-Turn aufgezeichnet: die Formularfelder, Dateiname, Größe und `sha256` des Audios und das Transkript als Antwort. Das Audio selbst wird nie gespeichert. Auf die Festplatte geschrieben wird es auch nie: llamaMan liest den Upload im Arbeitsspeicher, und whisper.cpp wandelt ihn im `/tmp` der Instanz um, einem Ordner im Arbeitsspeicher (`tmpfs`), der mit dem Stoppen der Instanz verschwindet. Jede Aufnahme ist ihre eigene Konversation, benannt nach ihrem Dateinamen, und dieselbe Datei kommt bei erneutem Senden dazu.
 
 Die Instanzkarte zählt Transkriptionen als Anfragen. Tokens pro Sekunde und Zeit bis zum ersten Token bleiben leer, da whisper.cpp keine Tokens meldet.
 

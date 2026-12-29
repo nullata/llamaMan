@@ -100,7 +100,7 @@ Os erros têm o formato da OpenAI ([Erros de modelo nas rotas de inferência](AP
 <a id="request-log"></a>
 ## Log de requisições
 
-Com a gravação de requisições ligada, uma transcrição é gravada como um turno de chat: os campos do formulário, o nome, o tamanho e o `sha256` do áudio, e a transcrição como resposta. O áudio em si nunca é guardado. Cada gravação é sua própria conversa, com o nome do arquivo como título, e o mesmo arquivo enviado de novo entra nela.
+Com a gravação de requisições ligada, uma transcrição é gravada como um turno de chat: os campos do formulário, o nome, o tamanho e o `sha256` do áudio, e a transcrição como resposta. O áudio em si nunca é guardado. Também nunca é gravado em disco: o llamaMan lê o arquivo enviado na memória, e o whisper.cpp o converte no `/tmp` da instância, uma pasta em memória (`tmpfs`) que some quando a instância para. Cada gravação é sua própria conversa, com o nome do arquivo como título, e o mesmo arquivo enviado de novo entra nela.
 
 O card da instância conta as transcrições como requisições. Os tokens por segundo e o tempo até o primeiro token ficam vazios, já que o whisper.cpp não informa tokens.
 
