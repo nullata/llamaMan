@@ -48,7 +48,9 @@ async function refreshStrataSection() {
   const dl = document.getElementById('strata-context-options');
   if (dl) {
     dl.innerHTML = '';
-    (info.context_choices || []).filter(v => !own || v <= (m.max_context || v)).forEach(v => {
+    // Each model's own part of the menu (Flash-Next up to 512K, Muse-Glimmer up to 1M);
+    // an older peer's entry has none.
+    (m.context_choices || info.context_choices || []).filter(v => !own || v <= (m.max_context || v)).forEach(v => {
       const opt = document.createElement('option');
       opt.value = v;
       dl.appendChild(opt);

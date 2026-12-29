@@ -33,6 +33,8 @@ if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
   if [ -n "${GPU:-}" ]; then set -- "$@" --gpu "$GPU"; fi
   # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
   if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
+  # ...and so does Muse-Glimmer (PARALLEL_SETUP: its setup plans the memory for them)
+  if [ -n "${PARALLEL:-}" ] && [ -n "${PARALLEL_SETUP:-}" ]; then set -- "$@" --parallel "$PARALLEL"; fi
   # Each family choice is passed only when one is picked (unset: the image's default).
   # Qwen4-35B-A3B: Loop, the PLE table a .strata build reads, and the effort of an
   # instance from before it became llamaMan's Thinking override (_option_env)

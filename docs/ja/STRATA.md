@@ -6,7 +6,7 @@
 
 ## 目次
 
-- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
+- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
 
 ## クイックスタート
 
@@ -97,7 +97,7 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 各ビルドは 1 つの `.strata` ファイルで、setup はその隣のファイルも読みます: PLE テーブル（`Qwen4-35B-A3B-PLE-Q4.gguf`、11.5 GB）、MTP サイドカー、Loop ファイル、トークナイザーです。**Models** カタログからビルドをダウンロードすると、これらすべてが 1 つのダウンロードとして `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` に取得され（上のサイズはそれらを含みます）、llamaMan はそのフォルダーをマウントします。PLE テーブルはモデルライブラリに表示されません。フォルダーにいずれかが欠けているビルドファイルは起動時に拒否されます。クライアントは `strata/qwen4-35b-a3b-<build>` または `qwen4-35b-a3b-<build>` で指定します。
 
 - **KV Cache**（`strata_kv`）: int8（デフォルト）、k8v4（約 23% 小さい）、q4_0（約 45% 小さい）。小さい形式では Conversation Cache 内の各会話も小さくなりますが、回答の正確さがわずかに下がります。
-- **MTP Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
+- **Drafting**（`strata_mtp`）: auto（エンジンがカードに応じて判断）、on、off。
 - **Loop**（`strata_loop`）: デフォルトはオフ。モデルが各単語を 2 回処理します。遅くなりますが、思考をずっと減らしてより良い回答になります。Loop がオンの間は MTP がオフになります。
 - 3 つのいずれかを変更すると setup が再実行されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
 - **Thinking**（`thinking_override`、全モデル共通の llamaMan の設定）では、このモデルのレベル（off / low / high / x-high）を選べます。変更は setup なしで次のリクエストから適用されます。以前のバージョンで保存した Thinking Effort（`strata_effort`）は Thinking のレベルとして引き継がれます。
@@ -124,16 +124,36 @@ Strata は Tencent の Hy4-Flash（220B-A12B）と inclusionAI の Ling-3.2-Air�
 - **Hy4-Flash** は応答中に、全ビルド共通の 67.6 GB の Engram ファイル（`Hy4-Flash-Engram-Q8.strata`）も SSD から読みます。最初にダウンロードしたビルドがこれを取得し（上のサイズに含まれます）、後のビルドはそれを使い続けます。両方が書き込むことになるため、2 つのビルドを同時にはダウンロードできません。コンテキストは最大 128K トークン。画像はオフです（エンジンがまだ画像を読みません）。AngelSlim の GGUF ビルドは表示されません。
 - **Ling-3.2-Air** のモデルファイルは Hugging Face 上で 2 つに分割されています。ダウンロードは 1 つずつ取得してファイルに追記し、削除するので、ディスクはピーク時に約 130 GB 必要です。MTP サイドカーと Vision ファイルも一緒に取得します。コンテキストは最大 256K トークン。画像は使えます（`strata_vision`）。
   - **Thinking**（`strata_thinking`）: 既定はオフ。リクエストで逆を指定することもできます。
-  - **MTP Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
+  - **Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
   - **Memory Tier**（`strata_tier`）: auto、A（すべてビデオメモリー、約 88 GB のカード）、B（よく使うエキスパートをビデオメモリー、残りを RAM）、C（一部を RAM、残りを SSD から読む、低速）。
   - この 3 つのどれを変えても setup がやり直されます。どれにもフォームの既定である **Image default** があり、llamaMan はフラグを渡さず、イメージの setup が選びます（ここに書いた既定値）。
 - **一度に 1 リクエスト。** Engram、MTP、Vision ファイルはモデルライブラリーに表示されず、フォルダーにどれかが欠けたビルドは起動時に拒否されます。
 - KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
 
+<a id="muse-glimmer-15-30b"></a>
+## Muse-Glimmer 1.5 30B
+
+Strata は Meta の Muse-Glimmer 1.5 30B（画像も読める dense モデル）を専用エンジン（`strata-glimmer`、Strata 0.2.44 以降）で実行します。llamaMan はイメージの `setup.py` が挙げるビルド（`GLIMMER_FAMILIES`）を、拡張ビルドも含めてすべて一覧にします。各ビルドは次のいずれかのリポジトリにある GGUF 1 つで、Strata が固定するコミットのものです。
+
+| ビルド | リポジトリ |
+|---|---|
+| `GSQ-RCO-IQ2_XS` ... `GSQ-RCO-IQ3_S` | `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF` |
+| `NVFP4`, `UD-Q4_K_XL` ... `BF16`, `UD-Q5_K_L` ... | `unsloth/Muse-Glimmer-1.5-30B-GGUF` |
+| `INT4-Q4_K` | `meta-models/Muse-Glimmer-1.5-30B-GGUF` |
+| `GSQ-RCO-CHiPS-*`, `CHiPS-*` | Kujirachan の CHiPS-Abliterated リポジトリ |
+
+- **ビルドごとに 1 回のダウンロード**で、モデルファイル、DFlash-2 ドラフター（約 1.6 GB）、画像リーダー（約 2 GB）を、それぞれのリポジトリから取得します（Unsloth のビルドのドラフターは ISTA-DASLab のリポジトリから来ます）。3 つ合わせて、1 ビルドは約 14〜59 GB です。
+- すべてのビルドは `MODELS_DIR/strata/glimmer/` に置かれ、llamaMan はこのフォルダーをマウントします。2 つ目のビルドは、すでにあるドラフターと画像リーダーをそのまま使います。クライアントは `strata/glimmer-<build>` で指定します。
+- コンテキストは最大 1M トークン。画像も使えます（`strata_vision`）。
+- **Requests at Once**（`strata_parallel`）: 1〜64。setup がその数に合わせてメモリを計画するため、数を変えると setup をやり直します。
+- **Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
+- **Thinking** には Glimmer のレベル low、medium、high、xhigh（Strata の既定）が並びます。off はなく、Strata は low として扱います。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
+
 <a id="limits-and-behaviour"></a>
 ## 制限と動作
 
-- **一度に1リクエストのみ**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) と [Inkling-2-Mini](#inkling-2-mini) を除く）。Max Concurrent は強制的に 1 になります。以降のリクエストは llamaMan のゲートでキューイングされます（Max Queue Depth に達すると 429）。
+- **一度に1リクエストのみ**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini) と [Muse-Glimmer](#muse-glimmer-15-30b) を除く）。Max Concurrent は強制的に 1 になります。以降のリクエストは llamaMan のゲートでキューイングされます（Max Queue Depth に達すると 429）。
 - **RAM。** Strata は 32〜62 GB を RAM にロードします（`--ulimit memlock=-1` は常に設定されます）。**System Memory Limit** を設定すると Low-RAM モードが強制的にオンになります。0.2.x のセットアップはコンテナの制限を認識しますが、それより古いイメージはホストの RAM しか読み取らないためです。UI は約 64 GB 未満で警告を表示します。0.2.17 以降、セットアップは Unsloth UD-Q4_K_XL / UD-IQ4_XS の RAM バジェットで空けておく RAM を 24 GB から 17 GB に減らしました。llamaMan は 0.2.16 でセットアップされたバジェットを、次回起動時に一度だけ新しいルールに移行します。
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）は Strata 0.2.17 からデフォルトでオフです。ランクを選ぶ（7 が Strata の「On」）とデコードが速くなりますが、回答はフルモデルとわずかに異なります。起動のたびにモデルの run config に書き込まれるため、変更してもセットアップのやり直しは不要です。Qwen3.6-35B-A3B では提供されません。
 - **Conversation Cache**（`--conversation-cache-mib`）と **Conversations Kept**（`--conversation-cache-slots`）。会話のターンの合間に別のリクエストが来ると、Strata はその会話を RAM に退避し、次のターンでプロンプト全体を読み直さずに続きから処理できるようにします。この RAM の量は Strata が自分で決め（読み込み後の空き RAM の 40%、最大 8 GB）、収まらない会話は破棄されます。54K トークンの Qwen4-35B-A3B の会話には約 1.1 GB が必要です。空にすると Strata の選択（4 会話）のままになり、Conversation Cache を 0 にするとオフになります。どちらも起動のたびに run config の `user_args` に書き込まれるため、変更にセットアップは不要です。このオプションを持たないエンジンはオプションなしで起動し、起動ログにその旨が出ます。

@@ -247,7 +247,8 @@ def is_companion_file(path: str | None) -> bool:
     name = os.path.basename(path)
     return any(os.path.basename(c) == name for fam in FAMILIES.values()
                for c in [*(fam.get("companions") or ()),
-                         *(p for m in (fam.get("models") or {}).values() for p in m.get("prepared") or ())])
+                         *(p for m in (fam.get("models") or {}).values()
+                           for p in [*(m.get("prepared") or ()), *(m.get("companions") or ())])])
 
 
 def family_options(family: str, size: str | None = None) -> dict:
@@ -405,6 +406,10 @@ def catalogue_from_dump(dump: dict) -> tuple[dict, dict, dict]:
             ff = _files_family(key, f, revisions)
             if ff:
                 families[str(key)] = ff
+        for key, f in (dump.get("builds") or {}).items():
+            bf = _builds_family(key, f, revisions)
+            if bf:
+                families[str(key)] = bf
     except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"unexpected table shape ({type(e).__name__}: {e})") from e
     if not families or not sizes:
@@ -615,6 +620,63 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
     }
 
 
+# The families of the common module shape (_DUMP_SCRIPT "builds") llamaman runs:
+# one read by the dump but not named here is left out (logged) until it is.
+BUILDS_KINDS = frozenset({"glimmer"})
+# What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter.
+_BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}}}
+
+
+def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
+    """One _DUMP_SCRIPT "builds" entry (Muse-Glimmer) -> a FAMILIES entry. Every
+    build lives in the family's folder (shared_dir), where setup finds its files
+    by name; each file is fetched from its own repo ("sources": {name: [repo,
+    revision, path]}). A build whose model file is not at its repo's root is
+    left out: the downloader writes it under its path in the repo. None (logged)
+    when the family doesn't fit or llamaman doesn't run it yet."""
+    from config import logger
+    kind = str(f.get("kind") or "")
+    if kind not in BUILDS_KINDS:
+        logger.warning("strata: leaving out the %s family: llamaman doesn't run it yet", key)
+        return None
+    try:
+        ctx, models = int(f["max_context"]), {}
+        for b, m in f["models"].items():
+            files = {str(n): (int(v["bytes"]), str(v["repo"]), str(v["revision"]), str(v["path"]))
+                     for n, v in m["files"].items()}
+            model_file = str(m["file"])
+            if model_file not in files or files[model_file][3] != model_file \
+                    or any("/" in n for n in files):
+                logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
+                continue
+            models[str(b)] = {
+                "download_gb": round(sum(v[0] for v in files.values()) / 1e9, 1),
+                "ram_gb": int(m["ram_gb"]), "file": model_file, "repo": files[model_file][1],
+                "companions": [n for n in files if n != model_file],
+                "sources": {n: list(v[1:]) for n, v in files.items()},
+                "max_context": ctx,
+            }
+        for m in models.values():
+            for repo, rev, _ in m["sources"].values():
+                revisions.setdefault(repo, rev)
+        result = {
+            "title": str(f.get("title") or key), "served": str(f.get("name") or key),
+            "repo": next(iter(models.values()))["repo"] if models else "", "subdir": False,
+            "file": "", "shards": 1, "vision": bool(f.get("vision")), "experimental": False,
+            "own_path": True, "builds": True, kind: True, "arch": str(f.get("arch") or ""),
+            "tag": str(f.get("tag") or f"{key}-"), "models": models, "max_context": ctx,
+            "parallel_max": max(1, int(f["parallel_max"])),
+            "efforts": [str(x) for x in f.get("levels") or ()],
+            "shared_dir": True, "options": copy.deepcopy(_BUILDS_OPTIONS.get(kind, {})),
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        result = None
+    if not result or not result["models"]:
+        logger.warning("strata: leaving out the %s family: unexpected entry", key)
+        return None
+    return result
+
+
 def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
     global _published_index
     with _CATALOGUE_LOCK:
@@ -640,8 +702,9 @@ def catalogue_source() -> dict:
 # Bumped when _DUMP_SCRIPT prints more, so a cached dump of the same image is
 # read again (2: per-model vision / experimental / file / shards; 3: 0.2.x
 # images, packs and single-file families left out; 4: own-path families;
-# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats).
-_DUMP_VERSION = 9
+# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats;
+# 10: families of the common module shape, read as their files: Muse-Glimmer).
+_DUMP_VERSION = 10
 
 
 def _cache_key(image_id: str) -> str:
@@ -750,7 +813,9 @@ ROUTE_TAIL_SKIP_CHOICES = ("", *(str(i) for i in range(10)))
 CONV_CACHE_MIB_MAX = 1048576
 CONV_CACHE_SLOTS_MAX = 64
 
-CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288)
+CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288, 1048576)
+# The most of it a Flash-Next family is offered (setup.py's CONTEXTS menu).
+FLASH_NEXT_MAX_CONTEXT = 524288
 # Qwen4-35B-A3B's draft layer (setup.py --mtp): auto lets the engine decide.
 QWEN4_MTP_CHOICES = ("auto", "on", "off")
 # A family's setup choices (family_options) and the ENTRY_SCRIPT variable each
@@ -1172,9 +1237,10 @@ class StrataEngine(Engine):
     })
 
     def thinking_levels(self, model_path: str | None) -> tuple | None:
-        # Qwen4-35B-A3B has no medium and an xhigh (qwen4_family.EFFORTS).
+        # A family with levels of its own: Qwen4-35B-A3B has no medium and an
+        # xhigh (qwen4_family.EFFORTS), Muse-Glimmer low to xhigh.
         parsed = parse_model_path(model_path)
-        if not parsed or not is_qwen4(parsed[0]):
+        if not parsed:
             return None
         return tuple(e for e in FAMILIES[parsed[0]].get("efforts") or () if e in KNOWN_LEVELS) or None
 
@@ -1229,6 +1295,7 @@ class StrataEngine(Engine):
         out = []
         for m in catalogue():
             size_bytes = int(m["download_gb"] * 1e9)
+            max_ctx = family_max_context(m["family"], m["size"]) if m["own_path"] else FLASH_NEXT_MAX_CONTEXT
             out.append({
                 "name": m["id"],
                 "path": m["path"],
@@ -1244,7 +1311,8 @@ class StrataEngine(Engine):
                 "vision": m["vision"],
                 "experimental": m["experimental"],
                 "own_path": m["own_path"],
-                "max_context": family_max_context(m["family"], m["size"]) if m["own_path"] else None,
+                "max_context": max_ctx if m["own_path"] else None,
+                "context_choices": [c for c in CONTEXT_CHOICES if c <= max_ctx],
                 "parallel_max": family_parallel_max(m["family"]) if m["own_path"] else 1,
                 "local_shards": local_shard_dir(m["family"], m["size"]) is not None,
                 "download": self._download_summary(m["family"], m["size"]),
@@ -1271,15 +1339,26 @@ class StrataEngine(Engine):
             return None
         family, size = parsed
         repo = model_attr(family, size, "repo")
+        revision = HF_REVISIONS[repo]
+        extra, sources = download_files(family, size)[0], []
+        own = family_sizes(family)[size].get("sources")
+        if own:
+            # Each file from its own repo (Muse-Glimmer's Unsloth builds read the
+            # drafter and the picture reader from ISTA-DASLab's).
+            revision = own[model_attr(family, size, "file")][1]
+            extra = [n for n in extra if own[n] == [repo, revision, n]]
+            sources = [{"name": n, "repo": own[n][0], "revision": own[n][1], "path": own[n][2]}
+                       for n in companion_files(family, size) if n not in extra]
         return {
             "repo_id": repo,
             # Shard 1: the downloader expands a split GGUF to all its shards.
             "filename": repo_files(family, size)[0],
-            "revision": HF_REVISIONS[repo],
+            "revision": revision,
             "dest_path": shards_base_dir(family, size),
             # Files setup reads beside the model (Qwen4-35B-A3B's PLE table,
             # Hy4-Flash's Engram): one download.
-            "extra_files": download_files(family, size)[0],
+            "extra_files": extra,
+            "extra_sources": sources,
             # Files the repo holds in parts (Ling-3.2-Air's model): joined.
             "joins": download_files(family, size)[1],
             "model_id": model_id_for(family, size),
@@ -1307,7 +1386,9 @@ class StrataEngine(Engine):
                         f"download it from Recommended models in the Strata settings")
             # Inkling-2-Mini's engine reads its own GGUF quant mix (NVFP4, IQ*...).
             # So does Qwen4-35B-A3B's (Unsloth's IQ4_XS / IQ3_XXS GGUFs included).
-            if is_own_path(parsed[0]) and not (is_inkling(parsed[0]) or is_qwen4(parsed[0])):
+            # So do the families of the common module shape (Muse-Glimmer).
+            if is_own_path(parsed[0]) and not (is_inkling(parsed[0]) or is_qwen4(parsed[0])
+                                               or FAMILIES[parsed[0]].get("builds")):
                 bad = unsupported_expert_types(model_path)
                 if bad:
                     found = sorted({t for types in bad.values() for t in types})
@@ -1438,7 +1519,8 @@ class StrataEngine(Engine):
         except (TypeError, ValueError):
             context = 0
         if context > ctx_max:
-            return {}, (f"{title} takes up to {ctx_max} tokens of context" if is_inkling(family) else
+            return {}, (f"{title} takes up to {ctx_max} tokens of context"
+                        if is_inkling(family) or FAMILIES[family].get("builds") else
                         f"{title} is trained for up to {ctx_max} tokens of context and has no rope scaling yet")
         runtime, err = self._parse_runtime_options(body)
         if err:
@@ -1522,7 +1604,7 @@ class StrataEngine(Engine):
         # Inkling-2-Mini's setup places the experts with room for every slot
         # (install_inkling2: inkling_fit.place(parallel=...)), so the slot count
         # is part of its setup; the run config's "parallel" follows it anyway.
-        if is_inkling(family):
+        if is_inkling(family) or FAMILIES[family].get("builds"):
             settings["parallel"] = self._parallel(config, family)
         # The family's setup choices (Qwen4-35B-A3B, Ling-3.2-Air): setup
         # writes them into the run config.
@@ -1581,6 +1663,9 @@ class StrataEngine(Engine):
         # family for ENTRY_SCRIPT.
         if is_own_path(s["family"]):
             env["PARALLEL"] = str(self._parallel(config, s["family"]))
+        # ...and setup plans the memory for them (Muse-Glimmer's --parallel).
+        if FAMILIES[s["family"]].get("builds"):
+            env["PARALLEL_SETUP"] = "1"
         env.update(self._option_env(s["family"], s["model"], config))
         # Where each later card's layers start; only means something across
         # several cards. The entrypoint passes it at every start, so it is not

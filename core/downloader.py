@@ -26,6 +26,13 @@ try:
     joins = {str(k): [str(p) for p in v] for k, v in json.loads(os.environ.get("HF_JOINS") or "{}").items()}
 except (ValueError, AttributeError):
     joins = {}
+# Files from other repos fetched by the same download (#229): [{name: its path
+# in local_dir, repo, revision, path: its path in that repo}].
+try:
+    extra_sources = [{k: str(x[k]) for k in ("name", "repo", "revision", "path")}
+                     for x in json.loads(os.environ.get("HF_EXTRA_SOURCES") or "[]")]
+except (ValueError, TypeError, KeyError):
+    extra_sources = []
 # A commit sha (or branch) to download from instead of main. Set for engines
 # that pin their model files (core/engines/strata.py HF_REVISIONS).
 revision = os.environ.get("HF_REVISION", "").strip() or "main"
@@ -216,11 +223,13 @@ def repo_snapshot(rid=None, tok=None, rev=None):
     ]
 
 
-def download_file(fname, file_num=None, total_files=None, part_idx=None):
-    """Download a single file with resume support and rate limiting."""
+def download_file(fname, file_num=None, total_files=None, part_idx=None, src=None):
+    """Download a single file with resume support and rate limiting. `src`
+    ({repo, revision, path}) fetches it from another repo than this download's."""
     local_path = os.path.join(local_dir, fname)
     os.makedirs(os.path.dirname(local_path), exist_ok=True)
-    url = f"{HF_API}/{repo_id}/resolve/{revision}/{fname}"
+    url = (f"{HF_API}/{src['repo']}/resolve/{src['revision']}/{src['path']}" if src
+           else f"{HF_API}/{repo_id}/resolve/{revision}/{fname}")
 
     part = None
     if part_idx is not None and 0 <= part_idx < len(_PROGRESS["parts"]):
@@ -475,6 +484,13 @@ def main():
             if absent:
                 raise RuntimeError(f"{repo_id} has no {', '.join(absent)}")
             targets = targets + [by_path[f] for f in extra_files if by_path[f] not in targets]
+        for rid, rev in dict.fromkeys((x["repo"], x["revision"]) for x in extra_sources):
+            theirs = {f["name"]: f for f in list_repo_files(rid, token, rev)}
+            mine = [x for x in extra_sources if (x["repo"], x["revision"]) == (rid, rev)]
+            absent = [x["path"] for x in mine if x["path"] not in theirs]
+            if absent:
+                raise RuntimeError(f"{rid} has no {', '.join(absent)}")
+            targets = targets + [{**theirs[x["path"]], "name": x["name"], "_src": x} for x in mine]
 
         _PROGRESS["parts"] = [
             {
@@ -500,7 +516,8 @@ def main():
             for i, finfo in enumerate(targets, 1):
                 target = part_of.get(finfo["name"])
                 if target is None:
-                    download_file(finfo["name"], file_num=i, total_files=len(targets), part_idx=i - 1)
+                    download_file(finfo["name"], file_num=i, total_files=len(targets), part_idx=i - 1,
+                                  src=finfo.get("_src"))
                 elif finfo["name"] == joins[target][0]:
                     names = joins[target]
                     by_name = {t["name"]: (j, t) for j, t in enumerate(targets)}

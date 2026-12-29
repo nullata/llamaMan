@@ -110,6 +110,54 @@ for tname, mname in (("HY4_FAMILIES", "hy4_family"), ("LING32_FAMILIES", "ling32
             bad.append(tname)
 known = {"FAMILIES", "OWN_PATH_FAMILIES", "PREVIEW_FAMILIES", "INKLING_FAMILIES", "QWEN4_FAMILIES",
          "HY4_FAMILIES", "LING32_FAMILIES"}
-unread = sorted(bad + [n for n in dir(s) if n.endswith("_FAMILIES") and n not in known and isinstance(getattr(s, n), dict) and getattr(s, n)])
-print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "qwen4": q4, "files": files, "unread": unread,
-                  "revisions": s.HF_REVISIONS}))
+# Any other table whose strata_control/<name>_family module has the common shape
+# (Muse-Glimmer's): FAMILY, TAG, files_of(build), size_of(name), urls_for(name),
+# MAX_CONTEXT, PARALLEL_MAX, REASONING_LEVELS. Each build is read as its files,
+# each with the Hugging Face repo, revision and path it comes from; a build with
+# a file of no known size or no such source is left out.
+HF = "https://huggingface.co/"
+def hf_source(url):
+    parts = url[len(HF):].split("/") if url.startswith(HF) else []
+    if len(parts) < 5 or parts[2] != "resolve":
+        return None
+    return {"repo": parts[0] + "/" + parts[1], "revision": parts[3], "path": "/".join(parts[4:])}
+def read_builds(tab, F, kind):
+    out = {}
+    for k, f in tab.items():
+        models, left = {}, []
+        for group in ("models", "legacy_models"):
+            for b, m in (f.get(group) or {}).items():
+                fs = {}
+                for n in F.files_of(b):
+                    src = next((x for x in map(hf_source, F.urls_for(n)) if x), None)
+                    size = F.size_of(n)
+                    if not src or not size:
+                        fs = None
+                        break
+                    fs[n] = {"bytes": size, **src}
+                if fs:
+                    models[b] = {"ram_gb": m.get("ram_gb"), "format": m.get("format"), "file": F.build_file(b),
+                                 "extended": group != "models", "files": fs}
+                else:
+                    left.append(b)
+        out[k] = {"kind": kind, "title": f.get("title"), "name": f.get("name"), "tag": f.get("tag") or F.TAG,
+                  "arch": f.get("arch"), "vision": bool(f.get("vision")), "max_context": F.MAX_CONTEXT,
+                  "parallel_max": F.PARALLEL_MAX, "levels": list(F.REASONING_LEVELS), "models": models, "left_out": left}
+    return out
+builds = {}
+for tname in sorted(n for n in dir(s) if n.endswith("_FAMILIES") and n not in known):
+    tab = getattr(s, tname)
+    if not (isinstance(tab, dict) and tab):
+        continue
+    kind = tname[:-len("_FAMILIES")].lower()
+    try:
+        read = read_builds(tab, importlib.import_module("strata_control." + kind + "_family"), kind)
+    except Exception:                               # no such module, or one of another shape
+        read = {}
+    if read and all(v["models"] for v in read.values()):
+        builds.update(read)
+    else:
+        bad.append(tname)
+unread = sorted(bad)
+print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "qwen4": q4, "files": files,
+                  "builds": builds, "unread": unread, "revisions": s.HF_REVISIONS}))
