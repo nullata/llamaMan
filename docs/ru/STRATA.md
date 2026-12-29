@@ -6,7 +6,7 @@
 
 ## Содержание
 
-- [Начало работы](#getting-started) · [Qwen3.6-35B-A3B и файнтюны](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash и Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Ограничения и поведение](#limits-and-behaviour) · [Заметки по дизайну и проверка](#design-notes-and-verification)
+- [Начало работы](#getting-started) · [Qwen3.6-35B-A3B и файнтюны](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash и Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [Ограничения и поведение](#limits-and-behaviour) · [Заметки по дизайну и проверка](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Начало работы
@@ -98,43 +98,103 @@ Strata запускает Qwen4-35B-A3B от Qwen на собственном д
 Каждая сборка — один файл `.strata`, и setup читает также файлы рядом с ним: таблицу PLE (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11,5 ГБ), MTP-сайдкар, файл Loop и токенизатор. Загрузка сборки из каталога **Models** скачивает их все в `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` одной загрузкой (размеры выше их включают), и llamaMan монтирует эту папку. Таблица PLE не показывается в библиотеке моделей. Файл сборки, в папке которого нет одного из них, при запуске отклоняется. Клиенты обращаются к модели как `strata/qwen4-35b-a3b-<build>` или `qwen4-35b-a3b-<build>`.
 
 - **KV Cache** (`strata_kv`): int8 (по умолчанию), k8v4 (примерно на 23% меньше) или q4_0 (примерно на 45% меньше). Меньший формат уменьшает и каждый разговор в Conversation Cache ценой чуть менее точных ответов.
-- **MTP Drafting** (`strata_mtp`): auto (движок решает по карте), on или off.
+- **Drafting** (`strata_mtp`): auto (движок решает по карте), on или off.
 - **Loop** (`strata_loop`): по умолчанию выключен. Модель проходит каждое слово дважды: медленнее, но ответы лучше и с гораздо меньшим размышлением. Пока Loop включён, MTP выключен.
 - Изменение любой из трёх настроек заново запускает setup. У каждой есть и **Image default**, значение формы по умолчанию: llamaMan не передаёт флаг, и выбирает setup образа (указанные здесь значения по умолчанию).
 - **Thinking** (`thinking_override`, настройка llamaMan для любой модели) предлагает уровни этой модели: off / low / high / x-high. Изменение действует со следующего запроса, без setup. Thinking Effort (`strata_effort`), сохранённый старой версией, остаётся уровнем Thinking.
 - **Один запрос за раз.** **Контекст:** до 512K токенов.
 - **Изображения выключены.** Движок пока не читает изображения со сборками `.strata`.
 - **GGUF-сборки Unsloth** (`UD-Q4_K_XL` 36,2 ГБ, `UD-IQ4_XS` 32,0 ГБ, `UD-IQ3_XXS` 28,7 ГБ, оба шарда каждой) загружаются из каталога или запускаются из библиотеки. При первом запуске setup готовит их для движка и записывает около 20-27 ГБ (trunk-представление, pack и MTP-драфтер, который он скачивает из репозитория Qwen) в `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, так что следующие запуски их переиспользуют. Ваши файлы только проверяются и никогда не изменяются. Контекст до 1M токенов; без Loop (его файла нет в репозитории Unsloth).
+- **Сборки из других репозиториев** (23, от 23,1 до 60,0 ГБ): файлы GSQ-RCO от ISTA-DASLab (`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`), abliterated-версии `SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF` и `Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF`, Swift-версии ukisai (`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`) и Uncensored-версии AtomicChat (`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`). Загрузка берёт первый файл сборки из её репозитория, на коммите, который фиксирует Strata, а таблицу слов — из репозитория Unsloth. Таблица сохраняется рядом с первым файлом как `<file>-00002-of-00002.gguf`, поэтому библиотека показывает одну модель, а llamaMan монтирует её для setup под собственным именем таблицы. Каждая сборка хранит свою копию таблицы (11,5 до 21,8 ГБ). Setup готовит их так же, как сборки Unsloth.
 - **Пока не показываются:** таблица PLE Q8_0. Лог llamaMan называет семейства, которые есть в образе, но не поддерживаются llamaMan.
 - Low-RAM Mode, Layer Split и Skip Rarely Used Experts не применяются и скрыты.
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash и Ling-3.2-Air
 
-Strata запускает Hy4-Flash от Tencent (220B-A12B) и Ling-3.2-Air от inclusionAI (104B-A7.4B) на собственных движках. llamaMan показывает сборки, которые перечисляет `setup.py` образа (`HY4_FAMILIES`, `LING32_FAMILIES`):
+Strata запускает Hy4.1-Flash от Tencent и Ling-3.2-Air от inclusionAI (104B-A7.4B) на собственных движках. llamaMan показывает сборки, которые перечисляет `setup.py` образа (`HY4_FAMILIES`, `LING32_FAMILIES`):
 
 | Модель | Сборка | Загрузка |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129,6 GB |
-| Hy4-Flash | `SQ-96` | 157,2 GB |
-| Hy4-Flash | `SQ-128` | 181,2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172,8 до 197,1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127,8 до 170,0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93,6 до 124,3 GB |
 | Ling-3.2-Air | `SQ-96` | 88,7 GB |
 
 Каждое семейство хранит свои сборки в одной папке, `MODELS_DIR/strata/hy4-flash/` или `MODELS_DIR/strata/ling-3.2-air/`, и llamaMan монтирует эту папку. Клиенты обращаются к ним как `strata/hy4-flash-<build>` и `strata/ling-3.2-air-SQ-96`.
 
-- **Hy4-Flash** во время ответа также читает с SSD файл Engram размером 67,6 ГБ (`Hy4-Flash-Engram-Q8.strata`), общий для всех сборок. Первая загруженная сборка скачивает его (размеры выше его включают); следующая сборка его сохраняет. Две сборки не могут загружаться одновременно, так как обе записывали бы его. Контекст до 128K токенов. Изображения выключены (движок пока не читает картинки). GGUF-сборки AngelSlim не показываются.
+- **Hy4.1-Flash** (Strata 0.2.44 и новее): одна загрузка на сборку скачивает каждый её файл из своего репозитория: файл модели (у сборок AngelSlim и Xylolabs из двух частей) из `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`, `AngelSlim/Hy4.1-flash-GGUF` или `Xylolabs/Hy4.1-flash-GGUF`, драфтер DFly2.1 из `strata-engine/Hy4.1-Flash-Strata` (у сборки GSQ-RCO — из репозитория ISTA-DASLab) и модуль чтения изображений из репозитория ISTA-DASLab. Сборка GSQ-RCO во время ответа также читает с SSD файл Engram размером 126,7 ГБ (`Hy4.1-flash-Engram-BF16.gguf`); сборки GSQ-RCO делят его, поэтому следующая его сохраняет. У сборок AngelSlim одна и та же вторая часть (63,4 ГБ), у сборок Xylolabs тоже (35,6 ГБ), но каждая сборка скачивает свою копию: setup читает из папки только собственные файлы сборки. Контекст до 1M токенов. Изображения работают (`strata_vision`). **Drafting** (`strata_mtp`): auto или off.
+- **Сборки Hy4.0** (`SQ-64`, `SQ-96`, `SQ-128`, файлы `.strata`) теперь в `legacy_models` таблицы. Setup по-прежнему их запускает, поэтому узел, где такая сборка уже есть, видит её в списке вместе с её файлом Engram (`Hy4-Flash-Engram-Q8.strata`); для загрузки они больше не предлагаются. Контекст до 128K токенов; изображения выключены.
 - Файл модели **Ling-3.2-Air** хранится на Hugging Face в двух частях. Загрузка скачивает по одной части, дописывает её в файл и удаляет, поэтому на пике диску нужно около 130 ГБ. MTP-сайдкар и файл Vision загружаются вместе с ним. Контекст до 256K токенов; изображения работают (`strata_vision`).
   - **Thinking** (`strata_thinking`): по умолчанию выключено. Запрос всё равно может попросить обратное.
-  - **MTP Drafting** (`strata_mtp`): auto (решает движок), on или off.
+  - **Drafting** (`strata_mtp`): auto (решает движок), on или off.
   - **Memory Tier** (`strata_tier`): auto, A (всё в видеопамяти, карта примерно на 88 ГБ), B (самые используемые эксперты в видеопамяти, остальное в RAM) или C (часть в RAM, остальное читается с SSD, медленно).
   - Изменение любого из трёх запускает setup заново. У каждой есть и **Image default**, значение формы по умолчанию: llamaMan не передаёт флаг, и выбирает setup образа (указанные здесь значения по умолчанию).
 - **Один запрос за раз.** Файлы Engram, MTP и Vision не показываются в библиотеке моделей, а сборка, в папке которой нет одного из них, отклоняется при запуске.
 - KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не применяются и скрыты.
 
+<a id="muse-glimmer-15-30b"></a>
+## Muse-Glimmer 1.5 30B
+
+Strata запускает Muse-Glimmer 1.5 30B от Meta, плотную модель, которая читает и изображения, на собственном движке (`strata-glimmer`, Strata 0.2.44 и новее). llamaMan показывает каждую сборку, которую перечисляет `setup.py` образа (`GLIMMER_FAMILIES`), включая расширенные. Каждая сборка — один GGUF из одного из этих репозиториев, на коммите, который закрепляет Strata:
+
+| Сборки | Репозиторий |
+|---|---|
+| `GSQ-RCO-IQ2_XS` ... `GSQ-RCO-IQ3_S` | `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF` |
+| `NVFP4`, `UD-Q4_K_XL` ... `BF16`, `UD-Q5_K_L` ... | `unsloth/Muse-Glimmer-1.5-30B-GGUF` |
+| `INT4-Q4_K` | `meta-models/Muse-Glimmer-1.5-30B-GGUF` |
+| `GSQ-RCO-CHiPS-*`, `CHiPS-*` | репозитории CHiPS-Abliterated от Kujirachan |
+
+- **Одна загрузка на сборку** скачивает файл модели, драфтер DFlash-2 (около 1,6 ГБ) и модуль чтения изображений (около 2 ГБ), каждый из своего репозитория (драфтер сборки Unsloth берётся из репозитория ISTA-DASLab). Вместе со всеми тремя сборка занимает примерно от 14 до 59 ГБ.
+- Все сборки лежат в `MODELS_DIR/strata/glimmer/`, которую llamaMan монтирует; вторая сборка оставляет драфтер и модуль чтения изображений, которые уже там. Клиенты обращаются к ним как `strata/glimmer-<build>`.
+- Контекст до 1M токенов. Изображения работают (`strata_vision`).
+- **Requests at Once** (`strata_parallel`): от 1 до 64. Setup планирует под них память, поэтому новое число запускает setup заново.
+- **Drafting** (`strata_mtp`): auto (решает движок), on или off.
+- **Thinking** предлагает уровни Glimmer: low, medium, high и xhigh (по умолчанию в Strata). Варианта off нет: Strata считает его low.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не применяются и скрыты.
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata запускает NemoChonk-Nano-95B-A7B от Mistral AI (Mistral 5 Nano), который читает и изображения, на собственном движке (`strata-nemochonk`, Strata 0.2.44 и новее). llamaMan показывает сборки, которые перечисляет `setup.py` образа (`NEMOCHONK_FAMILIES`):
+
+| Сборки | Репозиторий | Загрузка |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31,0 до 42,8 ГБ |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53,6 ГБ, 41,0 ГБ |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53,6 ГБ, 41,0 ГБ |
+
+- **Одна загрузка на сборку** скачивает файл модели из её репозитория, а из `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` — модуль чтения изображений (около 1,7 ГБ), драфтер DMTP5 (около 1,1 ГБ) и файлы токенизатора, которые, как и в репозитории, кладутся в `tokenizer/` в папке. Репозиторий сборки CHiPS хранит её файл под именем официальной сборки; llamaMan сохраняет его под собственным именем, поэтому он никогда не заменяет официальную сборку.
+- Все сборки лежат в `MODELS_DIR/strata/nemochonk/`, которую llamaMan монтирует; вторая сборка оставляет файлы, которые уже там. Клиенты обращаются к ним как `strata/nemochonk-<build>`.
+- Официальный репозиторий берётся с `main`; репозитории GSQ-RCO и CHiPS — на коммитах, которые закрепляет Strata.
+- Контекст до 1M токенов. Изображения работают (`strata_vision`). По одному запросу за раз.
+- **Drafting** (`strata_mtp`): auto (решает движок), on или off.
+- **Thinking** предлагает low, high и xhigh; Strata читает xhigh как max у NemoChonk.
+- GGUF от сообщества, которые таблица тоже перечисляет, не предлагаются.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не применяются и скрыты.
+
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata запускает DeepSeek-V4.1-Flash-1214, который читает и изображения, на собственном движке (`strata-dsv41`, Strata 0.2.44 и новее). llamaMan показывает сборки, которые перечисляет `setup.py` образа (`DSV41_FAMILIES`):
+
+| Сборки | Репозиторий | Загрузка |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 223,5 до 258,4 ГБ с Engram IQ4_NL |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 315,9 до 350,9 ГБ с Engram MXFP8 |
+
+- **Одна загрузка на сборку** скачивает её пять частей, драфтер DSpark-3 (около 8,5 ГБ) и модуль чтения изображений из `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`, а также таблицу Engram в формате, выбранном рядом с кнопкой Download: IQ4_NL (один GGUF около 111 ГБ, по умолчанию) или MXFP8 (два последних safetensors из `deepseek-ai/DeepSeek-V4.1-Flash-1214`, около 203 ГБ). Setup берёт тот, что лежит в папке; для запуска хватает одного.
+- Все сборки лежат в `MODELS_DIR/strata/deepseek41/`, которую llamaMan монтирует; вторая сборка оставляет файлы, которые уже там, и Engram тоже. Клиенты обращаются к ним как `strata/deepseek41-<build>`; Strata отдаёт их как `deepseek-v4.1-flash-<build>`.
+- Оба репозитория отслеживаются на `main`.
+- Контекст до 1M токенов. Изображения работают (`strata_vision`). До 8 запросов одновременно (`strata_parallel`); setup планирует под них память, поэтому новое число заново запускает setup.
+- **Drafting** (`strata_mtp`): auto (решает движок) или off.
+- **Thinking** предлагает low, medium, high и xhigh; Strata читает xhigh как max DeepSeek.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не применяются и скрыты.
+
 <a id="limits-and-behaviour"></a>
 ## Ограничения и поведение
 
-- **Один запрос за раз** (кроме [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) и [Inkling-2-Mini](#inkling-2-mini)). Max Concurrent принудительно 1; дальнейшие запросы встают в гейт llamaMan (Max Queue Depth, затем 429).
+- **Один запрос за раз** (кроме [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini), [Muse-Glimmer](#muse-glimmer-15-30b) и [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214)). Max Concurrent принудительно 1; дальнейшие запросы встают в гейт llamaMan (Max Queue Depth, затем 429).
 - **RAM.** Strata загружает 32-62 ГБ в RAM (`--ulimit memlock=-1` ставится всегда). **System Memory Limit** принудительно включает Low-RAM режим (setup 0.2.x видит лимит контейнера, но более старые образы читают только RAM хоста); UI предупреждает ниже ~64 ГБ. Начиная с 0.2.17, setup оставляет свободными 17 ГБ вместо 24 для RAM-бюджета Unsloth UD-Q4_K_XL / UD-IQ4_XS, и llamaMan один раз, при следующем запуске, переводит бюджеты, настроенные под 0.2.16, на новое правило.
 - **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) выключен по умолчанию начиная со Strata 0.2.17. Выбранный ранг (7 — это «On» в Strata) ускоряет декодирование, но ответы немного отличаются от полной модели. Значение записывается в run config модели при каждом запуске, поэтому его изменение не требует нового setup. Для Qwen3.6-35B-A3B не предлагается.
 - **Conversation Cache** (`--conversation-cache-mib`) и **Conversations Kept** (`--conversation-cache-slots`). Когда между ходами разговора приходит другой запрос, Strata откладывает разговор в RAM, чтобы его следующий ход продолжился, а не читал весь prompt заново. Strata сама определяет объём этой RAM (40% свободной после загрузки, не более 8 GB), а разговор, который не помещается, отбрасывается: разговору Qwen4-35B-A3B на 54K токенов нужно около 1,1 GB. Пустое значение оставляет выбор за Strata (4 разговора); Conversation Cache 0 выключает его. Оба значения записываются в `user_args` run config при каждом запуске, поэтому их изменение не требует setup. Движок без этой опции запускается без неё, и лог запуска об этом сообщает.

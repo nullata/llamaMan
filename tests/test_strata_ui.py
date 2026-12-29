@@ -158,6 +158,63 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertNotIn("f-strata-effort", self.html)
         self.assertEqual(self.html.count('<select id="f-thinking-override">'), 1)
 
+    def test_the_drafting_and_slots_tips_name_muse_glimmer(self):
+        # #229: Muse-Glimmer drafts with DFlash-2 through setup's --mtp, and
+        # serves up to 64 requests at once.
+        for field in ("f-strata-mtp", "f-strata-parallel"):
+            m = re.search(r'<label for="' + field + r'">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                          r'data-tip="([^"]*)"', self.html)
+            self.assertIn("Muse-Glimmer", m.group(1), field)
+        self.assertIn('<label for="f-strata-mtp">Drafting</label>', self.html)
+
+    def test_the_drafting_tip_names_hy41_flash(self):
+        # #229: Hy4.1-Flash's DFly2.1 drafter, auto or off, through setup's --mtp.
+        m = re.search(r'<label for="f-strata-mtp">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                      r'data-tip="([^"]*)"', self.html)
+        self.assertIn("Hy4.1-Flash", m.group(1))
+        self.assertIn("DFly2.1", m.group(1))
+
+    def test_the_drafting_tip_names_nemochonk(self):
+        # #229: NemoChonk's DMTP5 drafter, through setup's --mtp.
+        m = re.search(r'<label for="f-strata-mtp">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                      r'data-tip="([^"]*)"', self.html)
+        self.assertIn("NemoChonk", m.group(1))
+        self.assertIn("DMTP5", m.group(1))
+
+    def test_the_drafting_and_slots_tips_name_deepseek(self):
+        # #229: DeepSeek-V4.1-Flash drafts with DSpark-3 and serves up to 8
+        # requests at once, which its setup plans for.
+        tips = {}
+        for field in ("f-strata-mtp", "f-strata-parallel"):
+            m = re.search(r'<label for="' + field + r'">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                          r'data-tip="([^"]*)"', self.html)
+            tips[field] = m.group(1)
+        self.assertIn("DeepSeek-V4.1-Flash", tips["f-strata-mtp"])
+        self.assertIn("DSpark-3", tips["f-strata-mtp"])
+        self.assertIn("1 to 8 on Qwen3.6 and DeepSeek-V4.1-Flash", tips["f-strata-parallel"])
+
+    def test_a_build_with_engram_formats_offers_them_at_download(self):
+        # #229: DeepSeek-V4.1-Flash's Engram is IQ4_NL or MXFP8, picked when it downloads.
+        js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
+        self.assertIn('class="strata-engram"', js)
+        self.assertIn("(m.engrams || [])", js)
+        self.assertIn("JSON.stringify(engram ? { model: modelId, engram } : { model: modelId })", js)
+
+    def test_the_engram_picker_is_as_tall_as_the_download_button(self):
+        # #229: the list beside Download stretches to the button's height and
+        # uses its text size, rather than sitting smaller next to it.
+        css = open(os.path.join(REPO_ROOT, "static", "css", "style.css"), encoding="utf-8").read()
+        btn = re.search(r"(?m)^\.btn \{([^}]*)\}", css).group(1)
+        picker = re.search(r"(?m)^\.strata-engram \{([^}]*)\}", css).group(1)
+        btn_size = re.search(r"font-size:\s*([^;]+);", btn).group(1)
+        self.assertRegex(picker, r"font-size:\s*" + re.escape(btn_size) + ";")
+        self.assertRegex(picker, r"align-self:\s*stretch;")
+        self.assertNotRegex(picker, r"padding:\s*[1-6]px")
+
+    def test_each_model_offers_its_own_context_choices(self):
+        js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
+        self.assertIn("(m.context_choices || info.context_choices || [])", js)
+
     def test_strata_warnings_under_their_fields(self):
         self.assertNotIn('id="strata-warnings"', self.html)
         for field, ul in (("f-memory-limit", "strata-memory-warning"), ("f-idle-timeout", "strata-idle-warning")):

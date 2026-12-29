@@ -2639,6 +2639,18 @@ body.login-page {
 .engine-model-action {
   flex-shrink: 0;
 }
+.strata-model-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* As tall as the Download button beside it, at its text size. */
+.strata-engram {
+  width: auto;
+  font-size: 13px;
+  padding: 0 10px;
+  align-self: stretch;
+}
 .strata-download-row {
   display: flex;
   align-items: center;

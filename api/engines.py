@@ -60,7 +60,7 @@ def api_engine_model_download(engine):
     that skips update-check provenance: a pinned file must not be "updated".
 
     body: {"model": "strata/qwen-IQ2_XS", "hf_token_id"?, "hf_token"?,
-           "speed_limit_mbps"?}
+           "speed_limit_mbps"?, "engram"? (a model's Engram format, #229)}
     """
     from api.downloads import resolve_request_token, start_download
     from core.helpers import public_dict
@@ -72,7 +72,16 @@ def api_engine_model_download(engine):
     if not eng.capabilities.get("virtual_models"):
         return _download_recommended(eng, body)
     model_path = eng.canonical_model_path(str(body.get("model") or ""))
-    plan = eng.download_plan(model_path) if model_path else None
+    # A choice the download offers (DeepSeek-V4.1-Flash's Engram format, #229).
+    engram = str(body.get("engram") or "").strip().lower()
+    if engram and model_path:
+        formats = getattr(eng, "engram_formats", lambda _p: [])(model_path)
+        if engram not in formats:
+            if not formats:
+                return jsonify({"error": f"'{body.get('model')}' has no Engram format to pick"}), 400
+            return jsonify({"error": f"engram must be one of {', '.join(formats)}"}), 400
+    plan = (eng.download_plan(model_path, engram=engram) if engram else eng.download_plan(model_path)) \
+        if model_path else None
     if plan is None:
         return jsonify({"error": f"'{body.get('model')}' is not a downloadable {eng.label} model"}), 400
     ok, reason = eng.availability(get_vendor())
@@ -99,6 +108,8 @@ def api_engine_model_download(engine):
         dest_path=plan["dest_path"], revision=plan["revision"],
         record_source=False, extra={"engine_model": plan["model_id"]},
         extra_files=plan.get("extra_files") or (), joins=plan.get("joins") or None,
+        extra_sources=plan.get("extra_sources") or (),
+        filename_path=plan.get("filename_path") or "",
     )
     if err:
         return jsonify({"error": err}), code

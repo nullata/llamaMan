@@ -98,7 +98,7 @@ class CatalogueTests(unittest.TestCase):
 
     def test_a_cached_dump_from_before_own_path_is_read_again(self):
         # Same image id, older script: the cached tables have no own_path.
-        self.assertEqual(S._cache_key("sha256:aaa"), "sha256:aaa#v9")
+        self.assertEqual(S._cache_key("sha256:aaa"), "sha256:aaa#v11")
 
     def test_same_named_sizes_dont_collide(self):
         self.assertEqual(S.family_sizes("qwen36")["UD-Q4_K_XL"]["download_gb"], 22.9)
@@ -427,8 +427,9 @@ class EntrypointTests(unittest.TestCase):
 
     def test_the_config_name_matches_upstreams_tag(self):
         # fam["tag"] + model, lowercased: FAMILY-MODEL.
+        line = next(x for x in S.ENTRY_SCRIPT.splitlines() if x.startswith('case "$FAMILY" in qwen)'))
         out = subprocess.run(
-            ["sh", "-c", 'FAMILY=qwen36 MODEL=UD-Q4_K_XL; case "$FAMILY" in qwen) prefix="" ;; *) prefix="$FAMILY-" ;; esac; '
+            ["sh", "-c", f'FAMILY=qwen36 MODEL=UD-Q4_K_XL; {line}; '
                          '''printf '%s%s' "$prefix" "$MODEL" | tr 'A-Z' 'a-z' '''],
             capture_output=True, text=True, check=True)
         self.assertEqual(out.stdout, S.setup_tag("qwen36", "UD-Q4_K_XL"))

@@ -48,7 +48,9 @@ async function refreshStrataSection() {
   const dl = document.getElementById('strata-context-options');
   if (dl) {
     dl.innerHTML = '';
-    (info.context_choices || []).filter(v => !own || v <= (m.max_context || v)).forEach(v => {
+    // Each model's own part of the menu (Flash-Next up to 512K, Muse-Glimmer up to 1M);
+    // an older peer's entry has none.
+    (m.context_choices || info.context_choices || []).filter(v => !own || v <= (m.max_context || v)).forEach(v => {
       const opt = document.createElement('option');
       opt.value = v;
       dl.appendChild(opt);
@@ -226,6 +228,16 @@ function readStrataLaunchForm() {
 // models appear in the library as ordinary files.
 // -------------------------------------------------------------------------
 
+// A build whose download takes a choice: DeepSeek-V4.1-Flash's Engram
+// table comes in more than one format, and setup uses whichever is there.
+function _strataEngramPicker(m) {
+  const formats = (m.engrams || []);
+  if (formats.length < 2) return '';
+  return `<select class="strata-engram" title="Engram table format" aria-label="Engram format for ${escHtml(m.name)}">
+    ${formats.map(e => `<option value="${escHtml(e.id)}">Engram ${escHtml(String(e.id).toUpperCase())} (~${Math.round(e.download_gb)} GB)</option>`).join('')}
+  </select>`;
+}
+
 function _strataModelStatus(m) {
   if (m.local_shards) return '<span class="badge badge-ok">downloaded</span>';
   const d = m.download;
@@ -235,7 +247,7 @@ function _strataModelStatus(m) {
   if (d && d.status === 'failed') {
     return '<span class="badge badge-warn">failed - retry it in Downloads</span>';
   }
-  return `<button type="button" class="btn btn-secondary btn-sm btn-strata-model-download" data-model="${escHtml(m.name)}">
+  return `${_strataEngramPicker(m)}<button type="button" class="btn btn-secondary btn-sm btn-strata-model-download" data-model="${escHtml(m.name)}">
     <i class="fa-solid fa-download"></i> Download</button>`;
 }
 
@@ -267,7 +279,8 @@ async function renderStrataModelsList(force = true) {
       <div class="strata-model-action">${_strataModelStatus(m)}</div>
     </div>`).join('');
   list.querySelectorAll('.btn-strata-model-download').forEach(btn => {
-    btn.addEventListener('click', () => downloadStrataModel(btn.dataset.model, btn));
+    btn.addEventListener('click', () => downloadStrataModel(
+      btn.dataset.model, btn, btn.closest('.strata-model-action')?.querySelector('.strata-engram')?.value || ''));
   });
   filterStrataModels();
 }
@@ -295,13 +308,13 @@ function filterStrataModels() {
 }
 document.getElementById('strata-models-search')?.addEventListener('input', filterStrataModels);
 
-async function downloadStrataModel(modelId, btn) {
+async function downloadStrataModel(modelId, btn, engram = '') {
   if (btn) btn.disabled = true;
   try {
     const res = await _nf(_launchNode(), '/api/engines/strata/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modelId }),
+      body: JSON.stringify(engram ? { model: modelId, engram } : { model: modelId }),
     });
     const data = await readApiResponse(res);
     if (res.ok) {

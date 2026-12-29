@@ -247,7 +247,9 @@ def is_companion_file(path: str | None) -> bool:
     name = os.path.basename(path)
     return any(os.path.basename(c) == name for fam in FAMILIES.values()
                for c in [*(fam.get("companions") or ()),
-                         *(p for m in (fam.get("models") or {}).values() for p in m.get("prepared") or ())])
+                         *(p for m in (fam.get("models") or {}).values()
+                           for p in [*(m.get("prepared") or ()), *(m.get("companions") or ()),
+                                     *(n for names in (m.get("engrams") or {}).values() for n in names)])])
 
 
 def family_options(family: str, size: str | None = None) -> dict:
@@ -276,7 +278,23 @@ def download_files(family: str, size: str | None = None) -> tuple[list[str], dic
 
 
 def missing_companions(folder: str, family: str, size: str | None = None) -> list[str]:
-    return [c for c in companion_files(family, size) if not os.path.isfile(os.path.join(folder, c))]
+    missing = [c for c in companion_files(family, size) if not os.path.isfile(os.path.join(folder, c))]
+    # DeepSeek-V4.1-Flash's Engram: setup takes whichever format is there.
+    engrams = family_sizes(family).get(size, {}).get("engrams") if size and family in FAMILIES else None
+    if engrams and not any(all(os.path.isfile(os.path.join(folder, n)) for n in names)
+                           for names in engrams.values()):
+        default = family_sizes(family)[size]["engram_default"]
+        missing += [n for n in engrams[default] if not os.path.isfile(os.path.join(folder, n))]
+    return missing
+
+
+def served_name(family: str, size: str) -> str:
+    """The name Strata serves a model under: setup's <tag><build> for a family
+    of the common module shape (DeepSeek-V4.1-Flash's tag isn't its key)."""
+    fam = FAMILIES[family]
+    if fam.get("builds"):
+        return f"{fam['tag']}{size.lower()}"
+    return f"{fam['served']}-{size.lower()}"
 
 
 def family_max_context(family: str, size: str | None = None) -> int:
@@ -290,6 +308,13 @@ def family_parallel_max(family: str) -> int:
     """The most requests at once an own-path family's engine serves
     (Inkling-2-Mini: inkling_fit.MAX_PARALLEL, 64)."""
     return int(FAMILIES.get(family, {}).get("parallel_max") or PARALLEL_MAX)
+
+
+def plans_slots(family: str) -> bool:
+    """Setup plans the memory for the requests at once (Inkling-2-Mini,
+    Muse-Glimmer), so the count is part of the setup."""
+    fam = FAMILIES.get(family, {})
+    return is_inkling(family) or bool(fam.get("builds") and family_parallel_max(family) > 1)
 
 
 def family_sizes(family: str) -> dict:
@@ -405,6 +430,13 @@ def catalogue_from_dump(dump: dict) -> tuple[dict, dict, dict]:
             ff = _files_family(key, f, revisions)
             if ff:
                 families[str(key)] = ff
+        for key, f in (dump.get("builds") or {}).items():
+            bf = _builds_family(key, f, revisions)
+            old = families.get(str(key))
+            if bf and old and old.get("own_path") and not old.get("builds"):
+                bf = _with_strata_builds(bf, old)      # Hy4-Flash: GGUF and .strata builds
+            if bf:
+                families[str(key)] = bf
     except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"unexpected table shape ({type(e).__name__}: {e})") from e
     if not families or not sizes:
@@ -550,27 +582,46 @@ def _qwen4_gguf_builds(key: str, f: dict, revisions: dict) -> dict:
     that don't fit are left out (logged)."""
     from config import logger
     out = {}
-    repo = str(f.get("gguf_repo") or "")
+    repo, rev = str(f.get("gguf_repo") or ""), str(f.get("gguf_revision") or "main")
     for b, m in (f.get("gguf") or {}).items():
         try:
             b = str(b)
-            shard1 = str(m["shard1"])
-            str(m["shard2"])  # presence check: a missing shard2 excludes the build (KeyError below)
+            shard1, shard2 = str(m["shard1"]), str(m["shard2"])
             pattern = shard1.replace("-00001-of-00002.gguf", "-0000{i}-of-00002.gguf")
-            ok = (repo and "{i}" in pattern and "/" not in shard1 and str(m["remote"]) == f"{b}/{shard1}")
-            if not ok:
+            if "{i}" not in pattern or "/" in shard1 or "/" in shard2 or "\\" in shard1 + shard2:
                 raise ValueError(b)
-            out[b] = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
-                      "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
-                      "max_context": int(m["max_context"]), "companions": [], "prep": True,
-                      "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())],
-                      # what setup writes beside the shards: kept out of the library
-                      "prepared": [str(m["trunk"])] if m.get("trunk") else [],
-                      "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+            entry = {"download_gb": round(int(m["bytes"]) / 1e9, 1), "ram_gb": int(m["ram_gb"]),
+                     "file": pattern, "shards": 2, "repo": repo, "subdir": True, "format": "gguf",
+                     "max_context": int(m["max_context"]), "companions": [], "prep": True,
+                     "kv": [k for k in KV_CHOICES if k and k in (m.get("kv") or ())],
+                     # what setup writes beside the shards: kept out of the library
+                     "prepared": [str(m["trunk"])] if m.get("trunk") else [],
+                     "options": {"strata_mtp": {"values": list(QWEN4_MTP_CHOICES), "default": "auto"}}}
+            srcs = m.get("sources")
+            if repo and str(m["remote"]) == f"{b}/{shard1}" and (
+                    not srcs or [str(x or "main") for x in srcs["shard1"][:2]] == [repo, rev]):
+                out[b] = entry                  # both shards from the build's folder in Unsloth's repo
+                continue
+            if not srcs:
+                raise ValueError(b)
+            # From another repo (ISTA-DASLab's, AtomicChat's...): its first file
+            # from there, its word table from the folder of the Unsloth build
+            # that has it. The table is saved beside the first file as its second
+            # part (the library sees one whole model) and mounted under the
+            # table's own name, the one setup looks for first.
+            (repo1, rev1, path1), (repo2, rev2, path2) = (
+                [str(x or "") for x in srcs[role]] for role in ("shard1", "shard2"))
+            if not (repo1 and repo2 and _in_folder(path1) and _in_folder(path2)):
+                raise ValueError(b)
+            second = pattern.format(i=2)
+            entry.update({"repo": repo1, "subdir": False, "mounted_as": [shard1, shard2],
+                          "sources": {shard1: [repo1, rev1 or "main", path1], second: [repo2, rev2 or "main", path2]}})
+            revisions.setdefault(repo1, rev1 or "main")
+            out[b] = entry
         except (KeyError, TypeError, ValueError, AttributeError):
             logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
-    if out:
-        revisions.setdefault(repo, str(f.get("gguf_revision") or "main"))
+    if any(m["repo"] == repo for m in out.values()):
+        revisions.setdefault(repo, rev)
     return out
 
 
@@ -581,19 +632,24 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
     the repo holds in parts is in "joins". None (logged) when it doesn't fit."""
     from config import logger
     src = _hf_source([f.get("base")])
+    # Builds the image still runs but no longer offers (Hy4.0's, once it names
+    # no source for them) need no repo: they are never downloaded.
+    kept_only = False
     try:
+        kept_only = bool(f["models"]) and all(m.get("legacy") for m in f["models"].values())
         files = {str(n): (int(v["bytes"]), [str(p) for p in v["paths"]]) for n, v in f["files"].items()}
         joins = {}
         for name, (_, paths) in files.items():
             if len(paths) > 1:
                 joins[name] = paths
-            elif paths != [name]:
+            elif paths != [name] and not (kept_only and not src and not paths):
                 raise ValueError(name)
         companions = [str(c) for c in f["companions"]]
         extra = sum(files[c][0] for c in companions)
         ctx = int(f["max_context"])
         models = {str(b): {"download_gb": round((files[m["file"]][0] + extra) / 1e9, 1),
-                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]), "max_context": ctx}
+                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]), "max_context": ctx,
+                           **({"legacy": True} if m.get("legacy") else {})}
                   for b, m in f["models"].items()}
         options = {str(k): {"values": [str(v) for v in o["values"]], "default": str(o["default"])}
                    for k, o in (f.get("options") or {}).items()}
@@ -601,18 +657,124 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
             raise ValueError("options")
     except (KeyError, TypeError, ValueError, AttributeError):
         models = {}
-    if not src or not models or any("/" in m["file"] for m in models.values()):
+    if not (src or kept_only) or not models or any("/" in m["file"] for m in models.values()):
         logger.warning("strata: leaving out the %s family: unexpected entry", key)
         return None
-    revisions.setdefault(src[0], src[1])
+    if src:
+        revisions.setdefault(src[0], src[1])
     return {
         "title": str(f.get("title") or key), "served": str(f.get("name") or key),
-        "repo": src[0], "subdir": False, "file": "", "shards": 1,
+        "repo": src[0] if src else "", "subdir": False, "file": "", "shards": 1,
         "vision": bool(f.get("vision")), "experimental": False, "own_path": True,
         str(f.get("kind") or "files"): True,
         "arch": str(f.get("arch") or ""), "models": models, "max_context": ctx, "parallel_max": 1,
         "companions": companions, "joins": joins, "shared_dir": True, "options": options,
     }
+
+
+# The families of the common module shape (_DUMP_SCRIPT "builds") llamaman runs:
+# one read by the dump but not named here is left out (logged) until it is.
+BUILDS_KINDS = frozenset({"glimmer", "hy4", "nemochonk", "dsv41"})
+# What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter; Hy4.1-Flash's
+# DFly2.1 drafter, auto or off (its "on" swaps it for the MTP head); NemoChonk's
+# DMTP5 drafter.
+_BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
+                   "hy4": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}},
+                   "nemochonk": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
+                   # DeepSeek-V4.1-Flash's DSpark-3 drafter: setup reads only off.
+                   "dsv41": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}}}
+
+
+def _in_folder(name: str) -> bool:
+    """A file name that stays inside the family's folder: a/b.json, never
+    /b.json, ../b.json or a\\b.json."""
+    return "\\" not in name and all(p not in ("", ".", "..") for p in name.split("/"))
+
+
+def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
+    """One _DUMP_SCRIPT "builds" entry (Muse-Glimmer) -> a FAMILIES entry. Every
+    build lives in the family's folder (shared_dir), where setup finds its files
+    by name; each file is fetched from its own repo ("sources": {name: [repo,
+    revision, path]}). A build whose model file is not at its repo's root is
+    left out: the downloader writes it under its path in the repo. None (logged)
+    when the family doesn't fit or llamaman doesn't run it yet."""
+    from config import logger
+    kind = str(f.get("kind") or "")
+    if kind not in BUILDS_KINDS:
+        logger.warning("strata: leaving out the %s family: llamaman doesn't run it yet", key)
+        return None
+    try:
+        ctx, models = int(f["max_context"]), {}
+        for b, m in f["models"].items():
+            files = {str(n): (int(v["bytes"]), str(v["repo"]), str(v["revision"]), str(v["path"]))
+                     for n, v in m["files"].items()}
+            # DeepSeek-V4.1-Flash's Engram table, in the format picked at download.
+            engrams = {str(fmt): (int(e["bytes"]), {str(n): (str(v["repo"]), str(v["revision"]), str(v["path"]))
+                                                     for n, v in e["files"].items()})
+                       for fmt, e in (m.get("engrams") or {}).items()}
+            held_by = {**{n: v[3] for n, v in files.items()},
+                       **{n: v[2] for _, names in engrams.values() for n, v in names.items()}}
+            model_file = str(m["file"])
+            # The model file at its repo's root, maybe under another name there
+            # (NemoChonk's CHiPS packs); any other file where the repo keeps it
+            # (NemoChonk's tokenizer/ folder), which is where setup reads it.
+            held = files[model_file][3] if model_file in files else ""
+            if not held or "/" in model_file or "/" in held or not _in_folder(held) \
+                    or any(not _in_folder(n) or ("/" in n and n != path)
+                           for n, path in held_by.items() if n != model_file) \
+                    or (engrams and str(m.get("engram_default")) not in engrams):
+                logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
+                continue
+            own_bytes = sum(v[0] for v in files.values())
+            models[str(b)] = {
+                "download_gb": round(own_bytes / 1e9, 1),
+                "ram_gb": int(m["ram_gb"]), "file": model_file, "repo": files[model_file][1],
+                "companions": [n for n in files if n != model_file],
+                "sources": {**{n: list(v[1:]) for n, v in files.items()},
+                            **{n: list(v) for _, names in engrams.values() for n, v in names.items()}},
+                "max_context": ctx,
+            }
+            if engrams:
+                default = str(m["engram_default"])
+                models[str(b)].update({
+                    "engrams": {fmt: list(names) for fmt, (_, names) in engrams.items()},
+                    "engram_default": default,
+                    # The whole download with each format's table.
+                    "engram_gb": {fmt: round((own_bytes + n) / 1e9, 1) for fmt, (n, _) in engrams.items()},
+                })
+                models[str(b)]["download_gb"] = models[str(b)]["engram_gb"][default]
+        for m in models.values():
+            for repo, rev, _ in m["sources"].values():
+                revisions.setdefault(repo, rev)
+        result = {
+            "title": str(f.get("title") or key), "served": str(f.get("name") or key),
+            "repo": next(iter(models.values()))["repo"] if models else "", "subdir": False,
+            "file": "", "shards": 1, "vision": bool(f.get("vision")), "experimental": False,
+            "own_path": True, "builds": True, kind: True, "arch": str(f.get("arch") or ""),
+            "tag": str(f.get("tag") or f"{key}-"), "models": models, "max_context": ctx,
+            "parallel_max": max(1, int(f["parallel_max"])),
+            "efforts": [str(x) for x in f.get("levels") or ()],
+            "shared_dir": True, "options": copy.deepcopy(_BUILDS_OPTIONS.get(kind, {})),
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        result = None
+    if not result or not result["models"]:
+        logger.warning("strata: leaving out the %s family: unexpected entry", key)
+        return None
+    return result
+
+
+def _with_strata_builds(bf: dict, old: dict) -> dict:
+    """A family the dump read both ways (Hy4-Flash from 0.2.44: Hy4.1's GGUF
+    builds and Hy4.0's .strata ones): one family, one folder. Each .strata build
+    keeps its own repo, companions (the Engram), pictures and choices; one of
+    the table's legacy_models ("legacy") is listed only once downloaded."""
+    for size, m in old["models"].items():
+        if size not in bf["models"]:
+            bf["models"][size] = {**m, "repo": old["repo"], "companions": list(old.get("companions") or ()),
+                                  "vision": bool(old.get("vision")), "options": copy.deepcopy(old.get("options") or {})}
+    bf["joins"] = dict(old.get("joins") or {})
+    return bf
 
 
 def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
@@ -640,8 +802,10 @@ def catalogue_source() -> dict:
 # Bumped when _DUMP_SCRIPT prints more, so a cached dump of the same image is
 # read again (2: per-model vision / experimental / file / shards; 3: 0.2.x
 # images, packs and single-file families left out; 4: own-path families;
-# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats).
-_DUMP_VERSION = 9
+# 5: Inkling-2-Mini; 6: Qwen4-35B-A3B, unread tables; 9: Qwen4's K/V formats;
+# 10: families of the common module shape, read as their files: Muse-Glimmer;
+# 11: Hy4.1-Flash, NemoChonk, DeepSeek's Engram formats, Qwen4's GGUF sources).
+_DUMP_VERSION = 11
 
 
 def _cache_key(image_id: str) -> str:
@@ -750,7 +914,9 @@ ROUTE_TAIL_SKIP_CHOICES = ("", *(str(i) for i in range(10)))
 CONV_CACHE_MIB_MAX = 1048576
 CONV_CACHE_SLOTS_MAX = 64
 
-CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288)
+CONTEXT_CHOICES = (8192, 32768, 65536, 131072, 262144, 393216, 524288, 1048576)
+# The most of it a Flash-Next family is offered (setup.py's CONTEXTS menu).
+FLASH_NEXT_MAX_CONTEXT = 524288
 # Qwen4-35B-A3B's draft layer (setup.py --mtp): auto lets the engine decide.
 QWEN4_MTP_CHOICES = ("auto", "on", "off")
 # A family's setup choices (family_options) and the ENTRY_SCRIPT variable each
@@ -867,15 +1033,15 @@ def _gguf_arch(path: str) -> str | None:
 def _shard_pairs(path: str, parsed: tuple[str, str]) -> list[tuple[str, str]]:
     """(the sibling shard's path, its published name) for every shard of the
     model `path` belongs to, whether or not they exist."""
-    published = shard_files(*parsed)
+    files, published = shard_files(*parsed), mount_names(*parsed)
     name = os.path.basename(path)
-    if name in published:
-        own = published
+    if name in files:
+        own = files
     elif not _SHARD_RE.match(name):
         own = [name]                 # a single file under its own name
     else:
         stem = _SHARD_RE.match(name).group("stem")
-        own = ["%s-%05d-of-%05d.gguf" % (stem, i, len(published)) for i in range(1, len(published) + 1)]
+        own = ["%s-%05d-of-%05d.gguf" % (stem, i, len(files)) for i in range(1, len(files) + 1)]
     d = os.path.dirname(path)
     return [(os.path.join(d, n), pub) for n, pub in zip(own, published)]
 
@@ -929,14 +1095,23 @@ def model_id_for(family: str, size: str) -> str:
 
 
 def setup_tag(family: str, size: str) -> str:
-    """docker-entrypoint.sh's tag: qwen has an empty family prefix."""
-    prefix = "" if family == "qwen" else f"{family}-"
+    """docker-entrypoint.sh's tag: qwen has an empty family prefix; a family
+    of the common module shape has setup's own (ENTRY_SCRIPT's TAG)."""
+    fam = FAMILIES.get(family, {})
+    prefix = "" if family == "qwen" else (fam.get("tag") or f"{family}-") if fam.get("builds") else f"{family}-"
     return f"{prefix}{size.lower()}"
 
 
 def shard_files(family: str, size: str) -> list[str]:
     file = model_attr(family, size, "file")
     return [file.format(q=size, i=i) for i in range(1, model_attr(family, size, "shards") + 1)]
+
+
+def mount_names(family: str, size: str) -> list[str]:
+    """The names setup finds the shards under in the container: their own,
+    or a size's "mounted_as" (a Qwen4 GGUF build's word table, saved as the
+    build's second part, is read under the table's own name)."""
+    return list(family_sizes(family).get(size, {}).get("mounted_as") or shard_files(family, size))
 
 
 def repo_files(family: str, size: str) -> list[str]:
@@ -950,13 +1125,15 @@ def catalogue() -> list[dict]:
     out = []
     for family, fam in FAMILIES.items():
         for size, meta in family_sizes(family).items():
+            if meta.get("legacy") and local_shard_dir(family, size) is None:
+                continue
             out.append({
                 "id": model_id_for(family, size),
                 "path": model_path_for(family, size),
                 "family": family,
                 "size": size,
                 "title": f"{fam['title']} {size}",
-                "served_name": f"{fam['served']}-{size.lower()}",
+                "served_name": served_name(family, size),
                 "tag": setup_tag(family, size),
                 "download_gb": meta["download_gb"],
                 "ram_gb": meta["ram_gb"],
@@ -1172,11 +1349,17 @@ class StrataEngine(Engine):
     })
 
     def thinking_levels(self, model_path: str | None) -> tuple | None:
-        # Qwen4-35B-A3B has no medium and an xhigh (qwen4_family.EFFORTS).
+        # A family with levels of its own: Qwen4-35B-A3B has no medium and an
+        # xhigh (qwen4_family.EFFORTS), Muse-Glimmer low to xhigh.
         parsed = parse_model_path(model_path)
-        if not parsed or not is_qwen4(parsed[0]):
+        if not parsed:
             return None
-        return tuple(e for e in FAMILIES[parsed[0]].get("efforts") or () if e in KNOWN_LEVELS) or None
+        efforts = list(FAMILIES[parsed[0]].get("efforts") or ())
+        # NemoChonk's (and DeepSeek-V4.1-Flash's) top level is max; Strata's
+        # server reads xhigh, llamaMan's top level, as max for them.
+        if "max" in efforts and "xhigh" not in efforts:
+            efforts[efforts.index("max")] = "xhigh"
+        return tuple(e for e in efforts if e in KNOWN_LEVELS) or None
 
     def max_concurrency_for(self, config: dict, model_path: str | None = None) -> int:
         # One request at a time, except an own-path family with strata_parallel
@@ -1229,6 +1412,7 @@ class StrataEngine(Engine):
         out = []
         for m in catalogue():
             size_bytes = int(m["download_gb"] * 1e9)
+            max_ctx = family_max_context(m["family"], m["size"]) if m["own_path"] else FLASH_NEXT_MAX_CONTEXT
             out.append({
                 "name": m["id"],
                 "path": m["path"],
@@ -1244,7 +1428,8 @@ class StrataEngine(Engine):
                 "vision": m["vision"],
                 "experimental": m["experimental"],
                 "own_path": m["own_path"],
-                "max_context": family_max_context(m["family"], m["size"]) if m["own_path"] else None,
+                "max_context": max_ctx if m["own_path"] else None,
+                "context_choices": [c for c in CONTEXT_CHOICES if c <= max_ctx],
                 "parallel_max": family_parallel_max(m["family"]) if m["own_path"] else 1,
                 "local_shards": local_shard_dir(m["family"], m["size"]) is not None,
                 "download": self._download_summary(m["family"], m["size"]),
@@ -1253,6 +1438,10 @@ class StrataEngine(Engine):
                 "kv_choices": kv_choices(m["family"], m["size"]),
                 # The Thinking levels of a family with its own (None: the usual).
                 "thinking_levels": self.thinking_levels(m["path"]),
+                # DeepSeek-V4.1-Flash's Engram formats, picked at download.
+                **({"engrams": [{"id": fmt, "download_gb": gb}
+                                for fmt, gb in family_sizes(m["family"])[m["size"]]["engram_gb"].items()]}
+                   if family_sizes(m["family"])[m["size"]].get("engrams") else {}),
             })
         return out
 
@@ -1265,25 +1454,59 @@ class StrataEngine(Engine):
         parsed = parse_model_path(name)
         return model_path_for(*parsed) if parsed else None
 
-    def download_plan(self, model_path: str) -> dict | None:
+    def engram_formats(self, model_path: str) -> list[str]:
+        """The Engram formats a model's download offers (DeepSeek-V4.1-Flash)."""
+        parsed = parse_model_path(model_path)
+        return list(family_sizes(parsed[0])[parsed[1]].get("engrams") or ()) if parsed else []
+
+    def download_plan(self, model_path: str, engram: str | None = None) -> dict | None:
         parsed = parse_model_path(model_path)
         if not parsed:
             return None
         family, size = parsed
+        if family_sizes(family)[size].get("legacy"):
+            return None                     # setup still runs it; it is no longer offered
+        engrams = family_sizes(family)[size].get("engrams") or {}
+        if engram and engram not in engrams:
+            return None
+        engram = engram or family_sizes(family)[size].get("engram_default")
         repo = model_attr(family, size, "repo")
+        revision = HF_REVISIONS[repo]
+        extra, sources = download_files(family, size)[0], []
+        own = family_sizes(family)[size].get("sources")
+        held = ""
+        if own:
+            # Each file from its own repo (Muse-Glimmer's Unsloth builds read the
+            # drafter and the picture reader from ISTA-DASLab's).
+            model_file = shard_files(family, size)[0]
+            revision, held = own[model_file][1], own[model_file][2]
+            # Its other parts from their own sources (a Qwen4 GGUF build's word table).
+            others = [n for n in shard_files(family, size)[1:] if n in own]
+            wanted = [*others, *companion_files(family, size), *engrams.get(engram, ())]
+            extra = [n for n in wanted if own[n] == [repo, revision, n]]
+            sources = [{"name": n, "repo": own[n][0], "revision": own[n][1], "path": own[n][2]}
+                       for n in wanted if n not in extra]
+            # Saved under its own name when its repo holds it under another
+            # (NemoChonk's CHiPS packs carry the official pack's name there),
+            # and fetched alone when its other parts come from elsewhere: the
+            # repo's own second part may not be the build's (ukisai's 41 GB one).
+            held = "" if held == model_file and not others else held
         return {
             "repo_id": repo,
             # Shard 1: the downloader expands a split GGUF to all its shards.
             "filename": repo_files(family, size)[0],
-            "revision": HF_REVISIONS[repo],
+            "revision": revision,
             "dest_path": shards_base_dir(family, size),
             # Files setup reads beside the model (Qwen4-35B-A3B's PLE table,
             # Hy4-Flash's Engram): one download.
-            "extra_files": download_files(family, size)[0],
+            "extra_files": extra,
+            "extra_sources": sources,
+            "filename_path": held,
             # Files the repo holds in parts (Ling-3.2-Air's model): joined.
             "joins": download_files(family, size)[1],
             "model_id": model_id_for(family, size),
-            "download_gb": family_sizes(family)[size]["download_gb"],
+            "download_gb": (family_sizes(family)[size]["engram_gb"][engram] if engrams
+                            else family_sizes(family)[size]["download_gb"]),
         }
 
     def launch_blocker(self, model_path: str) -> str | None:
@@ -1307,7 +1530,9 @@ class StrataEngine(Engine):
                         f"download it from Recommended models in the Strata settings")
             # Inkling-2-Mini's engine reads its own GGUF quant mix (NVFP4, IQ*...).
             # So does Qwen4-35B-A3B's (Unsloth's IQ4_XS / IQ3_XXS GGUFs included).
-            if is_own_path(parsed[0]) and not (is_inkling(parsed[0]) or is_qwen4(parsed[0])):
+            # So do the families of the common module shape (Muse-Glimmer).
+            if is_own_path(parsed[0]) and not (is_inkling(parsed[0]) or is_qwen4(parsed[0])
+                                               or FAMILIES[parsed[0]].get("builds")):
                 bad = unsupported_expert_types(model_path)
                 if bad:
                     found = sorted({t for types in bad.values() for t in types})
@@ -1352,8 +1577,7 @@ class StrataEngine(Engine):
         parsed = parse_model_path(model_path)
         if not parsed:
             return None
-        family, size = parsed
-        return f"{FAMILIES[family]['served']}-{size.lower()}"
+        return served_name(*parsed)
 
     # ----------------------------------------------------------------- image
     def default_image(self) -> str:
@@ -1438,7 +1662,8 @@ class StrataEngine(Engine):
         except (TypeError, ValueError):
             context = 0
         if context > ctx_max:
-            return {}, (f"{title} takes up to {ctx_max} tokens of context" if is_inkling(family) else
+            return {}, (f"{title} takes up to {ctx_max} tokens of context"
+                        if is_inkling(family) or FAMILIES[family].get("builds") else
                         f"{title} is trained for up to {ctx_max} tokens of context and has no rope scaling yet")
         runtime, err = self._parse_runtime_options(body)
         if err:
@@ -1522,7 +1747,7 @@ class StrataEngine(Engine):
         # Inkling-2-Mini's setup places the experts with room for every slot
         # (install_inkling2: inkling_fit.place(parallel=...)), so the slot count
         # is part of its setup; the run config's "parallel" follows it anyway.
-        if is_inkling(family):
+        if plans_slots(family):
             settings["parallel"] = self._parallel(config, family)
         # The family's setup choices (Qwen4-35B-A3B, Ling-3.2-Air): setup
         # writes them into the run config.
@@ -1581,6 +1806,14 @@ class StrataEngine(Engine):
         # family for ENTRY_SCRIPT.
         if is_own_path(s["family"]):
             env["PARALLEL"] = str(self._parallel(config, s["family"]))
+        # ...and setup plans the memory for them (Muse-Glimmer's --parallel).
+        if plans_slots(s["family"]) and not is_inkling(s["family"]):
+            env["PARALLEL_SETUP"] = "1"
+        # Setup names the run config <tag><build>; the entry script's default
+        # tag is <family>- (DeepSeek-V4.1-Flash's is deepseek-v4.1-flash-).
+        fam = FAMILIES[s["family"]]
+        if fam.get("builds") and fam.get("tag") and fam["tag"] != f"{s['family']}-":
+            env["TAG"] = fam["tag"]
         env.update(self._option_env(s["family"], s["model"], config))
         # Where each later card's layers start; only means something across
         # several cards. The entrypoint passes it at every start, so it is not
@@ -1673,7 +1906,8 @@ class StrataEngine(Engine):
             # shards are mounted into it under the published names.
             if not mounts:
                 d = local_shard_dir(family, size)
-                mounts = [(os.path.join(d, n), n) for n in shard_files(family, size)] if d else None
+                mounts = [(os.path.join(d, n), pub) for n, pub in zip(shard_files(family, size),
+                                                                       mount_names(family, size))] if d else None
             if not mounts:
                 return {}
             work = shards_base_dir(family, size)

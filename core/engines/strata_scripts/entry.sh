@@ -11,7 +11,8 @@ mkdir -p "$INSTALL" /data/Strata-data /data/home /data/state
 if [ -d /opt/strata/seed/third_party/llama.cpp ] && [ ! -e "$INSTALL/third_party/llama.cpp" ]; then
   mkdir -p "$INSTALL/third_party" && ln -s /opt/strata/seed/third_party/llama.cpp "$INSTALL/third_party/llama.cpp"
 fi
-case "$FAMILY" in qwen) prefix="" ;; *) prefix="$FAMILY-" ;; esac
+# TAG: a family whose setup names its run config otherwise (DeepSeek-V4.1-Flash)
+case "$FAMILY" in qwen) prefix="" ;; *) prefix="${TAG:-$FAMILY-}" ;; esac
 tag=$(printf '%s%s' "$prefix" "$MODEL" | tr 'A-Z' 'a-z')
 cfg="$INSTALL/strata-$tag.json"
 export STRATA_CONTROL_INSTALL=1 STRATA_INSTALL_DIR="$INSTALL" PYTHONNOUSERSITE=1 PYTHONPATH="$T"
@@ -33,6 +34,8 @@ if [ "${REINSTALL:-0}" = "1" ] || [ ! -f "$cfg" ]; then
   if [ -n "${GPU:-}" ]; then set -- "$@" --gpu "$GPU"; fi
   # Inkling-2-Mini plans its memory for this many slots (setup.py --parallel)
   if [ -n "${PARALLEL:-}" ] && [ "$FAMILY" = "inkling-2-mini" ]; then set -- "$@" --parallel "$PARALLEL"; fi
+  # ...and so does Muse-Glimmer (PARALLEL_SETUP: its setup plans the memory for them)
+  if [ -n "${PARALLEL:-}" ] && [ -n "${PARALLEL_SETUP:-}" ]; then set -- "$@" --parallel "$PARALLEL"; fi
   # Each family choice is passed only when one is picked (unset: the image's default).
   # Qwen4-35B-A3B: Loop, the PLE table a .strata build reads, and the effort of an
   # instance from before it became llamaMan's Thinking override (_option_env)

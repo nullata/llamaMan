@@ -1427,7 +1427,7 @@
                     <div class="form-group" data-engine-only="strata" hidden style="display:none">
                       <span class="label-row">
                         <label for="f-strata-parallel">Requests at Once</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Requests at Once help" data-tip="Strata &quot;parallel&quot;, Qwen3.6 and Inkling-2-Mini only. Requests decoded together: 1 to 8 on Qwen3.6, 1 to 64 on Inkling-2-Mini. Each extra slot takes VRAM out of the experts&#39; room (Qwen3.6: about 1.5 GB of VRAM at 32K context), and on 12 or 16 GB cards in hybrid mode more slots make every request slower. Qwen3.6 applies it at every start; Inkling-2-Mini sets up again to plan for it."><i class="fa-solid fa-circle-info"></i></span>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Requests at Once help" data-tip="Strata &quot;parallel&quot;, Qwen3.6, Inkling-2-Mini, Muse-Glimmer and DeepSeek-V4.1-Flash only. Requests decoded together: 1 to 8 on Qwen3.6 and DeepSeek-V4.1-Flash, 1 to 64 on Inkling-2-Mini and Muse-Glimmer. Each extra slot takes VRAM out of the experts&#39; room (Qwen3.6: about 1.5 GB of VRAM at 32K context), and on 12 or 16 GB cards in hybrid mode more slots make every request slower. Qwen3.6 applies it at every start; Inkling-2-Mini, Muse-Glimmer and DeepSeek-V4.1-Flash set up again to plan for it."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
                       <input id="f-strata-parallel" type="number" min="1" max="8" step="1" value="1" />
                     </div>
@@ -1440,8 +1440,8 @@
                     </div>
                     <div class="form-group" data-engine-only="strata" data-strata-opt="strata_mtp" hidden style="display:none">
                       <span class="label-row">
-                        <label for="f-strata-mtp">MTP Drafting</label>
-                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="MTP Drafting help" data-tip="Qwen4-35B-A3B and Ling-3.2-Air (setup.py --mtp). The draft layer guesses tokens ahead for faster replies. Auto lets the engine decide by the card. Qwen4: off while Loop is on. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
+                        <label for="f-strata-mtp">Drafting</label>
+                        <span class="info-tip info-tip-wide" tabindex="0" role="button" aria-label="Drafting help" data-tip="Qwen4-35B-A3B, Ling-3.2-Air, Muse-Glimmer, Hy4.1-Flash, NemoChonk and DeepSeek-V4.1-Flash (setup.py --mtp). The drafter guesses tokens ahead for faster replies: the MTP draft layer, Muse-Glimmer&#39;s DFlash-2 drafter, Hy4.1-Flash&#39;s DFly2.1 drafter (auto or off), NemoChonk&#39;s DMTP5 drafter or DeepSeek-V4.1-Flash&#39;s DSpark-3 drafter (auto or off). Auto lets the engine decide by the card. Qwen4: off while Loop is on. Changing it sets up again."><i class="fa-solid fa-circle-info"></i></span>
                       </span>
                       <select id="f-strata-mtp"></select>
                     </div>
@@ -2160,6 +2160,7 @@
   <script src="{{ url_for('static', filename='js/system.js') }}"></script>
   <script src="{{ url_for('static', filename='js/cluster.js') }}"></script>
   <script src="{{ url_for('static', filename='js/kb.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/search_key.js') }}"></script>
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
   <script src="{{ url_for('static', filename='js/logging.js') }}"></script>
   <script src="{{ url_for('static', filename='js/library.js') }}"></script>

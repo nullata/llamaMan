@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -97,43 +97,103 @@ Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 
 每个构建是一个 `.strata` 文件，setup 还会读取它旁边的文件：PLE 表（`Qwen4-35B-A3B-PLE-Q4.gguf`，11.5 GB）、MTP sidecar、Loop 文件和分词器。从 **Models** 目录下载一个构建，会以一次下载把它们全部取到 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`（上面的大小已包含它们），llamaMan 会挂载该文件夹。PLE 表不会出现在模型库中。文件夹中缺少其中任何一个的构建文件在启动时会被拒绝。客户端通过 `strata/qwen4-35b-a3b-<build>` 或 `qwen4-35b-a3b-<build>` 访问它。
 
 - **KV Cache**（`strata_kv`）：int8（默认）、k8v4（约小 23%）或 q4_0（约小 45%）。较小的格式也会缩小 Conversation Cache 中的每个对话，但回答的精确度略低。
-- **MTP Drafting**（`strata_mtp`）：auto（由引擎根据显卡决定）、on 或 off。
+- **Drafting**（`strata_mtp`）：auto（由引擎根据显卡决定）、on 或 off。
 - **Loop**（`strata_loop`）：默认关闭。模型对每个词处理两次：更慢，但回答更好且思考少得多。Loop 开启时 MTP 关闭。
 - 修改这三项中的任何一项都会重新运行 setup。每一项还有表单默认的 **Image default**：llamaMan 不传任何参数，由镜像的 setup 决定（即这里所写的默认值）。
 - **Thinking**（`thinking_override`，llamaMan 适用于所有模型的设置）提供该模型自己的级别：off / low / high / x-high。更改从下一个请求起生效，无需 setup。旧版本保存的 Thinking Effort（`strata_effort`）会保留为 Thinking 级别。
 - **一次处理一个请求。** **上下文：**最多 512K token。
 - **图像已关闭。**引擎目前还不能用 `.strata` 构建读取图像。
 - **Unsloth 的 GGUF 构建**（`UD-Q4_K_XL` 36.2 GB、`UD-IQ4_XS` 32.0 GB、`UD-IQ3_XXS` 28.7 GB，均含两个分片）可从目录下载，或从模型库直接启动。首次启动时 setup 会为引擎准备它们，向 `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` 写入约 20-27 GB（trunk 视图、pack，以及从 Qwen 仓库获取的 MTP 草稿层），之后的启动会复用。你自己的文件只会被校验，不会被修改。上下文最多 1M token；不支持 Loop（其文件不在 Unsloth 的仓库中）。
+- **来自其他仓库的构建**（23 个，23.1 到 60.0 GB）：ISTA-DASLab 的 GSQ-RCO 文件（`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`）、`SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF` 和 `Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF` 的 abliterated 版、ukisai 的 Swift 版（`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`）以及 AtomicChat 的 Uncensored 版（`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`）。下载时，构建的第一个文件从它自己的仓库、在 Strata 固定的提交上获取，词表则从 Unsloth 的仓库获取。词表以 `<file>-00002-of-00002.gguf` 的名字保存在第一个文件旁边，所以模型库里显示为一个模型；llamaMan 再以词表本来的名字把它挂载给 setup。每个构建各自保留一份词表（11.5 到 21.8 GB）。setup 像准备 Unsloth 的构建一样准备它们。
 - **暂未列出：**Q8_0 PLE 表。llamaMan 日志会列出镜像中有但 llamaMan 尚不支持的系列。
 - Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash 和 Ling-3.2-Air
 
-Strata 在各自的引擎上运行腾讯的 Hy4-Flash（220B-A12B）和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
+Strata 在各自的引擎上运行腾讯的 Hy4.1-Flash 和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
 
 | 模型 | 构建 | 下载 |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129.6 GB |
-| Hy4-Flash | `SQ-96` | 157.2 GB |
-| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172.8 到 197.1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127.8 到 170.0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93.6 到 124.3 GB |
 | Ling-3.2-Air | `SQ-96` | 88.7 GB |
 
 每个系列把构建放在同一个文件夹（`MODELS_DIR/strata/hy4-flash/` 或 `MODELS_DIR/strata/ling-3.2-air/`），llamaMan 挂载该文件夹。客户端用 `strata/hy4-flash-<build>` 和 `strata/ling-3.2-air-SQ-96` 来指定。
 
-- **Hy4-Flash** 在回答时还会从 SSD 读取所有构建共用的 67.6 GB Engram 文件（`Hy4-Flash-Engram-Q8.strata`）。第一个下载的构建会获取它（上面的大小已包含），之后的构建沿用它。两个构建不能同时下载，因为它们都会写入该文件。上下文最多 128K token。图片关闭（引擎还不能读取图片）。不列出 AngelSlim 的 GGUF 构建。
+- **Hy4.1-Flash**（Strata 0.2.44 及以后）：每个构建一次下载，每个文件各自从自己的仓库取回：模型文件（AngelSlim 和 Xylolabs 的构建分为两部分）来自 `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`、`AngelSlim/Hy4.1-flash-GGUF` 或 `Xylolabs/Hy4.1-flash-GGUF`，DFly2.1 草稿模型来自 `strata-engine/Hy4.1-Flash-Strata`（GSQ-RCO 构建的来自 ISTA-DASLab 的仓库），图片读取器来自 ISTA-DASLab 的仓库。GSQ-RCO 构建在回答时还会从 SSD 读取 126.7 GB 的 Engram 文件（`Hy4.1-flash-Engram-BF16.gguf`）；GSQ-RCO 构建共用它，所以之后的构建沿用它。AngelSlim 的构建有相同的第二部分（63.4 GB），Xylolabs 的也一样（35.6 GB），但每个构建都会下载自己的一份：setup 只从文件夹读取该构建自己的文件。上下文最多 1M token。图片可用（`strata_vision`）。**Drafting**（`strata_mtp`）：auto 或 off。
+- **Hy4.0 的构建**（`SQ-64`、`SQ-96`、`SQ-128`，`.strata` 文件）现在是表中的 `legacy_models`。setup 仍能运行它们，所以已经有这类构建的节点会继续在列表里看到它，连同它的 Engram 文件（`Hy4-Flash-Engram-Q8.strata`）；它们不再提供下载。上下文最多 128K token；图片关闭。
 - **Ling-3.2-Air** 的模型文件在 Hugging Face 上分成两部分。下载时一次取一部分，追加到文件后删除，因此磁盘峰值约需 130 GB。MTP 附加文件和 Vision 文件一起下载。上下文最多 256K token；支持图片（`strata_vision`）。
   - **Thinking**（`strata_thinking`）：默认关闭。请求仍可要求相反的设置。
-  - **MTP Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+  - **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
   - **Memory Tier**（`strata_tier`）：auto、A（全部放在显存，约 88 GB 的显卡）、B（常用专家放在显存，其余在内存）或 C（一部分在内存，其余从 SSD 读取，较慢）。
   - 修改其中任意一项都会重新运行 setup。每一项还有表单默认的 **Image default**：llamaMan 不传任何参数，由镜像的 setup 决定（即这里所写的默认值）。
 - **一次一个请求。** Engram、MTP 和 Vision 文件不会出现在模型库中，文件夹缺少其中任何一个的构建在启动时会被拒绝。
 - KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
+<a id="muse-glimmer-15-30b"></a>
+## Muse-Glimmer 1.5 30B
+
+Strata 用自己的引擎（`strata-glimmer`，Strata 0.2.44 及以后）运行 Meta 的 Muse-Glimmer 1.5 30B，这是一个也能读图片的稠密模型。llamaMan 列出镜像的 `setup.py` 列出的每个构建（`GLIMMER_FAMILIES`），包括扩展构建。每个构建是下列某个仓库里的一个 GGUF，取自 Strata 固定的提交：
+
+| 构建 | 仓库 |
+|---|---|
+| `GSQ-RCO-IQ2_XS` ... `GSQ-RCO-IQ3_S` | `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF` |
+| `NVFP4`, `UD-Q4_K_XL` ... `BF16`, `UD-Q5_K_L` ... | `unsloth/Muse-Glimmer-1.5-30B-GGUF` |
+| `INT4-Q4_K` | `meta-models/Muse-Glimmer-1.5-30B-GGUF` |
+| `GSQ-RCO-CHiPS-*`, `CHiPS-*` | Kujirachan 的 CHiPS-Abliterated 仓库 |
+
+- **每个构建一次下载**，取回模型文件、DFlash-2 草稿模型（约 1.6 GB）和图片读取器（约 2 GB），各自来自自己的仓库（Unsloth 构建的草稿模型来自 ISTA-DASLab 的仓库）。三者合计，每个构建约 14 到 59 GB。
+- 所有构建都放在 `MODELS_DIR/strata/glimmer/`，由 llamaMan 挂载；第二个构建沿用已在那里的草稿模型和图片读取器。客户端用 `strata/glimmer-<build>` 访问。
+- 上下文最多 1M token。图片可用（`strata_vision`）。
+- **Requests at Once**（`strata_parallel`）：1 到 64。setup 会为它们规划内存，所以改了数量会重新运行 setup。
+- **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+- **Thinking** 提供 Glimmer 的级别：low、medium、high 和 xhigh（Strata 的默认）。没有 off：Strata 把它当作 low。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata 用自己的引擎（`strata-nemochonk`，Strata 0.2.44 及以后）运行 Mistral AI 的 NemoChonk-Nano-95B-A7B（Mistral 5 Nano），它也能读图片。llamaMan 列出镜像的 `setup.py` 列出的构建（`NEMOCHONK_FAMILIES`）：
+
+| 构建 | 仓库 | 下载 |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31.0 到 42.8 GB |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53.6 GB、41.0 GB |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53.6 GB、41.0 GB |
+
+- **每个构建一次下载**，从模型文件自己的仓库取回模型文件，再从 `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` 取回图片读取器（约 1.7 GB）、DMTP5 草稿模型（约 1.1 GB）和分词器文件；分词器文件和仓库里一样放在文件夹的 `tokenizer/` 中。CHiPS 构建的仓库用官方构建的名字存放它的文件；llamaMan 用它自己的名字保存，所以它不会替换官方构建。
+- 所有构建都放在 `MODELS_DIR/strata/nemochonk/`，由 llamaMan 挂载；第二个构建沿用已在那里的文件。客户端用 `strata/nemochonk-<build>` 访问。
+- 官方仓库跟随 `main`；GSQ-RCO 和 CHiPS 仓库取自 Strata 固定的提交。
+- 上下文最多 1M token。图片可用（`strata_vision`）。一次一个请求。
+- **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+- **Thinking** 提供 low、high 和 xhigh；Strata 把 xhigh 读作 NemoChonk 的 max。
+- 表中另列的社区 GGUF 不提供。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata 用专属引擎（`strata-dsv41`，Strata 0.2.44 及以上）运行 DeepSeek-V4.1-Flash-1214，它也能读图片。llamaMan 列出镜像 `setup.py` 所列的构建（`DSV41_FAMILIES`）：
+
+| 构建 | 仓库 | 下载 |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 使用 IQ4_NL Engram 223.5 到 258.4 GB |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 使用 MXFP8 Engram 315.9 到 350.9 GB |
+
+- **每个构建一次下载**：从 `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` 获取它的五个分片、DSpark-3 草稿模型（约 8.5 GB）和图片读取器，再加上在 Download 按钮旁所选格式的 Engram 表：IQ4_NL（一个约 111 GB 的 GGUF，默认）或 MXFP8（`deepseek-ai/DeepSeek-V4.1-Flash-1214` 的最后两个 safetensors，约 203 GB）。setup 使用文件夹里有的那个；有其中一个即可启动。
+- 所有构建都放在 `MODELS_DIR/strata/deepseek41/`，由 llamaMan 挂载；第二个构建沿用已有的文件，Engram 也一样。客户端用 `strata/deepseek41-<build>` 指定它们；Strata 以 `deepseek-v4.1-flash-<build>` 提供服务。
+- 两个仓库都跟随 `main`。
+- 上下文最多 1M token。支持图片（`strata_vision`）。最多同时 8 个请求（`strata_parallel`）；setup 按此规划内存，所以改了数量会重新设置。
+- **Drafting**（`strata_mtp`）：auto（由引擎决定）或 off。
+- **Thinking** 提供 low、medium、high 和 xhigh；Strata 把 xhigh 当作 DeepSeek 的 max。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
 <a id="limits-and-behaviour"></a>
 ## 限制与运行机制
 
-- **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) 和 [Inkling-2-Mini](#inkling-2-mini) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。
+- **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini)、[Muse-Glimmer](#muse-glimmer-15-30b) 和 [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。
 - **RAM 需求。** Strata 会向 RAM 加载 32-62 GB 数据（始终设置 `--ulimit memlock=-1`）。配置 **System Memory Limit** 会强制开启 Low-RAM 模式（0.2.x 的 setup 能感知容器限制，但更早的镜像只读取宿主机 RAM）；UI 会在内存低于约 64 GB 时发出警告。自 0.2.17 起，setup 为 Unsloth UD-Q4_K_XL / UD-IQ4_XS 的 RAM 预算预留 17 GB 空闲内存，而不是 24 GB；llamaMan 会在下次启动时将 0.2.16 下配置的预算一次性迁移到新规则。
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）自 Strata 0.2.17 起默认关闭。选择一个等级（7 即 Strata 的“On”）可加快解码，但回答会与完整模型略有不同。该值在每次启动时写入模型的 run config，因此修改它无需重新 setup。Qwen3.6-35B-A3B 不提供此选项。
 - **Conversation Cache**（`--conversation-cache-mib`）和 **Conversations Kept**（`--conversation-cache-slots`）。当对话的两轮之间有其他请求到来时，Strata 会把该对话暂存到 RAM 中，让下一轮接着处理，而不必重新读取整个 prompt。这部分 RAM 由 Strata 自行决定（加载后空闲 RAM 的 40%，最多 8 GB），放不下的对话会被丢弃：一个 54K token 的 Qwen4-35B-A3B 对话约需 1.1 GB。留空则沿用 Strata 的选择（4 个对话）；Conversation Cache 设为 0 则关闭。两者都会在每次启动时写入 run config 的 `user_args`，因此修改无需重新 setup。不支持该选项的引擎会在不带它的情况下启动，启动日志会注明。

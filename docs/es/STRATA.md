@@ -6,7 +6,7 @@
 
 ## Contenido
 
-- [Primeros pasos](#getting-started) · [Qwen3.6-35B-A3B y fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash y Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Límites y comportamiento](#limits-and-behaviour) · [Notas de diseño y verificación](#design-notes-and-verification)
+- [Primeros pasos](#getting-started) · [Qwen3.6-35B-A3B y fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash y Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [Límites y comportamiento](#limits-and-behaviour) · [Notas de diseño y verificación](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Primeros pasos
@@ -98,43 +98,103 @@ Strata ejecuta Qwen4-35B-A3B de Qwen en un motor propio (`strata-q4-lite`, desde
 Cada build es un archivo `.strata`, y el setup lee también los archivos que tiene al lado: la tabla PLE (`Qwen4-35B-A3B-PLE-Q4.gguf`, 11,5 GB), el sidecar MTP, el archivo Loop y el tokenizer. Descargar una build desde el catálogo **Models** los trae todos a `MODELS_DIR/strata/qwen4-35b-a3b-<build>/` en una sola descarga (los tamaños de arriba los incluyen), y llamaMan monta esa carpeta. La tabla PLE no aparece en la biblioteca de modelos. Un archivo de build cuya carpeta no tenga alguno de ellos se rechaza al lanzar. Los clientes lo llaman `strata/qwen4-35b-a3b-<build>` o `qwen4-35b-a3b-<build>`.
 
 - **KV Cache** (`strata_kv`): int8 (por defecto), k8v4 (un 23% más pequeño) o q4_0 (un 45% más pequeño). Un formato más pequeño también reduce cada conversación en el Conversation Cache, a cambio de respuestas algo menos exactas.
-- **MTP Drafting** (`strata_mtp`): auto (el motor decide según la tarjeta), on u off.
+- **Drafting** (`strata_mtp`): auto (el motor decide según la tarjeta), on u off.
 - **Loop** (`strata_loop`): desactivado por defecto. El modelo pasa por cada palabra dos veces: más lento, pero mejores respuestas con mucho menos razonamiento. MTP está apagado mientras Loop esté activo.
 - Cambiar cualquiera de los tres vuelve a ejecutar el setup. Cada uno tiene también **Image default**, el valor por defecto del formulario: llamaMan no pasa ningún flag y elige el setup de la imagen (los valores por defecto indicados aquí).
 - **Thinking** (`thinking_override`, el ajuste de llamaMan para cualquier modelo) ofrece los niveles de este modelo: off / low / high / x-high. Un cambio se aplica desde la siguiente petición, sin setup. Un Thinking Effort (`strata_effort`) guardado por una versión anterior se conserva como nivel de Thinking.
 - **Una petición a la vez.** **Contexto:** hasta 512K tokens.
 - **Las imágenes están desactivadas.** El motor aún no lee imágenes con las builds `.strata`.
 - **Las builds GGUF de Unsloth** (`UD-Q4_K_XL` 36,2 GB, `UD-IQ4_XS` 32,0 GB, `UD-IQ3_XXS` 28,7 GB, los dos shards de cada una) se descargan desde el catálogo o se lanzan desde la biblioteca. En el primer lanzamiento el setup las prepara para el motor y escribe unos 20-27 GB (una vista trunk, un pack y el drafter MTP, que trae del repo de Qwen) en `MODELS_DIR/strata/qwen4-35b-a3b-<build>/`, así que los lanzamientos siguientes los reutilizan. Tus archivos solo se comprueban, nunca se modifican. Contexto hasta 1M tokens; sin Loop (su archivo no está en el repo de Unsloth).
+- **Builds de otros repos** (23, de 23,1 a 60,0 GB): los archivos GSQ-RCO de ISTA-DASLab (`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`), los abliterated de `SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF` y `Abiray/Qwen4-35B-A3B-GSQ-RCO-Uncensored-abliterated-GGUF`, los Swift de ukisai (`ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF`) y los Uncensored de AtomicChat (`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`). Una descarga trae el primer archivo del build de su repo, en el commit que fija Strata, y su tabla de palabras del repo de Unsloth. La tabla se guarda junto al primer archivo como `<file>-00002-of-00002.gguf`, así la biblioteca muestra un solo modelo, y llamaMan la monta con el nombre propio de la tabla para el setup. Cada build guarda su propia copia de la tabla (11,5 a 21,8 GB). El setup los prepara como los de Unsloth.
 - **Aún no aparecen:** la tabla PLE Q8_0. El log de llamaMan nombra las familias que una imagen lista y llamaMan no soporta.
 - Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash y Ling-3.2-Air
 
-Strata ejecuta Hy4-Flash de Tencent (220B-A12B) y Ling-3.2-Air de inclusionAI (104B-A7.4B) en motores propios. llamaMan lista las builds que lista el `setup.py` de la imagen (`HY4_FAMILIES`, `LING32_FAMILIES`):
+Strata ejecuta Hy4.1-Flash de Tencent y Ling-3.2-Air de inclusionAI (104B-A7.4B) en motores propios. llamaMan lista las builds que lista el `setup.py` de la imagen (`HY4_FAMILIES`, `LING32_FAMILIES`):
 
 | Modelo | Build | Descarga |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129,6 GB |
-| Hy4-Flash | `SQ-96` | 157,2 GB |
-| Hy4-Flash | `SQ-128` | 181,2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172,8 a 197,1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127,8 a 170,0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93,6 a 124,3 GB |
 | Ling-3.2-Air | `SQ-96` | 88,7 GB |
 
 Cada familia guarda sus builds en una carpeta, `MODELS_DIR/strata/hy4-flash/` o `MODELS_DIR/strata/ling-3.2-air/`, y llamaMan monta esa carpeta. Los clientes las llaman `strata/hy4-flash-<build>` y `strata/ling-3.2-air-SQ-96`.
 
-- **Hy4-Flash** lee además desde el SSD, mientras responde, el archivo Engram de 67,6 GB (`Hy4-Flash-Engram-Q8.strata`), que comparten todas las builds. La primera build que descargues lo trae (los tamaños de arriba lo incluyen); una build posterior lo conserva. Dos builds no pueden descargarse a la vez, porque ambas lo escribirían. Contexto hasta 128K tokens. Las imágenes están desactivadas (su motor aún no lee imágenes). Las builds GGUF de AngelSlim no aparecen.
+- **Hy4.1-Flash** (Strata 0.2.44 y posteriores): una descarga por build trae cada uno de sus archivos de su propio repo: el archivo del modelo (en dos partes en las builds de AngelSlim y Xylolabs) de `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`, `AngelSlim/Hy4.1-flash-GGUF` o `Xylolabs/Hy4.1-flash-GGUF`, el drafter DFly2.1 de `strata-engine/Hy4.1-Flash-Strata` (el de una build GSQ-RCO, del repo de ISTA-DASLab) y el lector de imágenes del repo de ISTA-DASLab. Una build GSQ-RCO lee además desde el SSD, mientras responde, el archivo Engram de 126,7 GB (`Hy4.1-flash-Engram-BF16.gguf`); las builds GSQ-RCO lo comparten, así que una posterior lo conserva. Las builds de AngelSlim tienen la misma segunda parte (63,4 GB), y las de Xylolabs también (35,6 GB), pero cada build descarga su propia copia: setup solo lee de la carpeta los archivos de esa build. Contexto hasta 1M tokens. Las imágenes funcionan (`strata_vision`). **Drafting** (`strata_mtp`): auto u off.
+- **Las builds de Hy4.0** (`SQ-64`, `SQ-96`, `SQ-128`, archivos `.strata`) son ahora los `legacy_models` de la tabla. Setup aún las ejecuta, así que un nodo que ya tiene una la sigue viendo en la lista, con su archivo Engram (`Hy4-Flash-Engram-Q8.strata`); ya no se ofrecen para descargar. Contexto hasta 128K tokens; imágenes desactivadas.
 - El archivo del modelo de **Ling-3.2-Air** está en Hugging Face en dos partes. La descarga trae una parte cada vez, la añade al archivo y la borra, así que el disco necesita unos 130 GB en el pico. El sidecar MTP y el archivo Vision vienen con él. Contexto hasta 256K tokens; las imágenes funcionan (`strata_vision`).
   - **Thinking** (`strata_thinking`): desactivado por defecto. Una petición puede pedir lo contrario igualmente.
-  - **MTP Drafting** (`strata_mtp`): auto (decide el motor), on u off.
+  - **Drafting** (`strata_mtp`): auto (decide el motor), on u off.
   - **Memory Tier** (`strata_tier`): auto, A (todo en la memoria de vídeo, una tarjeta de unos 88 GB), B (los expertos más usados en la memoria de vídeo, el resto en RAM) o C (una parte en RAM, el resto leído del SSD, lento).
   - Cambiar cualquiera de los tres vuelve a ejecutar el setup. Cada uno tiene también **Image default**, el valor por defecto del formulario: llamaMan no pasa ningún flag y elige el setup de la imagen (los valores por defecto indicados aquí).
 - **Una petición a la vez.** Los archivos Engram, MTP y Vision no aparecen en la biblioteca de modelos, y una build cuya carpeta no tenga alguno se rechaza al lanzar.
 - KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
 
+<a id="muse-glimmer-15-30b"></a>
+## Muse-Glimmer 1.5 30B
+
+Strata ejecuta Muse-Glimmer 1.5 30B de Meta, un modelo denso que también lee imágenes, con un motor propio (`strata-glimmer`, Strata 0.2.44 y posteriores). llamaMan lista cada build que lista el `setup.py` de la imagen (`GLIMMER_FAMILIES`), incluidos los extendidos. Cada build es un GGUF de uno de estos repos, en el commit que fija Strata:
+
+| Builds | Repo |
+|---|---|
+| `GSQ-RCO-IQ2_XS` ... `GSQ-RCO-IQ3_S` | `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF` |
+| `NVFP4`, `UD-Q4_K_XL` ... `BF16`, `UD-Q5_K_L` ... | `unsloth/Muse-Glimmer-1.5-30B-GGUF` |
+| `INT4-Q4_K` | `meta-models/Muse-Glimmer-1.5-30B-GGUF` |
+| `GSQ-RCO-CHiPS-*`, `CHiPS-*` | los repos CHiPS-Abliterated de Kujirachan |
+
+- **Una descarga por build** trae el archivo del modelo, el drafter DFlash-2 (unos 1,6 GB) y el lector de imágenes (unos 2 GB), cada uno de su propio repo (el drafter de un build de Unsloth viene del repo de ISTA-DASLab). Con los tres, un build ocupa entre unos 14 y 59 GB.
+- Todos los builds están en `MODELS_DIR/strata/glimmer/`, que llamaMan monta; un segundo build conserva el drafter y el lector de imágenes que ya están ahí. Los clientes los llaman `strata/glimmer-<build>`.
+- Contexto de hasta 1M tokens. Las imágenes funcionan (`strata_vision`).
+- **Requests at Once** (`strata_parallel`): de 1 a 64. Setup planifica la memoria para ellas, así que un número nuevo vuelve a ejecutar setup.
+- **Drafting** (`strata_mtp`): auto (decide el motor), on u off.
+- **Thinking** ofrece los niveles de Glimmer: low, medium, high y xhigh (el predeterminado de Strata). No hay off: Strata lo toma como low.
+- KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata ejecuta NemoChonk-Nano-95B-A7B de Mistral AI (Mistral 5 Nano), que también lee imágenes, con un motor propio (`strata-nemochonk`, Strata 0.2.44 y posteriores). llamaMan lista los builds que lista el `setup.py` de la imagen (`NEMOCHONK_FAMILIES`):
+
+| Builds | Repo | Descarga |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31,0 a 42,8 GB |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53,6 GB, 41,0 GB |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53,6 GB, 41,0 GB |
+
+- **Una descarga por build** trae el archivo del modelo de su repo y, de `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata`, el lector de imágenes (unos 1,7 GB), el drafter DMTP5 (unos 1,1 GB) y los archivos del tokenizador, que van a `tokenizer/` en la carpeta, como en el repo. El repo de un build CHiPS guarda su archivo con el nombre del build oficial; llamaMan lo guarda con su propio nombre, así que nunca sustituye al build oficial.
+- Todos los builds están en `MODELS_DIR/strata/nemochonk/`, que llamaMan monta; un segundo build conserva los archivos que ya están ahí. Los clientes los llaman `strata/nemochonk-<build>`.
+- El repo oficial se sigue en `main`; los repos GSQ-RCO y CHiPS están en los commits que fija Strata.
+- Contexto de hasta 1M tokens. Las imágenes funcionan (`strata_vision`). Una petición a la vez.
+- **Drafting** (`strata_mtp`): auto (decide el motor), on u off.
+- **Thinking** ofrece low, high y xhigh; Strata lee xhigh como el max de NemoChonk.
+- Los GGUF de la comunidad que la tabla también lista no se ofrecen.
+- KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
+
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata ejecuta DeepSeek-V4.1-Flash-1214, que también lee imágenes, con un motor propio (`strata-dsv41`, Strata 0.2.44 y posteriores). llamaMan lista los builds que lista el `setup.py` de la imagen (`DSV41_FAMILIES`):
+
+| Builds | Repo | Descarga |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 223,5 a 258,4 GB con el Engram IQ4_NL |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 315,9 a 350,9 GB con el Engram MXFP8 |
+
+- **Una descarga por build** trae sus cinco partes, el drafter DSpark-3 (unos 8,5 GB) y el lector de imágenes de `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`, más la tabla Engram en el formato elegido junto al botón Download: IQ4_NL (un GGUF de unos 111 GB, el predeterminado) o MXFP8 (los dos últimos safetensors de `deepseek-ai/DeepSeek-V4.1-Flash-1214`, unos 203 GB). Setup usa el que esté en la carpeta; basta con uno para arrancar.
+- Todos los builds están en `MODELS_DIR/strata/deepseek41/`, que llamaMan monta; un segundo build conserva los archivos que ya están ahí, el Engram también. Los clientes los llaman `strata/deepseek41-<build>`; Strata los sirve como `deepseek-v4.1-flash-<build>`.
+- Los dos repos se siguen en `main`.
+- Contexto de hasta 1M tokens. Las imágenes funcionan (`strata_vision`). Hasta 8 peticiones a la vez (`strata_parallel`); setup planifica su memoria para ellas, así que un número nuevo vuelve a configurar.
+- **Drafting** (`strata_mtp`): auto (decide el motor) u off.
+- **Thinking** ofrece low, medium, high y xhigh; Strata lee xhigh como el max de DeepSeek.
+- KV Cache, Low-RAM Mode, Layer Split y Skip Rarely Used Experts no aplican y están ocultos.
+
 <a id="limits-and-behaviour"></a>
 ## Límites y comportamiento
 
-- **Una petición a la vez** (excepto [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes) e [Inkling-2-Mini](#inkling-2-mini)). Max Concurrent se fuerza a 1; las peticiones siguientes se encolan en el gate de llamaMan (Max Queue Depth, y luego 429).
+- **Una petición a la vez** (excepto [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini), [Muse-Glimmer](#muse-glimmer-15-30b) y [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214)). Max Concurrent se fuerza a 1; las peticiones siguientes se encolan en el gate de llamaMan (Max Queue Depth, y luego 429).
 - **RAM.** Strata carga 32-62 GB en RAM (`--ulimit memlock=-1` se define siempre). Un **System Memory Limit** fuerza Low-RAM mode activado (el setup de 0.2.x ve el límite del container, pero las imágenes anteriores solo leen la RAM del host); la UI avisa por debajo de ~64 GB. Desde 0.2.17, el setup deja 17 GB libres en lugar de 24 para el presupuesto de RAM de Unsloth UD-Q4_K_XL / UD-IQ4_XS, y llamaMan mueve una vez, en el siguiente arranque, los presupuestos configurados con 0.2.16 a la nueva regla.
 - **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) está desactivado por defecto desde Strata 0.2.17. Elegir un rango (7 es el «On» de Strata) decodifica más rápido, pero las respuestas difieren ligeramente del modelo completo. Se escribe en la run config del modelo en cada arranque, así que cambiarlo no requiere setup. No se ofrece para Qwen3.6-35B-A3B.
 - **Conversation Cache** (`--conversation-cache-mib`) y **Conversations Kept** (`--conversation-cache-slots`). Cuando llega otra solicitud entre los turnos de una conversación, Strata aparta la conversación en la RAM para que su siguiente turno continúe en lugar de volver a leer todo el prompt. Strata calcula esa RAM por su cuenta (el 40 % de la que queda libre tras cargar, como máximo 8 GB), y una conversación que no cabe se descarta: una conversación de Qwen4-35B-A3B de 54K tokens necesita unos 1,1 GB. Vacío deja la elección a Strata (4 conversaciones); un Conversation Cache de 0 lo desactiva. Ambos se escriben en los `user_args` de la run config en cada arranque, así que cambiarlos no requiere setup. Un motor que no tiene la opción arranca sin ella, y el log de arranque lo indica.
