@@ -110,18 +110,19 @@ Strata 在独立引擎（`strata-q4-lite`，Strata 0.2.26 及以上）上运行 
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash 和 Ling-3.2-Air
 
-Strata 在各自的引擎上运行腾讯的 Hy4-Flash（220B-A12B）和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
+Strata 在各自的引擎上运行腾讯的 Hy4.1-Flash 和 inclusionAI 的 Ling-3.2-Air（104B-A7.4B）。llamaMan 列出镜像 `setup.py` 列出的构建（`HY4_FAMILIES`、`LING32_FAMILIES`）：
 
 | 模型 | 构建 | 下载 |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129.6 GB |
-| Hy4-Flash | `SQ-96` | 157.2 GB |
-| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172.8 到 197.1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127.8 到 170.0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93.6 到 124.3 GB |
 | Ling-3.2-Air | `SQ-96` | 88.7 GB |
 
 每个系列把构建放在同一个文件夹（`MODELS_DIR/strata/hy4-flash/` 或 `MODELS_DIR/strata/ling-3.2-air/`），llamaMan 挂载该文件夹。客户端用 `strata/hy4-flash-<build>` 和 `strata/ling-3.2-air-SQ-96` 来指定。
 
-- **Hy4-Flash** 在回答时还会从 SSD 读取所有构建共用的 67.6 GB Engram 文件（`Hy4-Flash-Engram-Q8.strata`）。第一个下载的构建会获取它（上面的大小已包含），之后的构建沿用它。两个构建不能同时下载，因为它们都会写入该文件。上下文最多 128K token。图片关闭（引擎还不能读取图片）。不列出 AngelSlim 的 GGUF 构建。
+- **Hy4.1-Flash**（Strata 0.2.44 及以后）：每个构建一次下载，每个文件各自从自己的仓库取回：模型文件（AngelSlim 和 Xylolabs 的构建分为两部分）来自 `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`、`AngelSlim/Hy4.1-flash-GGUF` 或 `Xylolabs/Hy4.1-flash-GGUF`，DFly2.1 草稿模型来自 `strata-engine/Hy4.1-Flash-Strata`（GSQ-RCO 构建的来自 ISTA-DASLab 的仓库），图片读取器来自 ISTA-DASLab 的仓库。GSQ-RCO 构建在回答时还会从 SSD 读取 126.7 GB 的 Engram 文件（`Hy4.1-flash-Engram-BF16.gguf`）；GSQ-RCO 构建共用它，所以之后的构建沿用它。AngelSlim 的构建有相同的第二部分（63.4 GB），Xylolabs 的也一样（35.6 GB），但每个构建都会下载自己的一份：setup 只从文件夹读取该构建自己的文件。上下文最多 1M token。图片可用（`strata_vision`）。**Drafting**（`strata_mtp`）：auto 或 off。
+- **Hy4.0 的构建**（`SQ-64`、`SQ-96`、`SQ-128`，`.strata` 文件）现在是表中的 `legacy_models`。setup 仍能运行它们，所以已经有这类构建的节点会继续在列表里看到它，连同它的 Engram 文件（`Hy4-Flash-Engram-Q8.strata`）；它们不再提供下载。上下文最多 128K token；图片关闭。
 - **Ling-3.2-Air** 的模型文件在 Hugging Face 上分成两部分。下载时一次取一部分，追加到文件后删除，因此磁盘峰值约需 130 GB。MTP 附加文件和 Vision 文件一起下载。上下文最多 256K token；支持图片（`strata_vision`）。
   - **Thinking**（`strata_thinking`）：默认关闭。请求仍可要求相反的设置。
   - **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。

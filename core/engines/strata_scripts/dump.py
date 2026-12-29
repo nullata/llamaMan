@@ -81,13 +81,15 @@ def read_files(tname, tab, F):
     hy4 = tname == "HY4_FAMILIES"
     for k, f in tab.items():
         models = {}
-        for b, m in f["models"].items():
+        # Hy4.0's .strata builds are legacy_models from 0.2.44 (Hy4.1-Flash's GGUF
+        # builds are the "models"): setup still runs them when they are there.
+        for b, m in [*f["models"].items(), *((b, {**m, "legacy": True}) for b, m in (f.get("legacy_models") or {}).items())]:
             try:                                    # Hy4-Flash's GGUF builds have no .strata file
                 fn = F.build_file(b) if hasattr(F, "build_file") else F.MODEL_FILE
             except (KeyError, ValueError):
                 continue
             if fn in F.FILES and fn.endswith(".strata"):
-                models[b] = {"ram_gb": m.get("ram_gb"), "file": fn}
+                models[b] = {"ram_gb": m.get("ram_gb"), "file": fn, **({"legacy": True} if m.get("legacy") else {})}
         comps = [F.ENGRAM_FILE] if hy4 else [F.MTP_FILE, F.VISION_FILE]
         names = [m["file"] for m in models.values()] + comps
         opts = {} if hy4 else {
@@ -122,27 +124,36 @@ def hf_source(url):
         return None
     return {"repo": parts[0] + "/" + parts[1], "revision": parts[3], "path": "/".join(parts[4:])}
 def read_builds(tab, F, kind):
+    # Hy4.1-Flash's hy4_gguf names the parts its own way: first_shard_name, one
+    # url_of, no slots (setup takes no --parallel) and no levels of its own.
+    model_file = getattr(F, "build_file", None) or F.first_shard_name
+    urls = getattr(F, "urls_for", None) or (lambda n: [F.url_of(n)])
     out = {}
     for k, f in tab.items():
         models, left = {}, []
         for group in ("models", "legacy_models"):
             for b, m in (f.get(group) or {}).items():
-                fs = {}
-                for n in F.files_of(b):
-                    src = next((x for x in map(hf_source, F.urls_for(n)) if x), None)
-                    size = F.size_of(n)
-                    if not src or not size:
-                        fs = None
-                        break
-                    fs[n] = {"bytes": size, **src}
+                try:
+                    fs = {}
+                    for n in F.files_of(b):
+                        src = next((x for x in map(hf_source, urls(n)) if x), None)
+                        size = F.size_of(n)
+                        if not src or not size:
+                            fs = None
+                            break
+                        fs[n] = {"bytes": size, **src}
+                    file = model_file(b) if fs else None
+                except Exception:                   # not one of this module's builds
+                    fs = None
                 if fs:
-                    models[b] = {"ram_gb": m.get("ram_gb"), "format": m.get("format"), "file": F.build_file(b),
+                    models[b] = {"ram_gb": m.get("ram_gb"), "format": m.get("format"), "file": file,
                                  "extended": group != "models", "files": fs}
                 else:
                     left.append(b)
         out[k] = {"kind": kind, "title": f.get("title"), "name": f.get("name"), "tag": f.get("tag") or F.TAG,
                   "arch": f.get("arch"), "vision": bool(f.get("vision")), "max_context": F.MAX_CONTEXT,
-                  "parallel_max": F.PARALLEL_MAX, "levels": list(F.REASONING_LEVELS), "models": models, "left_out": left}
+                  "parallel_max": getattr(F, "PARALLEL_MAX", 1), "levels": list(getattr(F, "REASONING_LEVELS", ())),
+                  "models": models, "left_out": left}
     return out
 builds = {}
 for tname in sorted(n for n in dir(s) if n.endswith("_FAMILIES") and n not in known):
@@ -158,6 +169,16 @@ for tname in sorted(n for n in dir(s) if n.endswith("_FAMILIES") and n not in kn
         builds.update(read)
     else:
         bad.append(tname)
+# Hy4.1-Flash (0.2.44+): HY4_FAMILIES' GGUF builds, from strata_control/hy4_gguf.py.
+# An image without it, or with no build it reads, keeps the old reader's .strata ones.
+for tname, kind, mname in (("HY4_FAMILIES", "hy4", "hy4_gguf"),):
+    tab = getattr(s, tname, None)
+    if tab:
+        try:
+            read = read_builds(tab, importlib.import_module("strata_control." + mname), kind)
+        except Exception:
+            read = {}
+        builds.update({k: v for k, v in read.items() if v["models"]})
 unread = sorted(bad)
 print(json.dumps({"families": fam, "models": mod, "own_path": own, "inkling": ink, "qwen4": q4, "files": files,
                   "builds": builds, "unread": unread, "revisions": s.HF_REVISIONS}))

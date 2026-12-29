@@ -111,18 +111,19 @@ Jeder Build ist eine `.strata`-Datei, und das Setup liest auch die Dateien daneb
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash und Ling-3.2-Air
 
-Strata führt Tencents Hy4-Flash (220B-A12B) und inclusionAIs Ling-3.2-Air (104B-A7.4B) auf eigenen Engines aus. llamaMan listet die Builds, die die `setup.py` des Images listet (`HY4_FAMILIES`, `LING32_FAMILIES`):
+Strata führt Tencents Hy4.1-Flash und inclusionAIs Ling-3.2-Air (104B-A7.4B) auf eigenen Engines aus. llamaMan listet die Builds, die die `setup.py` des Images listet (`HY4_FAMILIES`, `LING32_FAMILIES`):
 
 | Modell | Build | Download |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129,6 GB |
-| Hy4-Flash | `SQ-96` | 157,2 GB |
-| Hy4-Flash | `SQ-128` | 181,2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172,8 bis 197,1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127,8 bis 170,0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93,6 bis 124,3 GB |
 | Ling-3.2-Air | `SQ-96` | 88,7 GB |
 
 Jede Familie hält ihre Builds in einem Ordner, `MODELS_DIR/strata/hy4-flash/` bzw. `MODELS_DIR/strata/ling-3.2-air/`, und llamaMan mountet diesen Ordner. Clients sprechen sie als `strata/hy4-flash-<build>` und `strata/ling-3.2-air-SQ-96` an.
 
-- **Hy4-Flash** liest beim Antworten zusätzlich die 67,6 GB große Engram-Datei (`Hy4-Flash-Engram-Q8.strata`) von der SSD, die alle Builds teilen. Der erste heruntergeladene Build holt sie (die Größen oben enthalten sie); ein späterer Build behält sie. Zwei Builds können nicht gleichzeitig herunterladen, da beide sie schreiben würden. Kontext bis 128K Token. Bilder sind aus (die Engine liest noch keine Bilder). AngelSlims GGUF-Builds sind nicht gelistet.
+- **Hy4.1-Flash** (Strata 0.2.44 und neuer): Ein Download pro Build holt jede seiner Dateien aus ihrem eigenen Repo: die Modelldatei (bei den Builds von AngelSlim und Xylolabs in zwei Teilen) aus `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`, `AngelSlim/Hy4.1-flash-GGUF` oder `Xylolabs/Hy4.1-flash-GGUF`, den DFly2.1-Drafter aus `strata-engine/Hy4.1-Flash-Strata` (den eines GSQ-RCO-Builds aus dem Repo von ISTA-DASLab) und den Bildleser aus dem Repo von ISTA-DASLab. Ein GSQ-RCO-Build liest beim Antworten zusätzlich die 126,7 GB große Engram-Datei (`Hy4.1-flash-Engram-BF16.gguf`) von der SSD; die GSQ-RCO-Builds teilen sie, ein späterer behält sie also. Die Builds von AngelSlim haben denselben zweiten Teil (63,4 GB), die von Xylolabs ebenso (35,6 GB), trotzdem lädt jeder Build seine eigene Kopie: Setup liest aus dem Ordner nur die eigenen Dateien des Builds. Kontext bis 1M Token. Bilder funktionieren (`strata_vision`). **Drafting** (`strata_mtp`): auto oder off.
+- **Die Builds von Hy4.0** (`SQ-64`, `SQ-96`, `SQ-128`, `.strata`-Dateien) sind jetzt die `legacy_models` der Tabelle. Setup führt sie weiter aus, daher bleibt ein Build, den ein Node schon hat, gelistet, mit seiner Engram-Datei (`Hy4-Flash-Engram-Q8.strata`); zum Download werden sie nicht mehr angeboten. Kontext bis 128K Token; Bilder aus.
 - Die Modelldatei von **Ling-3.2-Air** liegt auf Hugging Face in zwei Teilen. Der Download holt einen Teil nach dem anderen, hängt ihn an die Datei an und löscht ihn, sodass die Platte in der Spitze etwa 130 GB braucht. Der MTP-Sidecar und die Vision-Datei kommen mit. Kontext bis 256K Token; Bilder funktionieren (`strata_vision`).
   - **Thinking** (`strata_thinking`): standardmäßig aus. Ein Request kann trotzdem das Gegenteil anfordern.
   - **Drafting** (`strata_mtp`): auto (die Engine entscheidet), on oder off.

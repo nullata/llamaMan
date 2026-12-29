@@ -110,18 +110,19 @@ Strata は Qwen の Qwen4-35B-A3B を専用エンジン（`strata-q4-lite`、Str
 <a id="hy4-flash-and-ling-32-air"></a>
 ## Hy4-Flash と Ling-3.2-Air
 
-Strata は Tencent の Hy4-Flash（220B-A12B）と inclusionAI の Ling-3.2-Air（104B-A7.4B）を専用エンジンで動かします。llamaMan はイメージの `setup.py` が挙げるビルド（`HY4_FAMILIES`、`LING32_FAMILIES`）を表示します:
+Strata は Tencent の Hy4.1-Flash と inclusionAI の Ling-3.2-Air（104B-A7.4B）を専用エンジンで動かします。llamaMan はイメージの `setup.py` が挙げるビルド（`HY4_FAMILIES`、`LING32_FAMILIES`）を表示します:
 
 | モデル | ビルド | ダウンロード |
 |---|---|---|
-| Hy4-Flash | `SQ-64` | 129.6 GB |
-| Hy4-Flash | `SQ-96` | 157.2 GB |
-| Hy4-Flash | `SQ-128` | 181.2 GB |
+| Hy4.1-Flash | `GSQ-RCO-IQ2_XXS` ... `GSQ-RCO-Q3_K_S` | 172.8〜197.1 GB |
+| Hy4.1-Flash | `IQ2_CH`, `IQ2_AH`, `Q4_K_M` | 127.8〜170.0 GB |
+| Hy4.1-Flash | `IQ2_M`, `IQ3_XXS`, `IQ3_S`, `IQ4_XS` | 93.6〜124.3 GB |
 | Ling-3.2-Air | `SQ-96` | 88.7 GB |
 
 各ファミリーはビルドを 1 つのフォルダー（`MODELS_DIR/strata/hy4-flash/` または `MODELS_DIR/strata/ling-3.2-air/`）に置き、llamaMan はそのフォルダーをマウントします。クライアントは `strata/hy4-flash-<build>`、`strata/ling-3.2-air-SQ-96` で指定します。
 
-- **Hy4-Flash** は応答中に、全ビルド共通の 67.6 GB の Engram ファイル（`Hy4-Flash-Engram-Q8.strata`）も SSD から読みます。最初にダウンロードしたビルドがこれを取得し（上のサイズに含まれます）、後のビルドはそれを使い続けます。両方が書き込むことになるため、2 つのビルドを同時にはダウンロードできません。コンテキストは最大 128K トークン。画像はオフです（エンジンがまだ画像を読みません）。AngelSlim の GGUF ビルドは表示されません。
+- **Hy4.1-Flash**（Strata 0.2.44 以降）: ビルドごとに 1 回のダウンロードで、各ファイルをそれぞれのリポジトリから取得します。モデルファイル（AngelSlim と Xylolabs のビルドは 2 分割）は `ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`、`AngelSlim/Hy4.1-flash-GGUF`、`Xylolabs/Hy4.1-flash-GGUF` から、DFly2.1 ドラフターは `strata-engine/Hy4.1-Flash-Strata` から（GSQ-RCO ビルドのものは ISTA-DASLab のリポジトリから）、画像リーダーは ISTA-DASLab のリポジトリから取得します。GSQ-RCO ビルドは応答中に 126.7 GB の Engram ファイル（`Hy4.1-flash-Engram-BF16.gguf`）も SSD から読みます。GSQ-RCO ビルドはこれを共有するので、後のビルドはそれを使い続けます。AngelSlim のビルドは同じ 2 つ目のパート（63.4 GB）を持ち、Xylolabs のビルドも同様です（35.6 GB）が、各ビルドは自分用のコピーをダウンロードします。setup はフォルダーからそのビルド自身のファイルしか読まないためです。コンテキストは最大 1M トークン。画像も使えます（`strata_vision`）。**Drafting**（`strata_mtp`）: auto または off。
+- **Hy4.0 のビルド**（`SQ-64`、`SQ-96`、`SQ-128`、`.strata` ファイル）は、テーブルの `legacy_models` になりました。setup は引き続きこれらを実行できるので、すでに持っているノードでは Engram ファイル（`Hy4-Flash-Engram-Q8.strata`）とともに一覧に残ります。ダウンロードはもう提供されません。コンテキストは最大 128K トークン。画像はオフです。
 - **Ling-3.2-Air** のモデルファイルは Hugging Face 上で 2 つに分割されています。ダウンロードは 1 つずつ取得してファイルに追記し、削除するので、ディスクはピーク時に約 130 GB 必要です。MTP サイドカーと Vision ファイルも一緒に取得します。コンテキストは最大 256K トークン。画像は使えます（`strata_vision`）。
   - **Thinking**（`strata_thinking`）: 既定はオフ。リクエストで逆を指定することもできます。
   - **Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。

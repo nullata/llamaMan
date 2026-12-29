@@ -293,6 +293,13 @@ def family_parallel_max(family: str) -> int:
     return int(FAMILIES.get(family, {}).get("parallel_max") or PARALLEL_MAX)
 
 
+def plans_slots(family: str) -> bool:
+    """Setup plans the memory for the requests at once (Inkling-2-Mini,
+    Muse-Glimmer), so the count is part of the setup."""
+    fam = FAMILIES.get(family, {})
+    return is_inkling(family) or bool(fam.get("builds") and family_parallel_max(family) > 1)
+
+
 def family_sizes(family: str) -> dict:
     """{size: its entry} for one family. An own-path family keeps its own, whose
     names may collide with SIZES'."""
@@ -408,6 +415,9 @@ def catalogue_from_dump(dump: dict) -> tuple[dict, dict, dict]:
                 families[str(key)] = ff
         for key, f in (dump.get("builds") or {}).items():
             bf = _builds_family(key, f, revisions)
+            old = families.get(str(key))
+            if bf and old and old.get("own_path") and not old.get("builds"):
+                bf = _with_strata_builds(bf, old)      # Hy4-Flash: GGUF and .strata builds
             if bf:
                 families[str(key)] = bf
     except (KeyError, TypeError, AttributeError) as e:
@@ -598,7 +608,8 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
         extra = sum(files[c][0] for c in companions)
         ctx = int(f["max_context"])
         models = {str(b): {"download_gb": round((files[m["file"]][0] + extra) / 1e9, 1),
-                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]), "max_context": ctx}
+                           "ram_gb": int(m["ram_gb"]), "file": str(m["file"]), "max_context": ctx,
+                           **({"legacy": True} if m.get("legacy") else {})}
                   for b, m in f["models"].items()}
         options = {str(k): {"values": [str(v) for v in o["values"]], "default": str(o["default"])}
                    for k, o in (f.get("options") or {}).items()}
@@ -622,9 +633,11 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
 
 # The families of the common module shape (_DUMP_SCRIPT "builds") llamaman runs:
 # one read by the dump but not named here is left out (logged) until it is.
-BUILDS_KINDS = frozenset({"glimmer"})
-# What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter.
-_BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}}}
+BUILDS_KINDS = frozenset({"glimmer", "hy4"})
+# What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter; Hy4.1-Flash's
+# DFly2.1 drafter, auto or off (its "on" swaps it for the MTP head).
+_BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
+                   "hy4": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}}}
 
 
 def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
@@ -675,6 +688,19 @@ def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
         logger.warning("strata: leaving out the %s family: unexpected entry", key)
         return None
     return result
+
+
+def _with_strata_builds(bf: dict, old: dict) -> dict:
+    """A family the dump read both ways (Hy4-Flash from 0.2.44: Hy4.1's GGUF
+    builds and Hy4.0's .strata ones): one family, one folder. Each .strata build
+    keeps its own repo, companions (the Engram), pictures and choices; one of
+    the table's legacy_models ("legacy") is listed only once downloaded."""
+    for size, m in old["models"].items():
+        if size not in bf["models"]:
+            bf["models"][size] = {**m, "repo": old["repo"], "companions": list(old.get("companions") or ()),
+                                  "vision": bool(old.get("vision")), "options": copy.deepcopy(old.get("options") or {})}
+    bf["joins"] = dict(old.get("joins") or {})
+    return bf
 
 
 def _apply_catalogue(families: dict, sizes: dict, revisions: dict) -> None:
@@ -1015,6 +1041,8 @@ def catalogue() -> list[dict]:
     out = []
     for family, fam in FAMILIES.items():
         for size, meta in family_sizes(family).items():
+            if meta.get("legacy") and local_shard_dir(family, size) is None:
+                continue
             out.append({
                 "id": model_id_for(family, size),
                 "path": model_path_for(family, size),
@@ -1338,6 +1366,8 @@ class StrataEngine(Engine):
         if not parsed:
             return None
         family, size = parsed
+        if family_sizes(family)[size].get("legacy"):
+            return None                     # setup still runs it; it is no longer offered
         repo = model_attr(family, size, "repo")
         revision = HF_REVISIONS[repo]
         extra, sources = download_files(family, size)[0], []
@@ -1604,7 +1634,7 @@ class StrataEngine(Engine):
         # Inkling-2-Mini's setup places the experts with room for every slot
         # (install_inkling2: inkling_fit.place(parallel=...)), so the slot count
         # is part of its setup; the run config's "parallel" follows it anyway.
-        if is_inkling(family) or FAMILIES[family].get("builds"):
+        if plans_slots(family):
             settings["parallel"] = self._parallel(config, family)
         # The family's setup choices (Qwen4-35B-A3B, Ling-3.2-Air): setup
         # writes them into the run config.
@@ -1664,7 +1694,7 @@ class StrataEngine(Engine):
         if is_own_path(s["family"]):
             env["PARALLEL"] = str(self._parallel(config, s["family"]))
         # ...and setup plans the memory for them (Muse-Glimmer's --parallel).
-        if FAMILIES[s["family"]].get("builds"):
+        if plans_slots(s["family"]) and not is_inkling(s["family"]):
             env["PARALLEL_SETUP"] = "1"
         env.update(self._option_env(s["family"], s["model"], config))
         # Where each later card's layers start; only means something across
