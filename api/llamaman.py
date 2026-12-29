@@ -26,7 +26,7 @@ from core.helpers import (
     excluded_from_max_models,
     iter_response_chunks, iter_response_lines,
     is_container_running, is_later_split_part,
-    model_name_from_path,
+    model_name_from_path, model_names_from_path,
     request_local_worker,
 )
 from core.loop_detect import (
@@ -150,7 +150,7 @@ def _find_model_by_name(name: str) -> dict | None:
     # one is still matched below, then resolved to part 1 or the file its
     # instance runs (#164).
     for m in models:
-        if model_name_from_path(m["path"]) == name_lower and not is_later_split_part(m["path"]):
+        if name_lower in model_names_from_path(m["path"]) and not is_later_split_part(m["path"]):
             return m
     # A downloaded file another engine runs also answers to that engine's
     # names for it (Strata's "strata/qwen-iq2_xs" or its served
@@ -442,7 +442,7 @@ def _names_file_exactly(model: dict | None, name: str) -> bool:
     """`model` (from _find_model_by_name) was found by its exact file name or an
     engine's served name for it, not by the substring rule."""
     return bool(model) and (
-        bool(model.get("_engine")) or model_name_from_path(model["path"]) == _alias_request(name))
+        bool(model.get("_engine")) or _alias_request(name) in model_names_from_path(model["path"]))
 
 
 def _stopped_alias_error(name: str, model: dict | None) -> "ModelUnavailable | None":

@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from flask import Response, request
 
 from core import cluster as cl
-from core.helpers import model_name_from_path
+from core.helpers import model_name_from_path, model_names_from_path
 from storage import get_storage
 
 SETTING_REMOTE = "cluster_advertise_remote_models"
@@ -117,7 +117,7 @@ def _model_answers_to(m: dict, name: str, alias_path: str) -> bool:
     if alias_path and path == alias_path:
         return True
     req = _req(name)
-    if model_name_from_path(path) == req:
+    if req in model_names_from_path(path):
         return True
     from core.engines import get_engine
     for engine, model_id in (m.get("engine_models") or {}).items():
