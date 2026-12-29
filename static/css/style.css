@@ -2644,10 +2644,12 @@ body.login-page {
   align-items: center;
   gap: 6px;
 }
+/* As tall as the Download button beside it, at its text size. */
 .strata-engram {
   width: auto;
-  font-size: 12px;
-  padding: 3px 6px;
+  font-size: 13px;
+  padding: 0 10px;
+  align-self: stretch;
 }
 .strata-download-row {
   display: flex;

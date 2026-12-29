@@ -332,19 +332,21 @@ if (dashSearchInput) {
       dashSearchInput.blur();
     }
   });
-  // Ctrl+K / Cmd+K: focus the search on the current view (Logging has its
-  // own); from any other view, go to the dashboard's.
+  // Ctrl+K / Cmd+K: focus the search box of what is in front, an open
+  // dialog's first (static/js/search_key.js decides which).
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      // The Logging view has its own search; everywhere else goes to the dashboard's.
-      // In the launcher, its library search; on Logging and Models, their own.
-      const view = (typeof currentView === 'function') ? currentView() : 'dashboard';
-      const own = { logging: 'log-search', models: 'lib-search' }[view];
-      const launcherOpen = typeof isLauncherOpen === 'function' && isLauncherOpen();
-      const target = launcherOpen ? document.getElementById('model-search')
-        : own ? document.getElementById(own) : dashSearchInput;
-      if (!launcherOpen && !own && view !== 'dashboard') gotoView('dashboard');
+      const dialog = document.querySelector('.modal-overlay.open');
+      const { id, gotoDashboard } = searchKeyTarget({
+        view: (typeof currentView === 'function') ? currentView() : 'dashboard',
+        launcherOpen: typeof isLauncherOpen === 'function' && isLauncherOpen(),
+        dialogOpen: !!dialog,
+        dialogSearch: dialog?.querySelector('input[type="search"]')?.id || null,
+      });
+      const target = id && document.getElementById(id);
+      if (!target) return;
+      if (gotoDashboard) gotoView('dashboard');
       setTimeout(() => { target.focus(); target.select(); }, 0);
     }
   });
