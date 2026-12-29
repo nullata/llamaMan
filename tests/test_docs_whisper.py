@@ -56,6 +56,9 @@ class WhisperDocs(unittest.TestCase):
         self.check("WHISPER.md", "sha256", '<a id="request-log"></a>', langs=LANGUAGES[1:])
         self.check("WHISPER.md", "sha256", "## Request log", langs=("en",))
 
+    def test_the_page_says_the_audio_stays_off_the_disk(self):
+        self.check("WHISPER.md", "`tmpfs`", "`/tmp`")
+
     def test_every_translation_keeps_the_english_anchors(self):
         en = _read("docs", "en", "WHISPER.md")
         anchors = [_slug(h) for h in re.findall(r"^## (.+)$", en, re.M)]
