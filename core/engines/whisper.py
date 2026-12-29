@@ -35,6 +35,10 @@ GPU_IMAGES = {
     "intel": f"{IMAGE_REPO}:main-intel",
 }
 INFERENCE_PATH = "/v1/audio/transcriptions"
+# whisper-server writes each upload and ffmpeg's WAV here, and keeps an upload
+# ffmpeg can't read: in memory (tmpfs), so recordings stay off the disk and go
+# when the container does.
+TMP_DIR = "/tmp"
 
 
 def _own_image(name: str) -> bool:
@@ -200,7 +204,7 @@ class WhisperEngine(Engine):
             "-m", model_path,
             "--inference-path", INFERENCE_PATH,
             # Any audio format: ffmpeg in the image turns it into WAV.
-            "--convert", "--tmp-dir", "/tmp",
+            "--convert", "--tmp-dir", TMP_DIR,
             "-l", str((config or {}).get("whisper_language") or "auto"),
             "-t", str(self._threads(config)),
         ]
@@ -215,6 +219,7 @@ class WhisperEngine(Engine):
     def container_spec(self, **kw) -> dict:
         kwargs = super().container_spec(**kw)
         kwargs["entrypoint"] = ["whisper-server"]
+        kwargs["tmpfs"] = {TMP_DIR: ""}
         return kwargs
 
     def gpu_attachment(self, config: dict, vendor: str | None) -> str:

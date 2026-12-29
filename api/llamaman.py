@@ -9,11 +9,13 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
 import requests as http_requests
 from flask import Blueprint, Response, jsonify, request
+from werkzeug.formparser import FormDataParser
 
 from config import (
     MODELS_DIR,
@@ -2388,8 +2390,24 @@ _AUDIO_FORMATS = {"json": "application/json", "verbose_json": "application/json"
                   "text": "text/plain", "srt": "application/x-subrip", "vtt": "text/vtt"}
 
 
+def _memory_stream(*_args, **_kwargs) -> BytesIO:
+    return BytesIO()
+
+
+class _InMemoryFormDataParser(FormDataParser):
+    """Werkzeug's form parser with every file part kept in memory: its own
+    writes a file over 500 KB to a temp file on disk, and recordings stay off
+    the disk. The whole upload is in memory already, capped by the limit."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**{**kwargs, "stream_factory": _memory_stream})
+
+
 def _audio_body(route: _Route):
     from werkzeug.exceptions import RequestEntityTooLarge
+    # Before the form is first read, here or when it is sent on to another
+    # node (api/cluster_library._upload_as_sent).
+    request.form_data_parser_class = _InMemoryFormDataParser
     limit_mb = rs.audio_upload_max_mb()
     limit = limit_mb * 1024 * 1024
     too_big = route.error(f"the upload is larger than {limit_mb} MB, the audio upload limit", 413)
