@@ -1585,9 +1585,10 @@
                     <h3>GPU Settings</h3>
                     <span id="gpu-settings-hint" class="text-meta"></span>
                   </div>
-                  <div class="launch-section-grid">
-                    <!-- whisper.cpp (core/engines/whisper.py) -->
-                    <div class="form-group" data-engine-only="whisper" hidden>
+                  <!-- whisper.cpp (core/engines/whisper.py). A switch, so it sits
+                       in a toggle row like the form's others, not in the grid. -->
+                  <div class="launch-toggle-table" data-engine-only="whisper" hidden>
+                    <div class="launch-toggle-pair">
                       <span class="label-row">
                         <label for="f-whisper-cpu-only">CPU Only</label>
                         <span class="info-tip" tabindex="0" role="button" aria-label="CPU Only help" data-tip="Run on the CPU even on a node with a GPU: no GPU memory is used, transcription is slower. It runs the CPU image (whisper.cpp:main) unless another image is picked. A node without a GPU always runs on the CPU."><i class="fa-solid fa-circle-info"></i></span>
@@ -1597,6 +1598,8 @@
                         <span class="toggle-slider"></span>
                       </label>
                     </div>
+                  </div>
+                  <div class="launch-section-grid">
                     <div class="form-group" data-engine-only="llamacpp">
                       <span class="label-row">
                         <label for="f-gpu-layers">GPU Layers <span class="muted">(-1 auto, -2 all, 0 CPU)</span></label>
