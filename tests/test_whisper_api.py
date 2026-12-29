@@ -48,6 +48,8 @@ GGUF = {"name": "chat-model", "path": "/models/chat-model.gguf", "type": "gguf",
         "quant": "Q4_K_M", "size_bytes": 10}
 AUDIO = b"RIFF\x24\x00\x00\x00WAVEfmt " + bytes(range(256)) * 8
 TRANSCRIPT = json.loads(RECORDED["json"]["body"])["text"]
+# The real lookup, for the tests that go through it (_Audio patches it out).
+REAL_ENSURE = llamaman._ensure_model_running
 
 
 def _multipart(fields: dict, audio: bytes | None = AUDIO, filename="jfk.wav"):
@@ -375,6 +377,27 @@ class KindTests(_Audio):
         self.assertEqual(model_name_from_path(WHISPER_PATH), "ggml-base")
 
 
+class FileNameTests(_Audio):
+    """A model also answers to its file name with the extension: as people
+    type it, and as a node on 2.6.1.8 lists another node's whisper.cpp model
+    (ggml-base.bin), which this node used to answer 503 "not found"."""
+
+    def test_it_transcribes_by_its_name_or_its_file_name(self):
+        for name in ("ggml-base", "ggml-base.bin", "GGML-Base.BIN"):
+            with self.subTest(name=name), patch("api.llamaman._ensure_model_running", REAL_ENSURE):
+                self.whisper.requests.clear()
+                r = self.post(fields={"model": name})
+                self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+                self.assertEqual(len(self.whisper.requests), 1)
+
+    def test_a_text_model_is_found_by_its_file_name_too(self):
+        self.assertEqual(llamaman._find_model_by_name("chat-model.gguf")["path"], GGUF["path"])
+
+    def test_found_by_its_file_name_it_is_named_exactly(self):
+        # Not by the substring rule, which gives way to a cluster group.
+        self.assertTrue(llamaman._names_file_exactly(WHISPER, "ggml-base.bin"))
+
+
 class ListingTests(_ClusterCase):
 
     def setUp(self):
@@ -442,6 +465,16 @@ class ClusterTests(_ClusterCase):
         self.assertEqual((sent["node"], sent["path"]), ("b", "/v1/audio/transcriptions"))
         self.assertEqual(sent["data"], body)
         self.assertEqual(sent["content_type"], ctype)
+
+    def test_a_peers_model_is_found_by_its_file_name(self):
+        # How a node on 2.6.1.8 lists it, tagged or not.
+        for name in ("ggml-base.bin", "ggml-base.bin@b"):
+            with self.subTest(name=name):
+                self.sent.clear()
+                body, ctype = _multipart({"model": name})
+                r = self.client().post("/v1/audio/transcriptions", data=body, content_type=ctype)
+                self.assertEqual(r.get_json(), {"text": "from b"}, r.get_data(as_text=True))
+                self.assertEqual([s["node"] for s in self.sent], ["b"])
 
     def test_a_node_tag_is_taken_off_and_the_file_kept(self):
         body, ctype = _multipart({"model": "ggml-base@b"})

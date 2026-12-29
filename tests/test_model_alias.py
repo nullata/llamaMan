@@ -145,6 +145,15 @@ class PrettyNameValidationTests(unittest.TestCase):
             _, err = self._validate("realmodel", os.path.join(d, "a.gguf"), d, {})
             self.assertIn("already the filename", err)
 
+    def test_rejects_name_shadowing_another_models_file_name_with_its_extension(self):
+        # A model answers to its file name with the extension too.
+        with tempfile.TemporaryDirectory() as d:
+            other = os.path.join(d, "realmodel.gguf")
+            with open(other, "wb") as f:
+                f.write(b"gguf")
+            _, err = self._validate("RealModel.gguf", os.path.join(d, "a.gguf"), d, {})
+            self.assertIn("already the filename", err)
+
     def test_rejects_clash_with_cluster_queue_group(self):
         with tempfile.TemporaryDirectory() as d:
             other = os.path.join(d, "other.gguf")
