@@ -233,6 +233,11 @@ class LaunchTests(_WithDeepSeek):
     def test_the_served_name_follows_the_tag(self):
         self.assertEqual(self.eng.upstream_model_name(MODEL), "deepseek-v4.1-flash-gsq-rco-iq1_s")
 
+    def test_setups_are_told_by_the_tag(self):
+        # The run config, the pack and the setup fingerprint (and the cleanup
+        # of what a deleted model's setup left) go by setup's own name.
+        self.assertEqual(S.setup_tag(DS, BUILD), "deepseek-v4.1-flash-gsq-rco-iq1_s")
+
     def test_levels_and_drafting(self):
         self.assertEqual(self.eng.thinking_levels(MODEL), ("low", "medium", "high", "xhigh"))
         self.assertEqual(S.family_options(DS, BUILD), {"strata_mtp": {"values": ["", "auto", "off"], "default": ""}})
