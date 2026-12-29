@@ -29,7 +29,6 @@ HY4 = "hy4-flash"
 ANGEL_REPO, ANGEL_REV = "AngelSlim/Hy4.1-flash-GGUF", "6e4532ba"
 COMP_REPO, COMP_REV = "strata-engine/Hy4.1-Flash-Strata", "6b6d5cd2"
 GSQ_REPO, GSQ_REV = "ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF", "d889a8ef"
-OLD_REPO = "strata-engine/Hy4-Flash-Strata"
 S1 = "Hy4.1-flash-IQ2_CH-00001-of-00002.gguf"
 S2 = "Hy4.1-flash-IQ2_CH-00002-of-00002.gguf"
 GSQ = "Hy4.1-flash-GSQ-RCO-IQ2_XXS.gguf"
@@ -77,8 +76,9 @@ FAKE_GGUF = textwrap.dedent(f'''
     def url_of(name, env=None, shipped=None):
         return _BASE[name] + name
 ''')
+# The image names no source for the Hy4.0 files any more: hy4_family.sources()
+# is empty, so "the family is then offered only for files already on the disk".
 FAKE_OLD = textwrap.dedent(f'''
-    BASE = "https://huggingface.co/{OLD_REPO}/resolve/main"
     ENGRAM_FILE = {OLD_ENGRAM!r}
     VISION_FILE = "Hy4-Flash-Vision.strata"
     CONTEXTS = [8192, 131072]
@@ -86,7 +86,7 @@ FAKE_OLD = textwrap.dedent(f'''
     def build_file(b):
         return {{"SQ-64": {OLD!r}}}[b]
     def sources():
-        return [{{"kind": "http", "base": BASE, "files": {{}}}}]
+        return []
     def urls_for(name, src):
         return [src["base"] + "/" + name]
 ''')
@@ -178,7 +178,7 @@ class CatalogueTests(_WithHy41):
         fam = S.FAMILIES[HY4]
         self.assertEqual(list(fam["models"]), ["GSQ-RCO-IQ2_XXS", "IQ2_CH", "SQ-64"])
         old = fam["models"]["SQ-64"]
-        self.assertEqual((old["repo"], old["companions"], old["legacy"]), (OLD_REPO, [OLD_ENGRAM], True))
+        self.assertEqual((old["companions"], old["legacy"]), ([OLD_ENGRAM], True))
         self.assertEqual((S.model_attr(HY4, "SQ-64", "vision"), S.model_attr(HY4, "IQ2_CH", "vision")), (False, True))
         self.assertEqual(S.companion_files(HY4, "IQ2_CH"), [S2, DFLY, MMPROJ])
 
