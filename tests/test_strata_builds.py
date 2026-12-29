@@ -16,7 +16,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("MODELS_DIR", os.path.join(REPO_ROOT, "test-models"))
@@ -298,8 +298,8 @@ class LaunchTests(_WithGlimmer):
         with patch("config.MODELS_DIR", self.tmp.name), patch.object(S, "model_download", return_value=None):
             vols = self.eng._shard_volumes(self.MODEL, {})
             self.assertIsNone(self.eng.launch_blocker(self.MODEL))
+            self.assertEqual(list(vols), [S._host_path_for_models_subdir(d)])
         self.assertEqual([v["bind"] for v in vols.values()], [S.GGUF_MOUNT])
-        self.assertEqual(list(vols), [S._host_path_for_models_subdir(d)])
 
     def test_a_build_without_its_companions_is_refused(self):
         d = self.folder(UD, MMPROJ)
@@ -318,6 +318,7 @@ class LaunchTests(_WithGlimmer):
         _, err = self.eng.parse_options({"ctx_size": 2097152}, self.MODEL)
         self.assertIn("1048576", err)
         entry = next(m for m in self.eng.virtual_models() if m["path"] == "/strata/glimmer-UD-Q4_K_XL")
+        # (a Flash-Next entry keeps max_context None: its form reads the choices)
         self.assertEqual((entry["max_context"], entry["context_choices"][-1]), (1048576, 1048576))
         self.assertEqual(entry["parallel_max"], 64)
         # Flash-Next's menu stops at 512K
