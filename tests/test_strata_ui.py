@@ -200,6 +200,17 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertIn("(m.engrams || [])", js)
         self.assertIn("JSON.stringify(engram ? { model: modelId, engram } : { model: modelId })", js)
 
+    def test_the_engram_picker_is_as_tall_as_the_download_button(self):
+        # #229: the list beside Download stretches to the button's height and
+        # uses its text size, rather than sitting smaller next to it.
+        css = open(os.path.join(REPO_ROOT, "static", "css", "style.css"), encoding="utf-8").read()
+        btn = re.search(r"(?m)^\.btn \{([^}]*)\}", css).group(1)
+        picker = re.search(r"(?m)^\.strata-engram \{([^}]*)\}", css).group(1)
+        btn_size = re.search(r"font-size:\s*([^;]+);", btn).group(1)
+        self.assertRegex(picker, r"font-size:\s*" + re.escape(btn_size) + ";")
+        self.assertRegex(picker, r"align-self:\s*stretch;")
+        self.assertNotRegex(picker, r"padding:\s*[1-6]px")
+
     def test_each_model_offers_its_own_context_choices(self):
         js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
         self.assertIn("(m.context_choices || info.context_choices || [])", js)
