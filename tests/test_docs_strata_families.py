@@ -29,6 +29,11 @@ class StrataFamilyDocs(unittest.TestCase):
                    "`strata_mtp`", "`strata_parallel`", "1M", "xhigh")
         self.check("(#muse-glimmer-15-30b)")
 
+    def test_hy41_flash(self):
+        self.check("Hy4.1-Flash", "`AngelSlim/Hy4.1-flash-GGUF`", "`Xylolabs/Hy4.1-flash-GGUF`",
+                   "`ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`", "`strata-engine/Hy4.1-Flash-Strata`",
+                   "`legacy_models`", "`Hy4.1-flash-Engram-BF16.gguf`")
+
 
 if __name__ == "__main__":
     unittest.main()
