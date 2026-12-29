@@ -167,6 +167,13 @@ class LaunchFormMarkupTests(unittest.TestCase):
             self.assertIn("Muse-Glimmer", m.group(1), field)
         self.assertIn('<label for="f-strata-mtp">Drafting</label>', self.html)
 
+    def test_the_drafting_tip_names_hy41_flash(self):
+        # #229: Hy4.1-Flash's DFly2.1 drafter, auto or off, through setup's --mtp.
+        m = re.search(r'<label for="f-strata-mtp">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                      r'data-tip="([^"]*)"', self.html)
+        self.assertIn("Hy4.1-Flash", m.group(1))
+        self.assertIn("DFly2.1", m.group(1))
+
     def test_each_model_offers_its_own_context_choices(self):
         js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
         self.assertIn("(m.context_choices || info.context_choices || [])", js)
