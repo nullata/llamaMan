@@ -23,8 +23,10 @@ import core.downloader as downloader
 
 MODEL = "Model-Q4_K.gguf"
 MMPROJ = "mmproj-Q8_0.gguf"
+# A model file its repo holds under another name (NemoChonk's CHiPS packs).
+OWN, HELD = "Model-CHiPS-Ultra.strata", "Model-Ultra.strata"
 SOURCES = [{"name": MMPROJ, "repo": "other/repo", "revision": "abc", "path": "sub/" + MMPROJ}]
-LISTINGS = {"main/repo": [{"name": MODEL, "size": 5}],
+LISTINGS = {"main/repo": [{"name": MODEL, "size": 5}, {"name": HELD, "size": 7}],
             "other/repo": [{"name": "sub/" + MMPROJ, "size": 3}]}
 
 
@@ -45,13 +47,13 @@ class StartTests(unittest.TestCase):
             for i in self.started:
                 D.downloads.pop(i, None)
 
-    def start(self, sources=SOURCES, listing=_listing):
+    def start(self, sources=SOURCES, listing=_listing, filename=MODEL, **kw):
         with patch.object(D, "list_repo_files", side_effect=listing) as lister, \
                 patch.object(D, "_spawn_download_process",
                              return_value=(Mock(pid=1), None, "log")) as spawn, \
                 patch.object(D, "save_state"):
-            dl, err, code = D.start_download("main/repo", MODEL, "", "", 0, dest_path=self.tmp.name,
-                                             revision="r1", record_source=False, extra_sources=sources)
+            dl, err, code = D.start_download("main/repo", filename, "", "", 0, dest_path=self.tmp.name,
+                                             revision="r1", record_source=False, extra_sources=sources, **kw)
         if dl:
             self.started.append(dl["id"])
         return dl, err, code, spawn, lister
@@ -96,6 +98,31 @@ class StartTests(unittest.TestCase):
             D._restart_existing_download(dl)
         self.assertEqual(spawn.call_args.kwargs["extra_sources"], SOURCES)
 
+    def test_a_model_file_is_saved_under_its_own_name(self):
+        dl, err, _, spawn, _ = self.start(filename=OWN, filename_path=HELD)
+        self.assertIsNone(err)
+        self.assertEqual((dl["filename"], dl["filename_path"]), (OWN, HELD))
+        self.assertEqual((spawn.call_args.args[3], spawn.call_args.kwargs["filename_path"]), (OWN, HELD))
+        self.assertIn(OWN, D._download_target_files(dl))
+        self.assertNotIn(HELD, D._download_target_files(dl))
+
+    def test_a_model_file_its_repo_lacks_is_refused(self):
+        dl, err, code, _, _ = self.start(filename=OWN, filename_path="gone.strata")
+        self.assertIsNone(dl)
+        self.assertEqual((code, err), (400, "main/repo has no gone.strata"))
+
+    def test_a_restart_keeps_the_model_files_path(self):
+        dl = {"id": "d", "repo_id": "main/repo", "dest_path": "/x", "filename": OWN, "filename_path": HELD}
+        with patch.object(D, "_spawn_download_process", return_value=(Mock(), Mock(), "/l")) as spawn:
+            D._restart_existing_download(dl)
+        self.assertEqual(spawn.call_args.kwargs["filename_path"], HELD)
+
+    def test_the_env_carries_the_model_files_path(self):
+        with patch("api.downloads.get_storage") as st:
+            st.return_value.get_settings.return_value = {}
+            self.assertEqual(D._build_download_env("r", "/d", OWN, "", 0, filename_path=HELD)["HF_FILENAME_PATH"], HELD)
+            self.assertEqual(D._build_download_env("r", "/d", OWN, "", 0)["HF_FILENAME_PATH"], "")
+
     def test_the_env_carries_the_sources(self):
         with patch("api.downloads.get_storage") as st:
             st.return_value.get_settings.return_value = {}
@@ -106,10 +133,11 @@ class StartTests(unittest.TestCase):
 
 class DownloaderTests(unittest.TestCase):
 
-    def run_main(self, sources, listing=_listing):
+    def run_main(self, sources, listing=_listing, filename=MODEL, filename_path=""):
         fetched = []
         with tempfile.TemporaryDirectory() as d, \
-                patch.multiple(downloader, local_dir=d, repo_id="main/repo", filename=MODEL, revision="r1",
+                patch.multiple(downloader, local_dir=d, repo_id="main/repo", filename=filename, revision="r1",
+                               filename_path=filename_path,
                                extra_files=[], joins={}, only_files=[], extra_sources=sources,
                                list_repo_files=listing,
                                download_file=lambda name, **kw: fetched.append((name, kw.get("src"))),
@@ -122,6 +150,16 @@ class DownloaderTests(unittest.TestCase):
         code, fetched = self.run_main(SOURCES)
         self.assertEqual(code, 0)
         self.assertEqual(fetched, [(MODEL, None), (MMPROJ, SOURCES[0])])
+
+    def test_the_model_file_is_fetched_from_its_path_under_its_name(self):
+        held = {"name": OWN, "repo": "main/repo", "revision": "r1", "path": HELD}
+        for sources, want in (([], [(OWN, held)]), (SOURCES, [(OWN, held), (MMPROJ, SOURCES[0])])):
+            code, fetched = self.run_main(sources, filename=OWN, filename_path=HELD)
+            self.assertEqual((code, fetched), (0, want))
+
+    def test_a_model_file_its_repo_lacks_fails_the_download(self):
+        code, fetched = self.run_main([], filename=OWN, filename_path="gone.strata")
+        self.assertEqual((code, fetched), (1, []))
 
     def test_a_source_its_repo_lacks_fails_the_download(self):
         code, fetched = self.run_main([{**SOURCES[0], "path": "gone.gguf"}])
@@ -141,6 +179,7 @@ class DownloaderTests(unittest.TestCase):
 
     def test_the_sources_are_read_from_the_environment(self):
         self.assertEqual(downloader.extra_sources, [])
+        self.assertEqual(downloader.filename_path, "")
 
 
 if __name__ == "__main__":

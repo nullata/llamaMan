@@ -34,6 +34,13 @@ class StrataFamilyDocs(unittest.TestCase):
                    "`ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF`", "`strata-engine/Hy4.1-Flash-Strata`",
                    "`legacy_models`", "`Hy4.1-flash-Engram-BF16.gguf`")
 
+    def test_nemochonk(self):
+        self.check("NemoChonk-Nano-95B-A7B", "`NEMOCHONK_FAMILIES`", "`strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata`",
+                   "`ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF`",
+                   "`Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata`",
+                   "`MODELS_DIR/strata/nemochonk/`", "`tokenizer/`", "`strata/nemochonk-<build>`", "DMTP5", "xhigh")
+        self.check("(#nemochonk-nano-95b-a7b)")
+
 
 if __name__ == "__main__":
     unittest.main()
