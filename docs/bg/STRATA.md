@@ -6,7 +6,7 @@
 
 ## Съдържание
 
-- [Първи стъпки](#getting-started) · [Qwen3.6-35B-A3B и фини настройки](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash и Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [Ограничения и поведение](#limits-and-behaviour) · [Бележки по дизайна и проверка](#design-notes-and-verification)
+- [Първи стъпки](#getting-started) · [Qwen3.6-35B-A3B и фини настройки](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash и Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [Ограничения и поведение](#limits-and-behaviour) · [Бележки по дизайна и проверка](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Първи стъпки
@@ -172,10 +172,28 @@ Strata изпълнява NemoChonk-Nano-95B-A7B на Mistral AI (Mistral 5 Nano
 - GGUF файловете от общността, които таблицата също изброява, не се предлагат.
 - KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не се прилагат и са скрити.
 
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata изпълнява DeepSeek-V4.1-Flash-1214, който чете и изображения, със собствен двигател (`strata-dsv41`, Strata 0.2.44 и по-нови). llamaMan показва версиите, които `setup.py` на образа изброява (`DSV41_FAMILIES`):
+
+| Версии | Хранилище | Изтегляне |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 223,5 до 258,4 GB с Engram IQ4_NL |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 315,9 до 350,9 GB с Engram MXFP8 |
+
+- **Едно изтегляне на версия** взима петте ѝ части, драфтера DSpark-3 (около 8,5 GB) и четеца на изображения от `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`, както и таблицата Engram във формата, избран до бутона Download: IQ4_NL (един GGUF от около 111 GB, по подразбиране) или MXFP8 (последните два safetensors файла на `deepseek-ai/DeepSeek-V4.1-Flash-1214`, около 203 GB). Setup използва този, който е в папката; един от тях стига за стартиране.
+- Всички версии са в `MODELS_DIR/strata/deepseek41/`, която llamaMan монтира; втора версия запазва файловете, които вече са там, включително Engram. Клиентите ги адресират като `strata/deepseek41-<build>`; Strata ги обслужва като `deepseek-v4.1-flash-<build>`.
+- И двете хранилища се следват на `main`.
+- Контекст до 1M токена. Изображенията работят (`strata_vision`). До 8 заявки наведнъж (`strata_parallel`); setup планира паметта си за тях, така че нов брой стартира setup отново.
+- **Drafting** (`strata_mtp`): auto (двигателят решава) или off.
+- **Thinking** предлага low, medium, high и xhigh; Strata чете xhigh като max на DeepSeek.
+- KV Cache, Low-RAM Mode, Layer Split и Skip Rarely Used Experts не се прилагат и са скрити.
+
 <a id="limits-and-behaviour"></a>
 ## Ограничения и поведение
 
-- **По една заявка наведнъж** (с изключение на [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini) и [Muse-Glimmer](#muse-glimmer-15-30b)). Max Concurrent се налага на 1; следващите заявки чакат в портата на llamaMan (Max Queue Depth, след това 429).
+- **По една заявка наведнъж** (с изключение на [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini), [Muse-Glimmer](#muse-glimmer-15-30b) и [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214)). Max Concurrent се налага на 1; следващите заявки чакат в портата на llamaMan (Max Queue Depth, след това 429).
 - **RAM.** Strata зарежда 32-62 GB в RAM (`--ulimit memlock=-1` винаги се задава). **System Memory Limit** налага включен Low-RAM режим (настройката на 0.2.x вижда лимита на контейнера, но по-старите образи четат само RAM на хоста); UI предупреждава под ~64 GB. От 0.2.17 настройката оставя 17 GB свободни вместо 24 за RAM бюджета на Unsloth UD-Q4_K_XL / UD-IQ4_XS, а llamaMan премества бюджетите, настроени под 0.2.16, към новото правило веднъж при следващото стартиране.
 - **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) е изключено по подразбиране от Strata 0.2.17. Избран ранг (7 е „On“ на Strata) декодира по-бързо, но отговорите леко се различават от пълния модел. Записва се в run config на модела при всяко стартиране, така че промяната не изисква нова настройка. Не се предлага за Qwen3.6-35B-A3B.
 - **Conversation Cache** (`--conversation-cache-mib`) и **Conversations Kept** (`--conversation-cache-slots`). Когато между ходовете на разговор дойде друга заявка, Strata оставя разговора настрана в RAM, за да продължи следващият му ход, вместо целият prompt да се чете отново. Strata сама определя тази RAM (40% от свободната след зареждане, най-много 8 GB), а разговор, който не се побира, се изхвърля: разговор с Qwen4-35B-A3B от 54K токена изисква около 1,1 GB. Празно оставя избора на Strata (4 разговора); Conversation Cache 0 го изключва. И двете се записват в `user_args` на run config при всяко стартиране, така че промяната им не изисква setup. Двигател без тази опция се стартира без нея и логът при стартиране го казва.

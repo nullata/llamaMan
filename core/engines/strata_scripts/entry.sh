@@ -11,7 +11,8 @@ mkdir -p "$INSTALL" /data/Strata-data /data/home /data/state
 if [ -d /opt/strata/seed/third_party/llama.cpp ] && [ ! -e "$INSTALL/third_party/llama.cpp" ]; then
   mkdir -p "$INSTALL/third_party" && ln -s /opt/strata/seed/third_party/llama.cpp "$INSTALL/third_party/llama.cpp"
 fi
-case "$FAMILY" in qwen) prefix="" ;; *) prefix="$FAMILY-" ;; esac
+# TAG: a family whose setup names its run config otherwise (DeepSeek-V4.1-Flash)
+case "$FAMILY" in qwen) prefix="" ;; *) prefix="${TAG:-$FAMILY-}" ;; esac
 tag=$(printf '%s%s' "$prefix" "$MODEL" | tr 'A-Z' 'a-z')
 cfg="$INSTALL/strata-$tag.json"
 export STRATA_CONTROL_INSTALL=1 STRATA_INSTALL_DIR="$INSTALL" PYTHONNOUSERSITE=1 PYTHONPATH="$T"

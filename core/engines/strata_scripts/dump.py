@@ -123,6 +123,33 @@ def hf_source(url):
     if len(parts) < 5 or parts[2] != "resolve":
         return None
     return {"repo": parts[0] + "/" + parts[1], "revision": parts[3], "path": "/".join(parts[4:])}
+def read_engrams(F, b, extras, formats, base, urls):
+    """{format: {"bytes", "files"}} for each Engram format of build b with a
+    source. A file upstream gives no size for (MXFP8's safetensors) has None;
+    the format's total is then the module's ENGRAM_<FORMAT>_GIB."""
+    out, seen = {}, []
+    for fmt in formats:
+        try:
+            names = [n for n in F.files_of(b, **{**extras, "engram": fmt}) if n not in base]
+        except Exception:
+            continue
+        if not names or set(names) in seen:
+            continue
+        seen.append(set(names))
+        files = {}
+        for n in names:
+            src = next((x for x in map(hf_source, urls(n)) if x), None)
+            if not src:
+                files = None
+                break
+            files[n] = {"bytes": F.size_of(n), **src}
+        if not files:
+            continue
+        sizes = [v["bytes"] for v in files.values()]
+        total = sum(sizes) if all(sizes) else round(float(getattr(F, "ENGRAM_" + fmt.upper() + "_GIB", 0) or 0) * 2 ** 30)
+        if total:
+            out[fmt] = {"bytes": total, "files": files}
+    return out
 def read_builds(tab, F, kind):
     # Hy4.1-Flash's hy4_gguf names the parts its own way: first_shard_name, one
     # url_of, no slots (setup takes no --parallel) and no levels of its own.
@@ -134,7 +161,15 @@ def read_builds(tab, F, kind):
         urls = getattr(F, "urls_for", None) or (lambda n: [F.url_of(n)])
     # NemoChonk's files_of leaves its DMTP5 drafter out unless asked: it comes
     # with the build, like the other families' drafters, so drafting can be on.
-    extras = {"dmtp5": True} if "dmtp5" in inspect.signature(F.files_of).parameters else {}
+    params = inspect.signature(F.files_of).parameters
+    extras = {"dmtp5": True} if "dmtp5" in params else {}
+    # DeepSeek-V4.1-Flash's files_of takes its Engram table's format: each one
+    # a source publishes is a choice made at download ("engrams"; BF16 reads
+    # MXFP8's files), and the build's own files are the rest.
+    engram_default = params["engram"].default if "engram" in params else None
+    formats = ("iq4_nl", "q8_0", "mxfp8", "bf16") if "engram" in params else ()
+    if formats:
+        extras["engram"] = None
     # ...and its tokenizer files sit in the repo's tokenizer/ folder, where setup
     # reads them beside the model too (<folder>/tokenizer/).
     tok_dir = getattr(F, "TOKENIZER_DIR", None)
@@ -153,12 +188,18 @@ def read_builds(tab, F, kind):
                             fs = None
                             break
                         fs[name] = {"bytes": size, **src}
+                    engrams = read_engrams(F, b, extras, formats, fs, urls) if fs and formats else {}
+                    if formats and not engrams:
+                        fs = None
                     file = model_file(b) if fs else None
                 except Exception:                   # not one of this module's builds
                     fs = None
                 if fs:
                     models[b] = {"ram_gb": m.get("ram_gb"), "format": m.get("format"), "file": file,
                                  "extended": group != "models", "files": fs}
+                    if engrams:
+                        models[b].update(engrams=engrams, engram_default=engram_default
+                                         if engram_default in engrams else next(iter(engrams)))
                 else:
                     left.append(b)
         out[k] = {"kind": kind, "title": f.get("title"), "name": f.get("name"), "tag": f.get("tag") or F.TAG,

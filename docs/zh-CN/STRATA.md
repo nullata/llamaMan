@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -171,10 +171,28 @@ Strata 用自己的引擎（`strata-nemochonk`，Strata 0.2.44 及以后）运�
 - 表中另列的社区 GGUF 不提供。
 - KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata 用专属引擎（`strata-dsv41`，Strata 0.2.44 及以上）运行 DeepSeek-V4.1-Flash-1214，它也能读图片。llamaMan 列出镜像 `setup.py` 所列的构建（`DSV41_FAMILIES`）：
+
+| 构建 | 仓库 | 下载 |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 使用 IQ4_NL Engram 223.5 到 258.4 GB |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 使用 MXFP8 Engram 315.9 到 350.9 GB |
+
+- **每个构建一次下载**：从 `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` 获取它的五个分片、DSpark-3 草稿模型（约 8.5 GB）和图片读取器，再加上在 Download 按钮旁所选格式的 Engram 表：IQ4_NL（一个约 111 GB 的 GGUF，默认）或 MXFP8（`deepseek-ai/DeepSeek-V4.1-Flash-1214` 的最后两个 safetensors，约 203 GB）。setup 使用文件夹里有的那个；有其中一个即可启动。
+- 所有构建都放在 `MODELS_DIR/strata/deepseek41/`，由 llamaMan 挂载；第二个构建沿用已有的文件，Engram 也一样。客户端用 `strata/deepseek41-<build>` 指定它们；Strata 以 `deepseek-v4.1-flash-<build>` 提供服务。
+- 两个仓库都跟随 `main`。
+- 上下文最多 1M token。支持图片（`strata_vision`）。最多同时 8 个请求（`strata_parallel`）；setup 按此规划内存，所以改了数量会重新设置。
+- **Drafting**（`strata_mtp`）：auto（由引擎决定）或 off。
+- **Thinking** 提供 low、medium、high 和 xhigh；Strata 把 xhigh 当作 DeepSeek 的 max。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
 <a id="limits-and-behaviour"></a>
 ## 限制与运行机制
 
-- **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini) 和 [Muse-Glimmer](#muse-glimmer-15-30b) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。
+- **一次处理一个请求**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini)、[Muse-Glimmer](#muse-glimmer-15-30b) 和 [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) 除外）。Max Concurrent 强制为 1；超出请求在 llamaMan 的 gate 中排队（达到 Max Queue Depth 后返回 429）。
 - **RAM 需求。** Strata 会向 RAM 加载 32-62 GB 数据（始终设置 `--ulimit memlock=-1`）。配置 **System Memory Limit** 会强制开启 Low-RAM 模式（0.2.x 的 setup 能感知容器限制，但更早的镜像只读取宿主机 RAM）；UI 会在内存低于约 64 GB 时发出警告。自 0.2.17 起，setup 为 Unsloth UD-Q4_K_XL / UD-IQ4_XS 的 RAM 预算预留 17 GB 空闲内存，而不是 24 GB；llamaMan 会在下次启动时将 0.2.16 下配置的预算一次性迁移到新规则。
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）自 Strata 0.2.17 起默认关闭。选择一个等级（7 即 Strata 的“On”）可加快解码，但回答会与完整模型略有不同。该值在每次启动时写入模型的 run config，因此修改它无需重新 setup。Qwen3.6-35B-A3B 不提供此选项。
 - **Conversation Cache**（`--conversation-cache-mib`）和 **Conversations Kept**（`--conversation-cache-slots`）。当对话的两轮之间有其他请求到来时，Strata 会把该对话暂存到 RAM 中，让下一轮接着处理，而不必重新读取整个 prompt。这部分 RAM 由 Strata 自行决定（加载后空闲 RAM 的 40%，最多 8 GB），放不下的对话会被丢弃：一个 54K token 的 Qwen4-35B-A3B 对话约需 1.1 GB。留空则沿用 Strata 的选择（4 个对话）；Conversation Cache 设为 0 则关闭。两者都会在每次启动时写入 run config 的 `user_args`，因此修改无需重新 setup。不支持该选项的引擎会在不带它的情况下启动，启动日志会注明。

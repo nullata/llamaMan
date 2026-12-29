@@ -6,7 +6,7 @@
 
 ## Inhalt
 
-- [Erste Schritte](#getting-started) · [Qwen3.6-35B-A3B und Fine-Tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash und Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [Grenzen und Verhalten](#limits-and-behaviour) · [Design-Notizen und Verifikation](#design-notes-and-verification)
+- [Erste Schritte](#getting-started) · [Qwen3.6-35B-A3B und Fine-Tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash und Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [Grenzen und Verhalten](#limits-and-behaviour) · [Design-Notizen und Verifikation](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Erste Schritte
@@ -172,10 +172,28 @@ Strata führt Mistral AIs NemoChonk-Nano-95B-A7B (Mistral 5 Nano) aus, das auch 
 - Die Community-GGUFs, die die Tabelle auch listet, werden nicht angeboten.
 - KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet.
 
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata führt DeepSeek-V4.1-Flash-1214 aus, das auch Bilder liest, mit einer eigenen Engine (`strata-dsv41`, ab Strata 0.2.44). llamaMan listet die Builds, die `setup.py` des Images listet (`DSV41_FAMILIES`):
+
+| Builds | Repo | Download |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | 223,5 bis 258,4 GB mit dem IQ4_NL-Engram |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 315,9 bis 350,9 GB mit dem MXFP8-Engram |
+
+- **Ein Download pro Build** holt seine fünf Teile, den DSpark-3-Drafter (etwa 8,5 GB) und den Bildleser aus `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`, dazu die Engram-Tabelle in dem Format, das neben dem Download-Button gewählt wird: IQ4_NL (ein GGUF von etwa 111 GB, die Vorgabe) oder MXFP8 (die letzten zwei Safetensors von `deepseek-ai/DeepSeek-V4.1-Flash-1214`, etwa 203 GB). Setup nimmt das, was im Ordner liegt; eines davon genügt zum Starten.
+- Alle Builds liegen in `MODELS_DIR/strata/deepseek41/`, das llamaMan einbindet; ein zweiter Build behält die Dateien, die schon da sind, auch das Engram. Clients sprechen sie als `strata/deepseek41-<build>` an; Strata stellt sie als `deepseek-v4.1-flash-<build>` bereit.
+- Beiden Repos wird auf `main` gefolgt.
+- Kontext bis 1M Tokens. Bilder funktionieren (`strata_vision`). Bis zu 8 Anfragen auf einmal (`strata_parallel`); Setup plant seinen Speicher dafür, eine neue Anzahl richtet also neu ein.
+- **Drafting** (`strata_mtp`): auto (die Engine entscheidet) oder off.
+- **Thinking** bietet low, medium, high und xhigh; Strata liest xhigh als DeepSeeks max.
+- KV Cache, Low-RAM Mode, Layer Split und Skip Rarely Used Experts gelten nicht und sind ausgeblendet.
+
 <a id="limits-and-behaviour"></a>
 ## Grenzen und Verhalten
 
-- **Nur ein Request gleichzeitig** (außer bei [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini) und [Muse-Glimmer](#muse-glimmer-15-30b)). Max Concurrent ist auf 1 erzwungen; weitere Requests warten in llamaMans Gate (Max Queue Depth, dann 429).
+- **Nur ein Request gleichzeitig** (außer bei [Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes), [Inkling-2-Mini](#inkling-2-mini), [Muse-Glimmer](#muse-glimmer-15-30b) und [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214)). Max Concurrent ist auf 1 erzwungen; weitere Requests warten in llamaMans Gate (Max Queue Depth, dann 429).
 - **RAM.** Strata lädt 32-62 GB in den RAM (`--ulimit memlock=-1` wird immer gesetzt). Ein **System Memory Limit** erzwingt Low-RAM-Modus (das Setup von 0.2.x sieht das Container-Limit, ältere Images lesen nur den RAM des Hosts); das UI warnt unterhalb von ~64 GB. Ab 0.2.17 lässt das Setup beim RAM-Budget von Unsloth UD-Q4_K_XL / UD-IQ4_XS 17 GB frei statt 24, und llamaMan verschiebt unter 0.2.16 eingerichtete Budgets beim nächsten Start einmalig auf die neue Regel.
 - **Skip Rarely Used Experts** (`STRATA_ROUTE_TAIL_SKIP`) ist ab Strata 0.2.17 standardmäßig aus. Ein gewählter Rang (7 ist Stratas „On“) dekodiert schneller, aber die Antworten weichen leicht vom vollen Modell ab. Der Wert wird bei jedem Start in die Run-Config des Modells geschrieben, eine Änderung braucht also kein neues Setup. Für Qwen3.6-35B-A3B nicht angeboten.
 - **Conversation Cache** (`--conversation-cache-mib`) und **Conversations Kept** (`--conversation-cache-slots`). Kommt zwischen zwei Zügen eines Gesprächs eine andere Anfrage, legt Strata das Gespräch im RAM beiseite, damit der nächste Zug dort weitermacht, statt den ganzen Prompt neu zu lesen. Strata bemisst diesen RAM selbst (40 % dessen, was nach dem Laden frei ist, höchstens 8 GB), und ein Gespräch, das nicht hineinpasst, wird verworfen: Ein Qwen4-35B-A3B-Gespräch mit 54K Tokens braucht etwa 1,1 GB. Leer lässt Strata entscheiden (4 Gespräche); ein Conversation Cache von 0 schaltet ihn ab. Beide werden bei jedem Start in die `user_args` der Run-Config geschrieben, eine Änderung braucht also kein Setup. Eine Engine ohne die Option startet ohne sie, und das Startlog sagt es.

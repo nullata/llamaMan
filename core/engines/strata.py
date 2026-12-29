@@ -248,7 +248,8 @@ def is_companion_file(path: str | None) -> bool:
     return any(os.path.basename(c) == name for fam in FAMILIES.values()
                for c in [*(fam.get("companions") or ()),
                          *(p for m in (fam.get("models") or {}).values()
-                           for p in [*(m.get("prepared") or ()), *(m.get("companions") or ())])])
+                           for p in [*(m.get("prepared") or ()), *(m.get("companions") or ()),
+                                     *(n for names in (m.get("engrams") or {}).values() for n in names)])])
 
 
 def family_options(family: str, size: str | None = None) -> dict:
@@ -277,7 +278,23 @@ def download_files(family: str, size: str | None = None) -> tuple[list[str], dic
 
 
 def missing_companions(folder: str, family: str, size: str | None = None) -> list[str]:
-    return [c for c in companion_files(family, size) if not os.path.isfile(os.path.join(folder, c))]
+    missing = [c for c in companion_files(family, size) if not os.path.isfile(os.path.join(folder, c))]
+    # DeepSeek-V4.1-Flash's Engram: setup takes whichever format is there.
+    engrams = family_sizes(family).get(size, {}).get("engrams") if size and family in FAMILIES else None
+    if engrams and not any(all(os.path.isfile(os.path.join(folder, n)) for n in names)
+                           for names in engrams.values()):
+        default = family_sizes(family)[size]["engram_default"]
+        missing += [n for n in engrams[default] if not os.path.isfile(os.path.join(folder, n))]
+    return missing
+
+
+def served_name(family: str, size: str) -> str:
+    """The name Strata serves a model under: setup's <tag><build> for a family
+    of the common module shape (DeepSeek-V4.1-Flash's tag isn't its key)."""
+    fam = FAMILIES[family]
+    if fam.get("builds"):
+        return f"{fam['tag']}{size.lower()}"
+    return f"{fam['served']}-{size.lower()}"
 
 
 def family_max_context(family: str, size: str | None = None) -> int:
@@ -638,13 +655,15 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
 
 # The families of the common module shape (_DUMP_SCRIPT "builds") llamaman runs:
 # one read by the dump but not named here is left out (logged) until it is.
-BUILDS_KINDS = frozenset({"glimmer", "hy4", "nemochonk"})
+BUILDS_KINDS = frozenset({"glimmer", "hy4", "nemochonk", "dsv41"})
 # What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter; Hy4.1-Flash's
 # DFly2.1 drafter, auto or off (its "on" swaps it for the MTP head); NemoChonk's
 # DMTP5 drafter.
 _BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
                    "hy4": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}},
-                   "nemochonk": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}}}
+                   "nemochonk": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
+                   # DeepSeek-V4.1-Flash's DSpark-3 drafter: setup reads only off.
+                   "dsv41": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}}}
 
 
 def _in_folder(name: str) -> bool:
@@ -670,23 +689,41 @@ def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
         for b, m in f["models"].items():
             files = {str(n): (int(v["bytes"]), str(v["repo"]), str(v["revision"]), str(v["path"]))
                      for n, v in m["files"].items()}
+            # DeepSeek-V4.1-Flash's Engram table, in the format picked at download.
+            engrams = {str(fmt): (int(e["bytes"]), {str(n): (str(v["repo"]), str(v["revision"]), str(v["path"]))
+                                                     for n, v in e["files"].items()})
+                       for fmt, e in (m.get("engrams") or {}).items()}
+            held_by = {**{n: v[3] for n, v in files.items()},
+                       **{n: v[2] for _, names in engrams.values() for n, v in names.items()}}
             model_file = str(m["file"])
             # The model file at its repo's root, maybe under another name there
             # (NemoChonk's CHiPS packs); any other file where the repo keeps it
             # (NemoChonk's tokenizer/ folder), which is where setup reads it.
             held = files[model_file][3] if model_file in files else ""
             if not held or "/" in model_file or "/" in held or not _in_folder(held) \
-                    or any(not _in_folder(n) or ("/" in n and n != v[3])
-                           for n, v in files.items() if n != model_file):
+                    or any(not _in_folder(n) or ("/" in n and n != path)
+                           for n, path in held_by.items() if n != model_file) \
+                    or (engrams and str(m.get("engram_default")) not in engrams):
                 logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
                 continue
+            own_bytes = sum(v[0] for v in files.values())
             models[str(b)] = {
-                "download_gb": round(sum(v[0] for v in files.values()) / 1e9, 1),
+                "download_gb": round(own_bytes / 1e9, 1),
                 "ram_gb": int(m["ram_gb"]), "file": model_file, "repo": files[model_file][1],
                 "companions": [n for n in files if n != model_file],
-                "sources": {n: list(v[1:]) for n, v in files.items()},
+                "sources": {**{n: list(v[1:]) for n, v in files.items()},
+                            **{n: list(v) for _, names in engrams.values() for n, v in names.items()}},
                 "max_context": ctx,
             }
+            if engrams:
+                default = str(m["engram_default"])
+                models[str(b)].update({
+                    "engrams": {fmt: list(names) for fmt, (_, names) in engrams.items()},
+                    "engram_default": default,
+                    # The whole download with each format's table.
+                    "engram_gb": {fmt: round((own_bytes + n) / 1e9, 1) for fmt, (n, _) in engrams.items()},
+                })
+                models[str(b)]["download_gb"] = models[str(b)]["engram_gb"][default]
         for m in models.values():
             for repo, rev, _ in m["sources"].values():
                 revisions.setdefault(repo, rev)
@@ -1038,8 +1075,10 @@ def model_id_for(family: str, size: str) -> str:
 
 
 def setup_tag(family: str, size: str) -> str:
-    """docker-entrypoint.sh's tag: qwen has an empty family prefix."""
-    prefix = "" if family == "qwen" else f"{family}-"
+    """docker-entrypoint.sh's tag: qwen has an empty family prefix; a family
+    of the common module shape has setup's own (ENTRY_SCRIPT's TAG)."""
+    fam = FAMILIES.get(family, {})
+    prefix = "" if family == "qwen" else (fam.get("tag") or f"{family}-") if fam.get("builds") else f"{family}-"
     return f"{prefix}{size.lower()}"
 
 
@@ -1067,7 +1106,7 @@ def catalogue() -> list[dict]:
                 "family": family,
                 "size": size,
                 "title": f"{fam['title']} {size}",
-                "served_name": f"{fam['served']}-{size.lower()}",
+                "served_name": served_name(family, size),
                 "tag": setup_tag(family, size),
                 "download_gb": meta["download_gb"],
                 "ram_gb": meta["ram_gb"],
@@ -1372,6 +1411,10 @@ class StrataEngine(Engine):
                 "kv_choices": kv_choices(m["family"], m["size"]),
                 # The Thinking levels of a family with its own (None: the usual).
                 "thinking_levels": self.thinking_levels(m["path"]),
+                # DeepSeek-V4.1-Flash's Engram formats, picked at download.
+                **({"engrams": [{"id": fmt, "download_gb": gb}
+                                for fmt, gb in family_sizes(m["family"])[m["size"]]["engram_gb"].items()]}
+                   if family_sizes(m["family"])[m["size"]].get("engrams") else {}),
             })
         return out
 
@@ -1384,13 +1427,22 @@ class StrataEngine(Engine):
         parsed = parse_model_path(name)
         return model_path_for(*parsed) if parsed else None
 
-    def download_plan(self, model_path: str) -> dict | None:
+    def engram_formats(self, model_path: str) -> list[str]:
+        """The Engram formats a model's download offers (DeepSeek-V4.1-Flash)."""
+        parsed = parse_model_path(model_path)
+        return list(family_sizes(parsed[0])[parsed[1]].get("engrams") or ()) if parsed else []
+
+    def download_plan(self, model_path: str, engram: str | None = None) -> dict | None:
         parsed = parse_model_path(model_path)
         if not parsed:
             return None
         family, size = parsed
         if family_sizes(family)[size].get("legacy"):
             return None                     # setup still runs it; it is no longer offered
+        engrams = family_sizes(family)[size].get("engrams") or {}
+        if engram and engram not in engrams:
+            return None
+        engram = engram or family_sizes(family)[size].get("engram_default")
         repo = model_attr(family, size, "repo")
         revision = HF_REVISIONS[repo]
         extra, sources = download_files(family, size)[0], []
@@ -1401,9 +1453,10 @@ class StrataEngine(Engine):
             # drafter and the picture reader from ISTA-DASLab's).
             model_file = model_attr(family, size, "file")
             revision, held = own[model_file][1], own[model_file][2]
-            extra = [n for n in extra if own[n] == [repo, revision, n]]
+            wanted = [*companion_files(family, size), *engrams.get(engram, ())]
+            extra = [n for n in wanted if own[n] == [repo, revision, n]]
             sources = [{"name": n, "repo": own[n][0], "revision": own[n][1], "path": own[n][2]}
-                       for n in companion_files(family, size) if n not in extra]
+                       for n in wanted if n not in extra]
             # Saved under its own name when its repo holds it under another
             # (NemoChonk's CHiPS packs carry the official pack's name there).
             held = "" if held == model_file else held
@@ -1421,7 +1474,8 @@ class StrataEngine(Engine):
             # Files the repo holds in parts (Ling-3.2-Air's model): joined.
             "joins": download_files(family, size)[1],
             "model_id": model_id_for(family, size),
-            "download_gb": family_sizes(family)[size]["download_gb"],
+            "download_gb": (family_sizes(family)[size]["engram_gb"][engram] if engrams
+                            else family_sizes(family)[size]["download_gb"]),
         }
 
     def launch_blocker(self, model_path: str) -> str | None:
@@ -1492,8 +1546,7 @@ class StrataEngine(Engine):
         parsed = parse_model_path(model_path)
         if not parsed:
             return None
-        family, size = parsed
-        return f"{FAMILIES[family]['served']}-{size.lower()}"
+        return served_name(*parsed)
 
     # ----------------------------------------------------------------- image
     def default_image(self) -> str:
@@ -1725,6 +1778,11 @@ class StrataEngine(Engine):
         # ...and setup plans the memory for them (Muse-Glimmer's --parallel).
         if plans_slots(s["family"]) and not is_inkling(s["family"]):
             env["PARALLEL_SETUP"] = "1"
+        # Setup names the run config <tag><build>; the entry script's default
+        # tag is <family>- (DeepSeek-V4.1-Flash's is deepseek-v4.1-flash-).
+        fam = FAMILIES[s["family"]]
+        if fam.get("builds") and fam.get("tag") and fam["tag"] != f"{s['family']}-":
+            env["TAG"] = fam["tag"]
         env.update(self._option_env(s["family"], s["model"], config))
         # Where each later card's layers start; only means something across
         # several cards. The entrypoint passes it at every start, so it is not

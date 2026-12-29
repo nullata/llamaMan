@@ -6,7 +6,7 @@
 
 ## 目次
 
-- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
+- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
 
 ## クイックスタート
 
@@ -171,10 +171,28 @@ Strata は Mistral AI の NemoChonk-Nano-95B-A7B（Mistral 5 Nano、画像も読
 - テーブルが併せて挙げるコミュニティの GGUF は提供しません。
 - KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
 
+<a id="deepseek-v41-flash-1214"></a>
+## DeepSeek-V4.1-Flash-1214
+
+Strata は DeepSeek-V4.1-Flash-1214（画像も読めるモデル）を専用エンジン（`strata-dsv41`、Strata 0.2.44 以降）で実行します。llamaMan はイメージの `setup.py` が挙げるビルド（`DSV41_FAMILIES`）を一覧にします。
+
+| ビルド | リポジトリ | ダウンロード |
+|---|---|---|
+| `GSQ-RCO-IQ1_S`, `GSQ-RCO-IQ1_M`, `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` | IQ4_NL の Engram で 223.5〜258.4 GB |
+| | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | MXFP8 の Engram で 315.9〜350.9 GB |
+
+- **ビルドごとに 1 回のダウンロード**で、5 つの分割ファイル、DSpark-3 ドラフター（約 8.5 GB）、画像リーダーを `ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF` から取得し、Download ボタンの横で選んだ形式の Engram テーブルも取得します。IQ4_NL（約 111 GB の GGUF 1 つ、既定）か MXFP8（`deepseek-ai/DeepSeek-V4.1-Flash-1214` の最後の 2 つの safetensors、約 203 GB）です。setup はフォルダーにある方を使い、どちらか 1 つあれば起動できます。
+- すべてのビルドは `MODELS_DIR/strata/deepseek41/` に置かれ、llamaMan はこのフォルダーをマウントします。2 つ目のビルドは、Engram を含め、すでにあるファイルをそのまま使います。クライアントは `strata/deepseek41-<build>` で指定し、Strata は `deepseek-v4.1-flash-<build>` として提供します。
+- 両方のリポジトリとも `main` を追います。
+- コンテキストは最大 1M トークン。画像も使えます（`strata_vision`）。同時に最大 8 リクエスト（`strata_parallel`）。setup はその数に合わせてメモリを計画するため、数を変えるとセットアップし直します。
+- **Drafting**（`strata_mtp`）: auto（エンジンが判断）または off。
+- **Thinking** には low、medium、high、xhigh が並びます。Strata は xhigh を DeepSeek の max として読みます。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
+
 <a id="limits-and-behaviour"></a>
 ## 制限と動作
 
-- **一度に1リクエストのみ**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini) と [Muse-Glimmer](#muse-glimmer-15-30b) を除く）。Max Concurrent は強制的に 1 になります。以降のリクエストは llamaMan のゲートでキューイングされます（Max Queue Depth に達すると 429）。
+- **一度に1リクエストのみ**（[Qwen3.6-35B-A3B](#qwen36-35b-a3b-and-fine-tunes)、[Inkling-2-Mini](#inkling-2-mini)、[Muse-Glimmer](#muse-glimmer-15-30b) と [DeepSeek-V4.1-Flash-1214](#deepseek-v41-flash-1214) を除く）。Max Concurrent は強制的に 1 になります。以降のリクエストは llamaMan のゲートでキューイングされます（Max Queue Depth に達すると 429）。
 - **RAM。** Strata は 32〜62 GB を RAM にロードします（`--ulimit memlock=-1` は常に設定されます）。**System Memory Limit** を設定すると Low-RAM モードが強制的にオンになります。0.2.x のセットアップはコンテナの制限を認識しますが、それより古いイメージはホストの RAM しか読み取らないためです。UI は約 64 GB 未満で警告を表示します。0.2.17 以降、セットアップは Unsloth UD-Q4_K_XL / UD-IQ4_XS の RAM バジェットで空けておく RAM を 24 GB から 17 GB に減らしました。llamaMan は 0.2.16 でセットアップされたバジェットを、次回起動時に一度だけ新しいルールに移行します。
 - **Skip Rarely Used Experts**（`STRATA_ROUTE_TAIL_SKIP`）は Strata 0.2.17 からデフォルトでオフです。ランクを選ぶ（7 が Strata の「On」）とデコードが速くなりますが、回答はフルモデルとわずかに異なります。起動のたびにモデルの run config に書き込まれるため、変更してもセットアップのやり直しは不要です。Qwen3.6-35B-A3B では提供されません。
 - **Conversation Cache**（`--conversation-cache-mib`）と **Conversations Kept**（`--conversation-cache-slots`）。会話のターンの合間に別のリクエストが来ると、Strata はその会話を RAM に退避し、次のターンでプロンプト全体を読み直さずに続きから処理できるようにします。この RAM の量は Strata が自分で決め（読み込み後の空き RAM の 40%、最大 8 GB）、収まらない会話は破棄されます。54K トークンの Qwen4-35B-A3B の会話には約 1.1 GB が必要です。空にすると Strata の選択（4 会話）のままになり、Conversation Cache を 0 にするとオフになります。どちらも起動のたびに run config の `user_args` に書き込まれるため、変更にセットアップは不要です。このオプションを持たないエンジンはオプションなしで起動し、起動ログにその旨が出ます。

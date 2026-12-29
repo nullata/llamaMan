@@ -2639,6 +2639,16 @@ body.login-page {
 .engine-model-action {
   flex-shrink: 0;
 }
+.strata-model-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.strata-engram {
+  width: auto;
+  font-size: 12px;
+  padding: 3px 6px;
+}
 .strata-download-row {
   display: flex;
   align-items: center;
