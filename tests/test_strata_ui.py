@@ -158,6 +158,19 @@ class LaunchFormMarkupTests(unittest.TestCase):
         self.assertNotIn("f-strata-effort", self.html)
         self.assertEqual(self.html.count('<select id="f-thinking-override">'), 1)
 
+    def test_the_drafting_and_slots_tips_name_muse_glimmer(self):
+        # #229: Muse-Glimmer drafts with DFlash-2 through setup's --mtp, and
+        # serves up to 64 requests at once.
+        for field in ("f-strata-mtp", "f-strata-parallel"):
+            m = re.search(r'<label for="' + field + r'">[^<]*</label>\s*<span class="info-tip[^"]*"[^>]*'
+                          r'data-tip="([^"]*)"', self.html)
+            self.assertIn("Muse-Glimmer", m.group(1), field)
+        self.assertIn('<label for="f-strata-mtp">Drafting</label>', self.html)
+
+    def test_each_model_offers_its_own_context_choices(self):
+        js = open(os.path.join(REPO_ROOT, "static", "js", "strata_ui.js"), encoding="utf-8").read()
+        self.assertIn("(m.context_choices || info.context_choices || [])", js)
+
     def test_strata_warnings_under_their_fields(self):
         self.assertNotIn('id="strata-warnings"', self.html)
         for field, ul in (("f-memory-limit", "strata-memory-warning"), ("f-idle-timeout", "strata-idle-warning")):
