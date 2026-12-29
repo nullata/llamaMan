@@ -52,6 +52,33 @@ TRANSCRIPT = json.loads(RECORDED["json"]["body"])["text"]
 REAL_ENSURE = llamaman._ensure_model_running
 
 
+BIG_AUDIO = AUDIO + bytes(600 * 1024)  # over Werkzeug's 500 KB in-memory limit
+
+
+class _NoTempFiles:
+    """Records each temp file Werkzeug's form parser makes on this thread
+    (it writes a file part over 500 KB to one, on disk). The fake
+    whisper-server parses in its own thread and isn't counted."""
+
+    def __enter__(self):
+        import tempfile as tf
+        import werkzeug.formparser as fp
+        me, self.made = threading.get_ident(), []
+
+        def spy(real):
+            def make(*a, **kw):
+                if threading.get_ident() == me:
+                    self.made.append(real.__name__)
+                return real(*a, **kw)
+            return make
+        self.patch = patch.object(fp, "SpooledTemporaryFile", spy(tf.SpooledTemporaryFile))
+        self.patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+
+
 def _multipart(fields: dict, audio: bytes | None = AUDIO, filename="jfk.wav"):
     parts = list(fields.items())
     if audio is not None:
@@ -271,6 +298,17 @@ class TranscriptionTests(_Audio):
         self.ready.assert_called_once()
 
 
+class OffDiskTests(_Audio):
+    """A recording never goes to disk on its way through llamaMan (#227)."""
+
+    def test_an_upload_is_read_in_memory(self):
+        with _NoTempFiles() as spy:
+            r = self.post(audio=BIG_AUDIO)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(self.upstream()["file"], ("jfk.wav", BIG_AUDIO))
+        self.assertEqual(spy.made, [])
+
+
 class TranslationTests(_Audio):
 
     def test_a_translation_asks_whisper_to_translate(self):
@@ -475,6 +513,17 @@ class ClusterTests(_ClusterCase):
                 r = self.client().post("/v1/audio/transcriptions", data=body, content_type=ctype)
                 self.assertEqual(r.get_json(), {"text": "from b"}, r.get_data(as_text=True))
                 self.assertEqual([s["node"] for s in self.sent], ["b"])
+
+    def test_an_upload_for_another_node_is_read_in_memory(self):
+        # Rebuilt there when its node tag comes off, from the parsed form.
+        for name in ("ggml-base", "ggml-base@b"):
+            with self.subTest(name=name), _NoTempFiles() as spy:
+                self.sent.clear()
+                body, ctype = _multipart({"model": name}, BIG_AUDIO)
+                self.client().post("/v1/audio/transcriptions", data=body, content_type=ctype)
+                (sent,) = self.sent
+                self.assertIn(BIG_AUDIO, sent["data"])
+                self.assertEqual(spy.made, [])
 
     def test_a_node_tag_is_taken_off_and_the_file_kept(self):
         body, ctype = _multipart({"model": "ggml-base@b"})

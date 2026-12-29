@@ -265,6 +265,14 @@ class ContainerSpecTests(unittest.TestCase):
                 self.assertIsNone(err)
                 self.assertEqual(inst["config"]["image"], image)
 
+    def test_its_temp_folder_is_in_memory(self):
+        # whisper-server writes each upload and ffmpeg's WAV there, and keeps
+        # one ffmpeg can't read: recordings stay off the disk (#227).
+        for vendor in ("cuda", "rocm", None):
+            with self.subTest(vendor=vendor):
+                kw = _spec(vendor=vendor)
+                self.assertIn(_flag(kw["command"], "--tmp-dir"), kw.get("tmpfs") or {})
+
     def test_threads_default_to_half_the_nodes_cores(self):
         self.assertEqual(_flag(_spec(cores=32)["command"], "-t"), "16")
         self.assertEqual(_flag(_spec(cores=1)["command"], "-t"), "1")
