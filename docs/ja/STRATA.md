@@ -6,7 +6,7 @@
 
 ## 目次
 
-- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
+- [クイックスタート](#クイックスタート) · [Qwen3.6-35B-A3B とファインチューン](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash と Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [制限と動作](#制限と動作) · [設計上の留意点と検証](#設計上の留意点と検証)
 
 ## クイックスタート
 
@@ -149,6 +149,26 @@ Strata は Meta の Muse-Glimmer 1.5 30B（画像も読める dense モデル）
 - **Requests at Once**（`strata_parallel`）: 1〜64。setup がその数に合わせてメモリを計画するため、数を変えると setup をやり直します。
 - **Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
 - **Thinking** には Glimmer のレベル low、medium、high、xhigh（Strata の既定）が並びます。off はなく、Strata は low として扱います。
+- KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata は Mistral AI の NemoChonk-Nano-95B-A7B（Mistral 5 Nano、画像も読めるモデル）を専用エンジン（`strata-nemochonk`、Strata 0.2.44 以降）で実行します。llamaMan はイメージの `setup.py` が挙げるビルド（`NEMOCHONK_FAMILIES`）を一覧にします。
+
+| ビルド | リポジトリ | ダウンロード |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31.0〜42.8 GB |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53.6 GB、41.0 GB |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53.6 GB、41.0 GB |
+
+- **ビルドごとに 1 回のダウンロード**で、モデルファイルをそのリポジトリから、画像リーダー（約 1.7 GB）、DMTP5 ドラフター（約 1.1 GB）、トークナイザーのファイルを `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` から取得します。トークナイザーのファイルはリポジトリと同じく、フォルダー内の `tokenizer/` に置かれます。CHiPS ビルドのリポジトリはそのファイルを公式ビルドの名前で持っていますが、llamaMan は自身の名前で保存するため、公式ビルドを置き換えることはありません。
+- すべてのビルドは `MODELS_DIR/strata/nemochonk/` に置かれ、llamaMan はこのフォルダーをマウントします。2 つ目のビルドは、すでにあるファイルをそのまま使います。クライアントは `strata/nemochonk-<build>` で指定します。
+- 公式リポジトリは `main` を追い、GSQ-RCO と CHiPS のリポジトリは Strata が固定するコミットのものです。
+- コンテキストは最大 1M トークン。画像も使えます（`strata_vision`）。一度に 1 リクエストです。
+- **Drafting**（`strata_mtp`）: auto（エンジンが判断）、on、off。
+- **Thinking** には low、high、xhigh が並びます。Strata は xhigh を NemoChonk の max として読みます。
+- テーブルが併せて挙げるコミュニティの GGUF は提供しません。
 - KV Cache、Low-RAM Mode、Layer Split、Skip Rarely Used Experts は対象外で、非表示です。
 
 <a id="limits-and-behaviour"></a>

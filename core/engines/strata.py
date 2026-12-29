@@ -638,11 +638,19 @@ def _files_family(key: str, f: dict, revisions: dict) -> dict | None:
 
 # The families of the common module shape (_DUMP_SCRIPT "builds") llamaman runs:
 # one read by the dump but not named here is left out (logged) until it is.
-BUILDS_KINDS = frozenset({"glimmer", "hy4"})
+BUILDS_KINDS = frozenset({"glimmer", "hy4", "nemochonk"})
 # What each takes for setup's --mtp: Muse-Glimmer's DFlash-2 drafter; Hy4.1-Flash's
-# DFly2.1 drafter, auto or off (its "on" swaps it for the MTP head).
+# DFly2.1 drafter, auto or off (its "on" swaps it for the MTP head); NemoChonk's
+# DMTP5 drafter.
 _BUILDS_OPTIONS = {"glimmer": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}},
-                   "hy4": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}}}
+                   "hy4": {"strata_mtp": {"values": ["auto", "off"], "default": "auto"}},
+                   "nemochonk": {"strata_mtp": {"values": ["auto", "on", "off"], "default": "auto"}}}
+
+
+def _in_folder(name: str) -> bool:
+    """A file name that stays inside the family's folder: a/b.json, never
+    /b.json, ../b.json or a\\b.json."""
+    return "\\" not in name and all(p not in ("", ".", "..") for p in name.split("/"))
 
 
 def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
@@ -663,8 +671,13 @@ def _builds_family(key: str, f: dict, revisions: dict) -> dict | None:
             files = {str(n): (int(v["bytes"]), str(v["repo"]), str(v["revision"]), str(v["path"]))
                      for n, v in m["files"].items()}
             model_file = str(m["file"])
-            if model_file not in files or files[model_file][3] != model_file \
-                    or any("/" in n for n in files):
+            # The model file at its repo's root, maybe under another name there
+            # (NemoChonk's CHiPS packs); any other file where the repo keeps it
+            # (NemoChonk's tokenizer/ folder), which is where setup reads it.
+            held = files[model_file][3] if model_file in files else ""
+            if not held or "/" in model_file or "/" in held or not _in_folder(held) \
+                    or any(not _in_folder(n) or ("/" in n and n != v[3])
+                           for n, v in files.items() if n != model_file):
                 logger.warning("strata: leaving out %s's %s build: unexpected entry", key, b)
                 continue
             models[str(b)] = {
@@ -1275,7 +1288,12 @@ class StrataEngine(Engine):
         parsed = parse_model_path(model_path)
         if not parsed:
             return None
-        return tuple(e for e in FAMILIES[parsed[0]].get("efforts") or () if e in KNOWN_LEVELS) or None
+        efforts = list(FAMILIES[parsed[0]].get("efforts") or ())
+        # NemoChonk's (and DeepSeek-V4.1-Flash's) top level is max; Strata's
+        # server reads xhigh, llamaMan's top level, as max for them.
+        if "max" in efforts and "xhigh" not in efforts:
+            efforts[efforts.index("max")] = "xhigh"
+        return tuple(e for e in efforts if e in KNOWN_LEVELS) or None
 
     def max_concurrency_for(self, config: dict, model_path: str | None = None) -> int:
         # One request at a time, except an own-path family with strata_parallel
@@ -1377,13 +1395,18 @@ class StrataEngine(Engine):
         revision = HF_REVISIONS[repo]
         extra, sources = download_files(family, size)[0], []
         own = family_sizes(family)[size].get("sources")
+        held = ""
         if own:
             # Each file from its own repo (Muse-Glimmer's Unsloth builds read the
             # drafter and the picture reader from ISTA-DASLab's).
-            revision = own[model_attr(family, size, "file")][1]
+            model_file = model_attr(family, size, "file")
+            revision, held = own[model_file][1], own[model_file][2]
             extra = [n for n in extra if own[n] == [repo, revision, n]]
             sources = [{"name": n, "repo": own[n][0], "revision": own[n][1], "path": own[n][2]}
                        for n in companion_files(family, size) if n not in extra]
+            # Saved under its own name when its repo holds it under another
+            # (NemoChonk's CHiPS packs carry the official pack's name there).
+            held = "" if held == model_file else held
         return {
             "repo_id": repo,
             # Shard 1: the downloader expands a split GGUF to all its shards.
@@ -1394,6 +1417,7 @@ class StrataEngine(Engine):
             # Hy4-Flash's Engram): one download.
             "extra_files": extra,
             "extra_sources": sources,
+            "filename_path": held,
             # Files the repo holds in parts (Ling-3.2-Air's model): joined.
             "joins": download_files(family, size)[1],
             "model_id": model_id_for(family, size),

@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
+- [快速入门](#快速入门) · [Qwen3.6-35B-A3B 与微调模型](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash 和 Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [限制与运行机制](#限制与运行机制) · [设计说明与验证](#设计说明与验证)
 
 ## 快速入门
 
@@ -149,6 +149,26 @@ Strata 用自己的引擎（`strata-glimmer`，Strata 0.2.44 及以后）运行 
 - **Requests at Once**（`strata_parallel`）：1 到 64。setup 会为它们规划内存，所以改了数量会重新运行 setup。
 - **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
 - **Thinking** 提供 Glimmer 的级别：low、medium、high 和 xhigh（Strata 的默认）。没有 off：Strata 把它当作 low。
+- KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata 用自己的引擎（`strata-nemochonk`，Strata 0.2.44 及以后）运行 Mistral AI 的 NemoChonk-Nano-95B-A7B（Mistral 5 Nano），它也能读图片。llamaMan 列出镜像的 `setup.py` 列出的构建（`NEMOCHONK_FAMILIES`）：
+
+| 构建 | 仓库 | 下载 |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31.0 到 42.8 GB |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53.6 GB、41.0 GB |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53.6 GB、41.0 GB |
+
+- **每个构建一次下载**，从模型文件自己的仓库取回模型文件，再从 `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` 取回图片读取器（约 1.7 GB）、DMTP5 草稿模型（约 1.1 GB）和分词器文件；分词器文件和仓库里一样放在文件夹的 `tokenizer/` 中。CHiPS 构建的仓库用官方构建的名字存放它的文件；llamaMan 用它自己的名字保存，所以它不会替换官方构建。
+- 所有构建都放在 `MODELS_DIR/strata/nemochonk/`，由 llamaMan 挂载；第二个构建沿用已在那里的文件。客户端用 `strata/nemochonk-<build>` 访问。
+- 官方仓库跟随 `main`；GSQ-RCO 和 CHiPS 仓库取自 Strata 固定的提交。
+- 上下文最多 1M token。图片可用（`strata_vision`）。一次一个请求。
+- **Drafting**（`strata_mtp`）：auto（由引擎决定）、on 或 off。
+- **Thinking** 提供 low、high 和 xhigh；Strata 把 xhigh 读作 NemoChonk 的 max。
+- 表中另列的社区 GGUF 不提供。
 - KV Cache、Low-RAM Mode、Layer Split 和 Skip Rarely Used Experts 不适用，已隐藏。
 
 <a id="limits-and-behaviour"></a>

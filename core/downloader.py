@@ -13,6 +13,9 @@ MULTIPART_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 repo_id = os.environ.get("HF_REPO_ID", "")
 local_dir = os.environ.get("HF_LOCAL_DIR", "")
 filename = os.environ.get("HF_FILENAME", "").strip()
+# The model file's path in the repo when it is held under another name there
+# (#229: NemoChonk's CHiPS packs): fetched from it, saved as `filename`.
+filename_path = os.environ.get("HF_FILENAME_PATH", "").strip().lstrip("/")
 # More repo paths fetched by the same download (an engine's files beside the model).
 extra_files = [f.strip().lstrip("/") for f in os.environ.get("HF_EXTRA_FILES", "").splitlines() if f.strip()]
 # The repo files a whole-repo download fetches, when its engine picked them
@@ -461,7 +464,13 @@ def main():
         if not all_files:
             raise RuntimeError(f"No files found in {repo_id}")
 
-        if filename in joins:                       # the model itself is held in parts
+        if filename_path:                           # held under another name
+            held = next((f for f in all_files if f["name"] == filename_path), None)
+            if held is None:
+                raise RuntimeError(f"{repo_id} has no {filename_path}")
+            targets = [{**held, "name": filename,
+                        "_src": {"name": filename, "repo": repo_id, "revision": revision, "path": filename_path}}]
+        elif filename in joins:                     # the model itself is held in parts
             by_path0 = {f["name"]: f for f in all_files}
             missing = [p for p in joins[filename] if p not in by_path0]
             if missing:
@@ -508,7 +517,7 @@ def main():
 
         single = bool(filename) and len(targets) == 1 and targets[0]["name"] == filename.strip().lstrip("/")
         if single:
-            download_file(targets[0]["name"], part_idx=0)
+            download_file(targets[0]["name"], part_idx=0, src=targets[0].get("_src"))
         else:
             print(f"Resolved to {len(targets)} file(s)" if filename else f"Found {len(targets)} files", flush=True)
             print("", flush=True)

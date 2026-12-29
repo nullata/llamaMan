@@ -6,7 +6,7 @@
 
 ## Sommaire
 
-- [Premiers pas](#getting-started) · [Qwen3.6-35B-A3B et fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash et Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [Limites et comportement](#limits-and-behaviour) · [Notes de conception et vérification](#design-notes-and-verification)
+- [Premiers pas](#getting-started) · [Qwen3.6-35B-A3B et fine-tunes](#qwen36-35b-a3b-and-fine-tunes) · [Inkling-2-Mini](#inkling-2-mini) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [Hy4-Flash et Ling-3.2-Air](#hy4-flash-and-ling-32-air) · [Muse-Glimmer 1.5 30B](#muse-glimmer-15-30b) · [NemoChonk-Nano-95B-A7B](#nemochonk-nano-95b-a7b) · [Limites et comportement](#limits-and-behaviour) · [Notes de conception et vérification](#design-notes-and-verification)
 
 <a id="getting-started"></a>
 ## Premiers pas
@@ -150,6 +150,26 @@ Strata exécute Muse-Glimmer 1.5 30B de Meta, un modèle dense qui lit aussi les
 - **Requests at Once** (`strata_parallel`) : de 1 à 64. Setup prévoit la mémoire pour elles, donc un nouveau nombre relance setup.
 - **Drafting** (`strata_mtp`) : auto (le moteur décide), on ou off.
 - **Thinking** propose les niveaux de Glimmer : low, medium, high et xhigh (le défaut de Strata). Il n'y a pas d'off : Strata le prend comme low.
+- KV Cache, Low-RAM Mode, Layer Split et Skip Rarely Used Experts ne s'appliquent pas et sont masqués.
+
+<a id="nemochonk-nano-95b-a7b"></a>
+## NemoChonk-Nano-95B-A7B
+
+Strata exécute NemoChonk-Nano-95B-A7B de Mistral AI (Mistral 5 Nano), qui lit aussi les images, sur un moteur à lui (`strata-nemochonk`, Strata 0.2.44 et suivants). llamaMan liste les builds que liste le `setup.py` de l'image (`NEMOCHONK_FAMILIES`) :
+
+| Builds | Dépôt | Téléchargement |
+|---|---|---|
+| `GSQ-RCO-IQ3_S` ... `GSQ-RCO-IQ2_XXS` | `ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF` | 31,0 à 42,8 Go |
+| `Ultra`, `Compact` | `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` | 53,6 Go, 41,0 Go |
+| `CHiPS-Ultra`, `CHiPS-Compact` | `Kujirachan/NemoChonk-Nano-95B-A7B-Preview-CHiPS-Abliterated-Strata` | 53,6 Go, 41,0 Go |
+
+- **Un téléchargement par build** récupère le fichier du modèle depuis son dépôt et, depuis `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata`, le lecteur d'images (environ 1,7 Go), le drafter DMTP5 (environ 1,1 Go) et les fichiers du tokenizer, rangés dans `tokenizer/` dans le dossier, comme dans le dépôt. Le dépôt d'un build CHiPS garde son fichier sous le nom du build officiel ; llamaMan l'enregistre sous son propre nom, il ne remplace donc jamais le build officiel.
+- Tous les builds sont dans `MODELS_DIR/strata/nemochonk/`, que llamaMan monte ; un deuxième build garde les fichiers déjà présents. Les clients les appellent `strata/nemochonk-<build>`.
+- Le dépôt officiel est suivi sur `main` ; les dépôts GSQ-RCO et CHiPS sont aux commits que Strata fixe.
+- Contexte jusqu'à 1M tokens. Les images fonctionnent (`strata_vision`). Une requête à la fois.
+- **Drafting** (`strata_mtp`) : auto (le moteur décide), on ou off.
+- **Thinking** propose low, high et xhigh ; Strata lit xhigh comme le max de NemoChonk.
+- Les GGUF de la communauté que la table liste aussi ne sont pas proposés.
 - KV Cache, Low-RAM Mode, Layer Split et Skip Rarely Used Experts ne s'appliquent pas et sont masqués.
 
 <a id="limits-and-behaviour"></a>

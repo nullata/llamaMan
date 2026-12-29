@@ -69,7 +69,7 @@ if getattr(s, "QWEN4_FAMILIES", None):
         except Exception:
             pass
 files, bad = {}, []
-import importlib
+import importlib, inspect
 def read_files(tname, tab, F):
     try:
         src = next((x for x in F.sources() if x.get("base")), None)
@@ -127,7 +127,18 @@ def read_builds(tab, F, kind):
     # Hy4.1-Flash's hy4_gguf names the parts its own way: first_shard_name, one
     # url_of, no slots (setup takes no --parallel) and no levels of its own.
     model_file = getattr(F, "build_file", None) or F.first_shard_name
-    urls = getattr(F, "urls_for", None) or (lambda n: [F.url_of(n)])
+    if hasattr(F, "sources_for_file"):              # NemoChonk: the source depends on the file
+        def urls(n):
+            return [u for src in F.sources_for_file(n) for u in F.urls_for(n, src)]
+    else:
+        urls = getattr(F, "urls_for", None) or (lambda n: [F.url_of(n)])
+    # NemoChonk's files_of leaves its DMTP5 drafter out unless asked: it comes
+    # with the build, like the other families' drafters, so drafting can be on.
+    extras = {"dmtp5": True} if "dmtp5" in inspect.signature(F.files_of).parameters else {}
+    # ...and its tokenizer files sit in the repo's tokenizer/ folder, where setup
+    # reads them beside the model too (<folder>/tokenizer/).
+    tok_dir = getattr(F, "TOKENIZER_DIR", None)
+    tokenizer = [(n, tok_dir + "/" + n) for n in getattr(F, "TOKENIZER_NEEDED", ())] if tok_dir else []
     out = {}
     for k, f in tab.items():
         models, left = {}, []
@@ -135,13 +146,13 @@ def read_builds(tab, F, kind):
             for b, m in (f.get(group) or {}).items():
                 try:
                     fs = {}
-                    for n in F.files_of(b):
+                    for n, name, size in [*((n, n, F.size_of(n)) for n in F.files_of(b, **extras)),
+                                          *((n, name, F.TOKENIZER_FILES[n][0]) for n, name in tokenizer)]:
                         src = next((x for x in map(hf_source, urls(n)) if x), None)
-                        size = F.size_of(n)
                         if not src or not size:
                             fs = None
                             break
-                        fs[n] = {"bytes": size, **src}
+                        fs[name] = {"bytes": size, **src}
                     file = model_file(b) if fs else None
                 except Exception:                   # not one of this module's builds
                     fs = None

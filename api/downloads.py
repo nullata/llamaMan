@@ -29,7 +29,7 @@ def _download_progress_path(dl_id: str) -> str:
 def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
                         per_model_mbps: float, progress_file: str = "",
                         revision: str = "", extra_files=(), joins=None, only_files=(),
-                        extra_sources=()) -> dict:
+                        extra_sources=(), filename_path: str = "") -> dict:
     from core.node_settings import effective_from_settings
     global_mbps = float(effective_from_settings(
         get_storage().get_settings(), "global_speed_limit_mbps", 0) or 0)
@@ -41,6 +41,9 @@ def _build_download_env(repo_id: str, dest_path: str, filename: str, token: str,
         "HF_REPO_ID": repo_id,
         "HF_LOCAL_DIR": dest_path,
         "HF_FILENAME": filename,
+        # The model file's path in the repo when the repo holds it under
+        # another name (#229: NemoChonk's CHiPS packs); empty = HF_FILENAME.
+        "HF_FILENAME_PATH": filename_path or "",
         "HF_EXTRA_FILES": "\n".join(extra_files or ()),
         "HF_JOINS": json.dumps(joins or {}),
         # Files from other repos: [{name, repo, revision, path}] (#229).
@@ -115,7 +118,7 @@ def _cleanup_download(dl: dict) -> None:
 def _spawn_download_process(dl_id: str, repo_id: str, dest_path: str, filename: str,
                             token: str, per_model_mbps: float, log_mode: str = "w",
                             revision: str = "", extra_files=(), joins=None, only_files=(),
-                            extra_sources=()):
+                            extra_sources=(), filename_path: str = ""):
     log_file = os.path.join(LOGS_DIR, f"dl-{dl_id}.log")
     progress_file = _download_progress_path(dl_id)
     log_fh = open(log_file, log_mode, buffering=1)
@@ -123,7 +126,7 @@ def _spawn_download_process(dl_id: str, repo_id: str, dest_path: str, filename: 
         [sys.executable, "-u", "-m", "core.downloader"],
         env=_build_download_env(repo_id, dest_path, filename, token, per_model_mbps,
                                 progress_file, revision, extra_files, joins, only_files,
-                                extra_sources),
+                                extra_sources, filename_path),
         stdout=log_fh,
         stderr=subprocess.STDOUT,
         close_fds=True,
@@ -159,6 +162,7 @@ def _restart_existing_download(dl: dict):
             joins=dl.get("joins") or None,
             only_files=dl.get("_only_files") or (),
             extra_sources=dl.get("extra_sources") or (),
+            filename_path=dl.get("filename_path") or "",
         ), None)
     except Exception as e:
         return None, None, None, str(e)
@@ -334,7 +338,7 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
                    revision: str = "", record_source: bool = True,
                    extra: dict | None = None,
                    extra_files=(), joins=None, engine: str = "",
-                   extra_sources=()) -> tuple[dict | None, str | None, int]:
+                   extra_sources=(), filename_path: str = "") -> tuple[dict | None, str | None, int]:
     """Start a download as an ordinary download record (speed limits, saved
     tokens, progress feed, pause/resume/cancel, auto-retry all apply).
     Returns (download, error, http_status).
@@ -350,7 +354,10 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     the parts being among the requested files; the downloader joins them.
     `engine` picks the files a whole-repo download fetches (#206).
     `extra_sources` are files from other repos, each {name: its path in
-    dest_path, repo, revision, path: its path in that repo} (#229)."""
+    dest_path, repo, revision, path: its path in that repo} (#229).
+    `filename_path` is the model file's path in the repo when the repo holds
+    it under another name: it is saved as `filename` (#229)."""
+    filename_path = str(filename_path or "").strip().lstrip("/")
     extra_files = [str(f).strip().lstrip("/") for f in (extra_files or ()) if str(f).strip()]
     extra_sources = [{k: str(s[k]) for k in ("name", "repo", "revision", "path")} for s in extra_sources or ()]
     source_sizes: dict[str, int | None] = {}
@@ -365,7 +372,13 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         except Exception as e:
             return None, f"Could not list files in {repo_id}: {e}", 502
         listed = {f["name"]: f.get("size") for f in repo_files}
-        if filename in (joins or {}):
+        if filename_path:
+            # Held under another name (NemoChonk's CHiPS packs): fetched from
+            # there and saved as `filename`, never under the repo's name.
+            if filename_path not in listed:
+                return None, f"{repo_id} has no {filename_path}", 400
+            targets = [{"name": filename, "sha256": ""}]
+        elif filename in (joins or {}):
             # The model is held in parts the downloader joins into `filename`.
             targets = [{"name": filename, "sha256": ""}]
             absent = [p for p in joins[filename] if p not in listed]
@@ -464,13 +477,14 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
     dl_id = str(uuid.uuid4())
 
     try:
-        if revision or extra_files or joins or only_files or extra_sources:
+        if revision or extra_files or joins or only_files or extra_sources or filename_path:
             proc, log_fh, log_file = _spawn_download_process(
                 dl_id, repo_id, dest_path, filename, token, per_model_mbps, log_mode="w",
                 revision=revision, **({"extra_files": extra_files} if extra_files else {}),
                 **({"joins": joins} if joins else {}),
                 **({"only_files": only_files} if only_files else {}),
                 **({"extra_sources": extra_sources} if extra_sources else {}),
+                **({"filename_path": filename_path} if filename_path else {}),
             )
         else:
             proc, log_fh, log_file = _spawn_download_process(
@@ -503,6 +517,8 @@ def start_download(repo_id: str, filename: str, token: str, token_id: str,
         dl["joins"] = joins
     if extra_sources:
         dl["extra_sources"] = extra_sources
+    if filename_path:
+        dl["filename_path"] = filename_path
     if absent_shards:
         # Shards the repo keeps elsewhere (a PLE table): the UI warns.
         dl["missing_shards"] = absent_shards

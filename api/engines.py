@@ -100,6 +100,7 @@ def api_engine_model_download(engine):
         record_source=False, extra={"engine_model": plan["model_id"]},
         extra_files=plan.get("extra_files") or (), joins=plan.get("joins") or None,
         extra_sources=plan.get("extra_sources") or (),
+        filename_path=plan.get("filename_path") or "",
     )
     if err:
         return jsonify({"error": err}), code
