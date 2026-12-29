@@ -10,7 +10,7 @@
 - **Docs:** the Strata guide has new sections for Muse-Glimmer, NemoChonk and DeepSeek-V4.1-Flash, and covers Hy4.1-Flash and the new Qwen4 builds, in every language. #231
 
 ### Changed
-- **Hy4-Flash's `.strata` builds (SQ-64, SQ-96, SQ-128) are listed only once downloaded.** Strata now treats them as legacy: setup still runs them, but they're no longer offered for download. #231
+- **Hy4-Flash's `.strata` builds (SQ-64, SQ-96, SQ-128) are listed only once downloaded.** Strata 0.2.44 and later treat them as legacy: setup still runs them, but they're no longer offered for download. With an older image they're offered as before. #231
 - **"MTP Drafting" is now "Drafting"** on the launch form, since it also sets the new families' drafters. #231
 - The startup warnings about Strata families llamaMan doesn't support, Qwen4 builds left out and the dropped Hy4-Flash family are gone. #231
 
@@ -18,7 +18,7 @@
 - **Ctrl+K in an open dialog goes to that dialog's search box.** With the Strata models list open, it jumped to the dashboard's search behind it. A dialog without a search box now keeps the focus where it is. #231
 
 ### Notes
-- No storage-format or migration changes.
+- No migration. Saved downloads gain two optional fields (`extra_sources`, `filename_path`); older versions ignore them.
 - The new families need a Strata image of 0.2.44 or later.
 - Hy4.1-Flash's AngelSlim and Xylolabs builds, and Qwen4's builds from other repos, each keep their own copy of a file other builds also have: Hy4.1's second part (35.6 to 63.4 GB) and Qwen4's word table (11.5 to 21.8 GB). Setup reads only a build's own files.
 
