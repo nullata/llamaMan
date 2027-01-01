@@ -37,7 +37,7 @@ from core.token_limits import (
     TOKEN_LIMIT_KEYS, parse_token_limits_config, token_limits_active,
 )
 from core.perf import phase
-from core.proxy_sampling import parse_proxy_sampling_config
+from core.proxy_sampling import PROXY_SAMPLING_OVERRIDE_KEYS, parse_proxy_sampling_config, sampling_fields
 from core.spec_decoding import DEFAULT_SPEC_TYPE, parse_spec_config
 from core.loop_count import parse_loop_count
 from core.multimodal import parse_mmproj_config
@@ -178,12 +178,8 @@ def _merge_preset_into_config(model_path: str, config: dict) -> dict:
             "exclude_from_max_models",
             "webui_enabled",
             "auto_restart_on_crash",
-            "proxy_sampling_override_enabled",
-            "proxy_sampling_temperature",
-            "proxy_sampling_top_k",
-            "proxy_sampling_top_p",
-            "proxy_sampling_presence_penalty",
-            "proxy_sampling_repeat_penalty",
+            # The overrides and the list of fields switched on (#232).
+            *PROXY_SAMPLING_OVERRIDE_KEYS,
             # DRY sampler is baked into the container at launch (a sampler
             # flag, not something the proxy can retro-apply), so live-merging
             # it here only affects the NEXT relaunch. But it still has to be
@@ -959,8 +955,12 @@ def launch_kwargs_from_config(config: dict, model_path: str, default_ctx_size: i
         proxy_sampling_temperature=float(config.get("proxy_sampling_temperature", 0.8)),
         proxy_sampling_top_k=int(config.get("proxy_sampling_top_k", 40)),
         proxy_sampling_top_p=float(config.get("proxy_sampling_top_p", 0.95)),
+        proxy_sampling_min_p=float(config.get("proxy_sampling_min_p", 0.05)),
         proxy_sampling_presence_penalty=float(config.get("proxy_sampling_presence_penalty", 0.0)),
+        proxy_sampling_frequency_penalty=float(config.get("proxy_sampling_frequency_penalty", 0.0)),
         proxy_sampling_repeat_penalty=float(config.get("proxy_sampling_repeat_penalty", 0.0)),
+        # A config from before the list keeps the five fields of before (#232).
+        proxy_sampling_fields=sampling_fields(config),
         dry_enabled=bool(config.get("dry_enabled", False)),
         dry_multiplier=float(config.get("dry_multiplier", 0.0)),
         dry_base=float(config.get("dry_base", 1.75)),
@@ -1011,8 +1011,11 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
                     proxy_sampling_temperature=0.8,
                     proxy_sampling_top_k=40,
                     proxy_sampling_top_p=0.95,
+                    proxy_sampling_min_p=0.05,
                     proxy_sampling_presence_penalty=0.0,
+                    proxy_sampling_frequency_penalty=0.0,
                     proxy_sampling_repeat_penalty=0.0,
+                    proxy_sampling_fields=None,
                     dry_enabled=False,
                     dry_multiplier=0.0,
                     dry_base=1.75,
@@ -1168,8 +1171,13 @@ def launch_instance(model_path, port, n_gpu_layers=-1, n_cpu_moe_layers=0,
         "proxy_sampling_temperature": proxy_sampling_temperature,
         "proxy_sampling_top_k": proxy_sampling_top_k,
         "proxy_sampling_top_p": proxy_sampling_top_p,
+        "proxy_sampling_min_p": proxy_sampling_min_p,
         "proxy_sampling_presence_penalty": proxy_sampling_presence_penalty,
+        "proxy_sampling_frequency_penalty": proxy_sampling_frequency_penalty,
         "proxy_sampling_repeat_penalty": proxy_sampling_repeat_penalty,
+        # The fields the overrides replace (#232); None (an older caller) =
+        # the five fields of before.
+        "proxy_sampling_fields": sampling_fields({"proxy_sampling_fields": proxy_sampling_fields}),
         # DRY sampler - llama-server's sampling-time anti-repeat. The zero
         # values match llama.cpp's own defaults (multiplier=0 == DRY off), so
         # a config from before this feature produces the identical CLI.

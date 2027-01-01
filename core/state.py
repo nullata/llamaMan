@@ -12,6 +12,7 @@ from core.helpers import (
     excluded_from_max_models, is_container_running, resolve_llama_endpoint,
     start_container_log_relay, stop_container,
 )
+from core.proxy_sampling import proxy_sampling_from
 from core.thinking import carry_thinking
 from core.token_limits import token_limits_active
 
@@ -278,11 +279,8 @@ def adopt_orphans() -> int:
             **config,
             "embedding_model": preset.get("embedding_model", config.get("embedding_model", False)),
             "exclude_from_max_models": excluded_from_max_models(preset if preset else config),
-            "proxy_sampling_override_enabled": preset.get("proxy_sampling_override_enabled", False),
-            "proxy_sampling_temperature": preset.get("proxy_sampling_temperature", 0.8),
-            "proxy_sampling_top_k": preset.get("proxy_sampling_top_k", 40),
-            "proxy_sampling_top_p": preset.get("proxy_sampling_top_p", 0.95),
-            "proxy_sampling_presence_penalty": preset.get("proxy_sampling_presence_penalty", 0.0),
+            # Every override and the fields switched on, from the preset (#232).
+            **proxy_sampling_from(preset),
             "thinking_override": preset.get("thinking_override", ""),
             "thinking_budget_tokens_override": preset.get("thinking_budget_tokens_override"),
             "max_tokens_override": preset.get("max_tokens_override"),

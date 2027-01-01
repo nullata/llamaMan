@@ -14,7 +14,7 @@ from core.token_limits import TOKEN_LIMIT_KEYS, parse_token_limits_config
 from core.model_alias import PRETTY_NAME_KEY, existing_aliases
 from core.model_alias import invalidate as invalidate_alias_cache
 from core.model_alias import _normalize as _normalize_alias
-from core.proxy_sampling import parse_proxy_sampling_config
+from core.proxy_sampling import PROXY_SAMPLING_OVERRIDE_KEYS, parse_proxy_sampling_config
 from core.spec_decoding import parse_spec_config
 from core.mmproj_pairing import PAIR_KEY
 from core.loop_count import parse_loop_count
@@ -298,12 +298,8 @@ def api_preset_save(model_path):
 
 
 _LIVE_PROXY_SAMPLING_FIELDS = (
-    "proxy_sampling_override_enabled",
-    "proxy_sampling_temperature",
-    "proxy_sampling_top_k",
-    "proxy_sampling_top_p",
-    "proxy_sampling_presence_penalty",
-    "proxy_sampling_repeat_penalty",
+    # The overrides and the list of fields switched on (#232).
+    *PROXY_SAMPLING_OVERRIDE_KEYS,
     # Loop detection lives entirely proxy-side and is read from inst["config"]
     # on every incoming request (attach() reads the config fresh at request
     # start; in-flight streams keep the thresholds captured at attach time).
