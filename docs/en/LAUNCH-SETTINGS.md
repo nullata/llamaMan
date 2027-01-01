@@ -64,15 +64,19 @@ A whisper.cpp model shows a short form of its own (**Language**, **Threads**, **
 
 **Extra Args** *(text field)* - additional flags passed directly to llama-server (e.g. `--mlock`, or n-gram speculative types not surfaced in the form).
 
-**Proxy-Side Sampling Overrides** *(toggle)* - when on, the proxy forces sampling params on every forwarded request:
+**Proxy-Side Sampling Overrides** *(toggle)* - when on, the proxy replaces the client's value for each field switched on, on every forwarded request. Each field has its own toggle; the others keep the client's value:
 
 | Setting | Default | Range |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0 (`0` disables) |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 to 2.0 |
+| Frequency Penalty | `0.0` | -2.0 to 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0 (`0` = disabled) |
+
+A new preset, and one saved before the field toggles, has Temperature, Top K, Top P, Presence Penalty and Repeat Penalty switched on, and Min P and Frequency Penalty off. In the API the fields switched on are `proxy_sampling_fields`, for example `["temperature", "min_p"]`. `/v1/messages` takes only Temperature, Top K and Top P.
 
 **Speculative Decoding** *(toggle)*
 

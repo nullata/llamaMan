@@ -64,6 +64,7 @@ from core import runtime_settings as rs
 
 from core.engines import strata_scripts
 from core.engines.base import Engine
+from core.proxy_sampling import PROXY_SAMPLING_OVERRIDE_KEYS
 from core.thinking import KNOWN_LEVELS, LEGACY_EFFORT_KEY
 
 # Virtual model paths. The leading slash keeps them valid preset keys
@@ -1333,9 +1334,8 @@ class StrataEngine(Engine):
         "idle_timeout_min", "max_concurrent", "max_queue_depth",
         "share_queue", "share_queue_group", "share_queue_fallback",
         "auto_restart_on_crash", "exclude_from_max_models",
-        "proxy_sampling_override_enabled", "proxy_sampling_temperature",
-        "proxy_sampling_top_k", "proxy_sampling_top_p",
-        "proxy_sampling_presence_penalty", "proxy_sampling_repeat_penalty",
+        # The sampling overrides and the fields switched on (#232).
+        *PROXY_SAMPLING_OVERRIDE_KEYS,
         "loop_detect_enabled", "loop_detect_min_chunk_chars",
         "loop_detect_min_repetitions", "loop_detect_max_buffer_chars",
         "loop_detect_scan_interval_s", "loop_detect_scan_every_n_tokens",

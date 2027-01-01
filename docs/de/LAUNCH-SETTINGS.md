@@ -68,15 +68,19 @@ Ein whisper.cpp-Modell zeigt ein eigenes kurzes Formular (**Language**, **Thread
 
 **Extra Args** *(Textfeld)* - zusätzliche Flags, die direkt an llama-server übergeben werden (z. B. `--mlock`, oder n-Gramm-Speculative-Typen, die im Formular nicht auftauchen).
 
-**Proxy-Side Sampling Overrides** *(Umschalter)* - wenn an, erzwingt der Proxy Sampling-Parameter auf jedem weitergeleiteten Request:
+**Proxy-Side Sampling Overrides** *(Umschalter)* - wenn an, ersetzt der Proxy auf jedem weitergeleiteten Request den Wert des Clients für jedes eingeschaltete Feld. Jedes Feld hat einen eigenen Umschalter; die übrigen behalten den Wert des Clients:
 
 | Einstellung | Standard | Bereich |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0 (`0` deaktiviert) |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 bis 2.0 |
+| Frequency Penalty | `0.0` | -2.0 bis 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0 (`0` = deaktiviert) |
+
+Ein neues Preset, und eines, das vor den Umschaltern pro Feld gespeichert wurde, hat Temperature, Top K, Top P, Presence Penalty und Repeat Penalty eingeschaltet, Min P und Frequency Penalty aus. In der API sind die eingeschalteten Felder `proxy_sampling_fields`, zum Beispiel `["temperature", "min_p"]`. `/v1/messages` nimmt nur Temperature, Top K und Top P.
 
 **Speculative Decoding** *(Umschalter)*
 

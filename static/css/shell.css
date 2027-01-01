@@ -2322,6 +2322,12 @@ button.rail-item {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }
 
+/* A sampling field's label has its own toggle beside it (#232): wider
+   columns keep "Frequency Penalty" on one line. */
+.launcher .sampling-fields-grid {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
 .launcher .launch-toggle-table {
   background: var(--surface-2);
   border: 1px solid var(--border-subtle);

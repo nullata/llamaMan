@@ -179,12 +179,7 @@ function readStrataLaunchForm() {
     share_queue_fallback: val('f-share-queue-fallback')?.checked || false,
     auto_restart_on_crash: val('f-auto-restart').checked,
     exclude_from_max_models: val('f-exclude-max-models').checked,
-    proxy_sampling_override_enabled: val('f-proxy-sampling-override-enabled').checked,
-    proxy_sampling_temperature: parseFloat(val('f-proxy-sampling-temperature').value),
-    proxy_sampling_top_k: parseInt(val('f-proxy-sampling-top-k').value, 10),
-    proxy_sampling_top_p: parseFloat(val('f-proxy-sampling-top-p').value),
-    proxy_sampling_presence_penalty: parseFloat(val('f-proxy-sampling-presence-penalty').value),
-    proxy_sampling_repeat_penalty: parseFloat(val('f-proxy-sampling-repeat-penalty').value),
+    ...readProxySampling(val),
     loop_detect_enabled: val('f-loop-detect-enabled')?.checked || false,
     thinking_override: val('f-thinking-override')?.value || '',
     // Blank token limits are null (inactive), not 0 - 0 means "no thinking"

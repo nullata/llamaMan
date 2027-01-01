@@ -650,15 +650,8 @@ function updateAntiLoopState() {
 function updateProxySamplingOverrideState() {
   const enabled = !!document.getElementById('f-proxy-sampling-override-enabled')?.checked;
   toggleLaunchSectionReveal(document.getElementById('proxy-sampling-reveal'), enabled);
-  [
-    'f-proxy-sampling-temperature',
-    'f-proxy-sampling-top-k',
-    'f-proxy-sampling-top-p',
-    'f-proxy-sampling-presence-penalty',
-  ].forEach((id) => {
-    const input = document.getElementById(id);
-    if (input) input.disabled = !enabled;
-  });
+  // Each field's toggle and input follow the main toggle and their own (#232).
+  syncProxySamplingFields(id => document.getElementById(id));
 }
 
 // --spec-type values that *require* a drafter model passed as -md. All five
@@ -943,26 +936,6 @@ async function updatePortSuggestion() {
   }
 }
 
-// Shared range checks for the proxy-side sampling fields (llama.cpp and
-// Strata launch bodies alike). Throws with the user-facing message.
-function validateProxySamplingBody(body) {
-  if (!Number.isFinite(body.proxy_sampling_temperature) || body.proxy_sampling_temperature < 0 || body.proxy_sampling_temperature > 2) {
-    throw new Error('Proxy-side temperature must be between 0 and 2');
-  }
-  if (!Number.isInteger(body.proxy_sampling_top_k) || body.proxy_sampling_top_k < 0) {
-    throw new Error('Proxy-side top k must be an integer >= 0');
-  }
-  if (!Number.isFinite(body.proxy_sampling_top_p) || body.proxy_sampling_top_p <= 0 || body.proxy_sampling_top_p > 1) {
-    throw new Error('Proxy-side top p must be greater than 0 and no more than 1');
-  }
-  if (!Number.isFinite(body.proxy_sampling_presence_penalty) || body.proxy_sampling_presence_penalty < -2 || body.proxy_sampling_presence_penalty > 2) {
-    throw new Error('Proxy-side presence penalty must be between -2 and 2');
-  }
-  if (!Number.isFinite(body.proxy_sampling_repeat_penalty) || body.proxy_sampling_repeat_penalty < 0 || body.proxy_sampling_repeat_penalty > 2) {
-    throw new Error('Proxy-side repeat penalty must be between 0 and 2');
-  }
-}
-
 function readLaunchForm() {
   // An engine with its own form code builds its own body; any other engine
   // that lists its fields sends only those (engineLaunchBody, at the end).
@@ -1022,12 +995,8 @@ function readLaunchForm() {
     pdf_extract_text_first: document.getElementById('f-pdf-extract-text-first')?.checked || false,
     pdf_dpi: parseInt(document.getElementById('f-pdf-dpi')?.value, 10) || 200,
     pdf_max_pages: parseInt(document.getElementById('f-pdf-max-pages')?.value, 10) || 20,
-    proxy_sampling_override_enabled: document.getElementById('f-proxy-sampling-override-enabled').checked,
-    proxy_sampling_temperature: parseFloat(document.getElementById('f-proxy-sampling-temperature').value),
-    proxy_sampling_top_k: parseInt(document.getElementById('f-proxy-sampling-top-k').value, 10),
-    proxy_sampling_top_p: parseFloat(document.getElementById('f-proxy-sampling-top-p').value),
-    proxy_sampling_presence_penalty: parseFloat(document.getElementById('f-proxy-sampling-presence-penalty').value),
-    proxy_sampling_repeat_penalty: parseFloat(document.getElementById('f-proxy-sampling-repeat-penalty').value),
+    // The overrides and the fields switched on (static/js/sampling_ui.js).
+    ...readProxySampling(id => document.getElementById(id)),
     // Anti-Loop section. DRY = sampling-time (baked at launch); Loop
     // Detection = proxy-side (re-read per request). Both off by default.
     dry_enabled: document.getElementById('f-dry-enabled')?.checked || false,

@@ -1665,40 +1665,96 @@
                   <!-- Collapsed until Proxy-Side Sampling Overrides is toggled on; expands with a height transition. -->
                   <div class="launch-settings-reveal" id="proxy-sampling-reveal">
                     <div class="launch-settings-reveal-inner">
-                      <p class="hint-text">When enabled, the instance public port stays behind a proxy that forces these sampling values on forwarded requests.</p>
-                      <div class="launch-inline-settings-grid">
+                      <p class="hint-text">When enabled, the instance public port stays behind a proxy. Each field switched on replaces the client&#39;s value on forwarded requests; the others keep the client&#39;s. <code>/v1/messages</code> takes only Temperature, Top K and Top P.</p>
+                      <div class="launch-inline-settings-grid sampling-fields-grid">
                         <div class="form-group">
                           <span class="label-row">
-                            <label for="f-proxy-sampling-temperature">Temperature</label>
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-temperature-on" aria-label="Override Temperature">
+                                <input id="f-proxy-sampling-temperature-on" class="sampling-field-toggle" type="checkbox" checked />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-temperature">Temperature</label>
+                            </span>
                             <span class="info-tip" tabindex="0" role="button" aria-label="Temperature help" data-tip="Sampling temperature applied at the proxy. Higher = more random. Typical range 0.6–1.0."><i class="fa-solid fa-circle-info"></i></span>
                           </span>
                           <input id="f-proxy-sampling-temperature" class="launch-settings-input" type="number" value="0.8" min="0" max="2" step="0.01" />
                         </div>
                         <div class="form-group">
                           <span class="label-row">
-                            <label for="f-proxy-sampling-top-k">Top K</label>
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-top-k-on" aria-label="Override Top K">
+                                <input id="f-proxy-sampling-top-k-on" class="sampling-field-toggle" type="checkbox" checked />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-top-k">Top K</label>
+                            </span>
                             <span class="info-tip" tabindex="0" role="button" aria-label="Top K help" data-tip="Limits sampling to the K most likely next tokens. 0 = disabled."><i class="fa-solid fa-circle-info"></i></span>
                           </span>
                           <input id="f-proxy-sampling-top-k" class="launch-settings-input" type="number" value="40" min="0" step="1" />
                         </div>
                         <div class="form-group">
                           <span class="label-row">
-                            <label for="f-proxy-sampling-top-p">Top P</label>
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-top-p-on" aria-label="Override Top P">
+                                <input id="f-proxy-sampling-top-p-on" class="sampling-field-toggle" type="checkbox" checked />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-top-p">Top P</label>
+                            </span>
                             <span class="info-tip" tabindex="0" role="button" aria-label="Top P help" data-tip="Nucleus sampling threshold (0–1). Sample from the smallest set of tokens whose cumulative probability ≥ this value."><i class="fa-solid fa-circle-info"></i></span>
                           </span>
                           <input id="f-proxy-sampling-top-p" class="launch-settings-input" type="number" value="0.95" min="0.01" max="1" step="0.01" />
                         </div>
                         <div class="form-group">
                           <span class="label-row">
-                            <label for="f-proxy-sampling-presence-penalty">Presence Penalty</label>
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-min-p-on" aria-label="Override Min P">
+                                <input id="f-proxy-sampling-min-p-on" class="sampling-field-toggle" type="checkbox" />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-min-p">Min P</label>
+                            </span>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Min P help" data-tip="Drops tokens less likely than this fraction of the most likely token (0–1). 0 = off; llama.cpp&#39;s default is 0.05."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-min-p" class="launch-settings-input" type="number" value="0.05" min="0" max="1" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-presence-penalty-on" aria-label="Override Presence Penalty">
+                                <input id="f-proxy-sampling-presence-penalty-on" class="sampling-field-toggle" type="checkbox" checked />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-presence-penalty">Presence Penalty</label>
+                            </span>
                             <span class="info-tip" tabindex="0" role="button" aria-label="Presence Penalty help" data-tip="Penalty applied to tokens that already appeared in the response. Discourages topic repetition."><i class="fa-solid fa-circle-info"></i></span>
                           </span>
                           <input id="f-proxy-sampling-presence-penalty" class="launch-settings-input" type="number" value="0.0" min="-2" max="2" step="0.01" />
                         </div>
                         <div class="form-group">
                           <span class="label-row">
-                            <label for="f-proxy-sampling-repeat-penalty">Repeat Penalty</label>
-                            <span class="info-tip" tabindex="0" role="button" aria-label="Repeat Penalty help" data-tip="Penalty applied to repeated tokens to discourage tight loops."><i class="fa-solid fa-circle-info"></i></span>
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-frequency-penalty-on" aria-label="Override Frequency Penalty">
+                                <input id="f-proxy-sampling-frequency-penalty-on" class="sampling-field-toggle" type="checkbox" />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-frequency-penalty">Frequency Penalty</label>
+                            </span>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Frequency Penalty help" data-tip="Penalty that grows with how often a token already appeared in the response. Discourages repeating the same words."><i class="fa-solid fa-circle-info"></i></span>
+                          </span>
+                          <input id="f-proxy-sampling-frequency-penalty" class="launch-settings-input" type="number" value="0.0" min="-2" max="2" step="0.01" />
+                        </div>
+                        <div class="form-group">
+                          <span class="label-row">
+                            <span class="sampling-field-label">
+                              <label class="toggle-switch toggle-switch-sm" for="f-proxy-sampling-repeat-penalty-on" aria-label="Override Repeat Penalty">
+                                <input id="f-proxy-sampling-repeat-penalty-on" class="sampling-field-toggle" type="checkbox" checked />
+                                <span class="toggle-slider"></span>
+                              </label>
+                              <label for="f-proxy-sampling-repeat-penalty">Repeat Penalty</label>
+                            </span>
+                            <span class="info-tip" tabindex="0" role="button" aria-label="Repeat Penalty help" data-tip="Penalty applied to repeated tokens to discourage tight loops. 0 = not sent."><i class="fa-solid fa-circle-info"></i></span>
                           </span>
                           <input id="f-proxy-sampling-repeat-penalty" class="launch-settings-input" type="number" value="0.0" min="0" max="2" step="0.01" />
                         </div>
@@ -2148,6 +2204,7 @@
   <script src="{{ url_for('static', filename='js/utils.js') }}"></script>
   <script>window.LLAMAMAN_ENGINES = {{ engines|tojson }};</script>
   <script src="{{ url_for('static', filename='js/engine_ui.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/sampling_ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/models.js') }}"></script>
   <script src="{{ url_for('static', filename='js/engines.js') }}"></script>
   <script src="{{ url_for('static', filename='js/strata_ui.js') }}"></script>

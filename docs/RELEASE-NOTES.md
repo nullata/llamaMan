@@ -1,3 +1,23 @@
+## [2.7.2] - 2027-01-01
+
+### Added
+- **A toggle per field in Proxy-Side Sampling Overrides.** Each field has its own toggle under the main one, and only the fields switched on replace the client's values; the client's own values pass through for the rest. Before, the overrides always replaced all five. A field switched off keeps its value, dimmed and locked. #233
+- **Min P and Frequency Penalty** in the sampling overrides: Min P from 0 to 1 (default 0.05), Frequency Penalty from -2 to 2 (default 0). Both llama.cpp and Strata read them. #233
+- **`proxy_sampling_fields`** in the preset and launch API lists the fields switched on, for example `["temperature", "min_p"]`, next to `proxy_sampling_min_p` and `proxy_sampling_frequency_penalty`. #233
+- **Docs:** the Launch settings page covers the field toggles and the two new fields, in every language. #233
+
+### Changed
+- `/v1/messages` gets only the fields switched on among Temperature, Top K and Top P. #233
+
+### Fixed
+- **A container picked up at startup takes its Repeat Penalty from the preset**, like the other sampling fields. It used to keep the value from when the container started. #233
+
+### Notes
+- No migration. Presets and instances saved before this have Temperature, Top K, Top P, Presence Penalty and Repeat Penalty switched on, and Min P and Frequency Penalty off, so they behave as before. New presets start the same way.
+- In a cluster with mixed versions, nodes on 2.7.1 ignore the field toggles and apply all five fields, as before.
+- On Strata, NemoChonk and Ling-3.2-Air refuse Presence and Frequency Penalty other than 0 and Repeat Penalty other than 1, and Ling-3.2-Air also refuses Min P above 0. Leave those fields off for them.
+
+
 ## [2.7.1] - 2026-12-30
 
 ### Added

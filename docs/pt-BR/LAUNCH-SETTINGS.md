@@ -68,15 +68,19 @@ Um modelo whisper.cpp mostra um formulário curto próprio (**Language**, **Thre
 
 **Extra Args** *(campo de texto)* - flags adicionais passadas diretamente ao llama-server (p. ex. `--mlock`, ou tipos de especulação n-gram não expostos no formulário).
 
-**Proxy-Side Sampling Overrides** *(toggle)* - quando ligado, o proxy força parâmetros de sampling em toda requisição encaminhada:
+**Proxy-Side Sampling Overrides** *(toggle)* - quando ligado, o proxy substitui o valor do cliente em cada campo ligado, em toda requisição encaminhada. Cada campo tem seu próprio toggle; os demais mantêm o valor do cliente:
 
 | Configuração | Padrão | Faixa |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0 (`0` desabilita) |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 a 2.0 |
+| Frequency Penalty | `0.0` | -2.0 a 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0 (`0` = desabilitado) |
+
+Um preset novo, e um salvo antes dos toggles por campo, tem Temperature, Top K, Top P, Presence Penalty e Repeat Penalty ligados, e Min P e Frequency Penalty desligados. Na API, os campos ligados são `proxy_sampling_fields`, por exemplo `["temperature", "min_p"]`. `/v1/messages` aceita só Temperature, Top K e Top P.
 
 **Speculative Decoding** *(toggle)*
 
