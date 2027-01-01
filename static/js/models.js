@@ -648,12 +648,9 @@ function applyPresetToLaunchForm(p) {
   // Default on: presets saved before the toggle existed keep the web UI.
   const webuiEl = document.getElementById('f-webui-enabled');
   if (webuiEl) webuiEl.checked = p.webui_enabled !== false;
-  document.getElementById('f-proxy-sampling-override-enabled').checked = !!p.proxy_sampling_override_enabled;
-  document.getElementById('f-proxy-sampling-temperature').value = p.proxy_sampling_temperature ?? 0.8;
-  document.getElementById('f-proxy-sampling-top-k').value = p.proxy_sampling_top_k ?? 40;
-  document.getElementById('f-proxy-sampling-top-p').value = p.proxy_sampling_top_p ?? 0.95;
-  document.getElementById('f-proxy-sampling-presence-penalty').value = p.proxy_sampling_presence_penalty ?? 0.0;
-  document.getElementById('f-proxy-sampling-repeat-penalty').value = p.proxy_sampling_repeat_penalty ?? 0.0;
+  // The overrides and the fields switched on; a preset from before the list
+  // has the five fields of before (static/js/sampling_ui.js).
+  fillProxySampling(p, id => document.getElementById(id));
   // Flash Attention + KV cache types are shared across nodes (behavior
   // knobs, not topology) - restore them here alongside other shared fields.
   // flash_attn is llama.cpp's tri-state ('on'|'off'|'auto'); legacy presets

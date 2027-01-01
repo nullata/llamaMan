@@ -774,6 +774,33 @@ header span {
   outline-offset: 2px;
 }
 
+/* A field's own toggle beside its label (Proxy-Side Sampling Overrides, #232). */
+.toggle-switch.toggle-switch-sm {
+  width: 30px;
+  height: 16px;
+}
+.toggle-switch-sm .toggle-slider::after {
+  width: 10px;
+  height: 10px;
+}
+.toggle-switch-sm input:checked+.toggle-slider::after {
+  transform: translateX(14px);
+}
+.toggle-switch-sm input:disabled+.toggle-slider {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sampling-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* A field switched off keeps its value but can't be edited. */
+.sampling-fields-grid input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 input,
 select,
 textarea {
