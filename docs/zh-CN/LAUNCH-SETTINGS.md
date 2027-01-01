@@ -67,15 +67,19 @@ whisper.cpp 模型会显示自己的简短表单（**Language**、**Threads**、
 
 **Extra Args** *(文本输入框)* - 直接透传给 llama-server 的额外标志（例如 `--mlock`，或表单中未展示的 n-gram 投机解码类型）。
 
-**Proxy 侧采样覆盖 (Proxy-Side Sampling Overrides)** *(开关)* - 开启后，proxy 会对每个转发的请求强制应用采样参数：
+**Proxy 侧采样覆盖 (Proxy-Side Sampling Overrides)** *(开关)* - 开启后，proxy 会在每个转发的请求中，用每个已开启字段的值替换客户端的值。每个字段都有自己的开关；其余字段保留客户端的值：
 
 | 设置项 | 默认值 | 取值范围 |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0（`0` 表示禁用） |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 到 2.0 |
+| Frequency Penalty | `0.0` | -2.0 到 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0（`0` = 禁用） |
+
+新预设，以及在字段开关出现之前保存的预设，开启的是 Temperature、Top K、Top P、Presence Penalty 和 Repeat Penalty，Min P 和 Frequency Penalty 为关闭。在 API 中，已开启的字段为 `proxy_sampling_fields`，例如 `["temperature", "min_p"]`。`/v1/messages` 只接受 Temperature、Top K 和 Top P。
 
 **投机解码 (Speculative Decoding)** *(开关)*
 

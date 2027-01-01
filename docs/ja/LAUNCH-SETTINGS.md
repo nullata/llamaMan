@@ -67,15 +67,19 @@ whisper.cpp のモデルでは専用の短いフォーム (**Language**、**Thre
 
 **Extra Args** *(テキストフィールド)* - llama-server に直接渡される追加フラグ（例: `--mlock`、またはフォーム上にない n-gram 投機タイプ）。
 
-**プロキシ側サンプリングオーバーライド (Proxy-Side Sampling Overrides)** *(トグル)* - オンにすると、プロキシはすべての転送リクエストでサンプリングパラメータを強制します:
+**プロキシ側サンプリングオーバーライド (Proxy-Side Sampling Overrides)** *(トグル)* - オンにすると、プロキシは転送するすべてのリクエストで、オンにしたフィールドごとにクライアントの値を置き換えます。各フィールドに専用のトグルがあり、それ以外のフィールドはクライアントの値のままです:
 
 | 設定 | デフォルト | 範囲 |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0（`0` で無効） |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 〜 2.0 |
+| Frequency Penalty | `0.0` | -2.0 〜 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0（`0` = 無効） |
+
+新しいプリセットと、フィールドごとのトグルより前に保存されたプリセットでは、Temperature、Top K、Top P、Presence Penalty、Repeat Penalty がオン、Min P と Frequency Penalty がオフです。API では、オンのフィールドは `proxy_sampling_fields` です（例: `["temperature", "min_p"]`）。`/v1/messages` が受け取るのは Temperature、Top K、Top P のみです。
 
 **投機的デコーディング (Speculative Decoding)** *(トグル)*
 

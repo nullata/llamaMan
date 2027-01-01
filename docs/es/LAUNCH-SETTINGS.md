@@ -68,15 +68,19 @@ Un modelo whisper.cpp muestra un formulario corto propio (**Language**, **Thread
 
 **Extra Args** *(campo de texto)* - flags adicionales pasadas directamente a llama-server (p. ej. `--mlock`, o tipos de especulación n-gram no representados en el formulario).
 
-**Proxy-Side Sampling Overrides** *(interruptor)* - cuando está activado, el proxy fuerza parámetros de muestreo en cada petición reenviada:
+**Proxy-Side Sampling Overrides** *(interruptor)* - cuando está activado, el proxy reemplaza el valor del cliente en cada campo activado, en cada petición reenviada. Cada campo tiene su propio interruptor; los demás conservan el valor del cliente:
 
 | Ajuste | Por defecto | Rango |
 |---|---|---|
 | Temperature | `0.8` | 0.0-2.0 |
 | Top K | `40` | ≥ 0 (`0` desactiva) |
 | Top P | `0.95` | 0.01-1.0 |
+| Min P | `0.05` | 0.0-1.0 |
 | Presence Penalty | `0.0` | -2.0 a 2.0 |
+| Frequency Penalty | `0.0` | -2.0 a 2.0 |
 | Repeat Penalty | `0.0` | 0.0-2.0 (`0` = desactivado) |
+
+Un preset nuevo, y uno guardado antes de los interruptores por campo, tiene activados Temperature, Top K, Top P, Presence Penalty y Repeat Penalty, y desactivados Min P y Frequency Penalty. En la API, los campos activados son `proxy_sampling_fields`, por ejemplo `["temperature", "min_p"]`. `/v1/messages` solo acepta Temperature, Top K y Top P.
 
 **Speculative Decoding** *(interruptor)*
 
